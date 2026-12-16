@@ -314,6 +314,37 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 - No network requests from app code, no telemetry, no analytics.
 - Never log terminal input or output bytes anywhere (`tracing` logs metadata/errors only).
 
+## GPUI Migration — G0 Feasibility Spike Report (GO)
+
+**Decision: GO** (items 1, 2, 4, 5 PASS; item 3 PASS for keyboard/`Shift+Enter`/clipboard/middle-click & GPUI `EntityInputHandler` Wayland `zwp_text_input_v3` architecture, PARTIAL / NEEDS HUMAN VERIFICATION for live interactive `ibus-unikey` Telex typing and live Wayland edge-drag feel).
+
+### Host & Fedora 44 System Packages
+- **Host:** Fedora 44 (`wayland-0` + XWayland `:0`), Vulkan `1.4.341` (`mesa-vulkan-drivers 26.2.7`), `ibus-daemon` + `ibus-engine-unikey`, Rust `1.100.1` (`gpui-macros 0.3.0` requires `str::trim_prefix`, stabilized in Rust `1.100`).
+- **Required Fedora RPMs:** `vulkan-loader`, `vulkan-loader-devel`, `mesa-vulkan-drivers`, `wayland-devel`, `wayland-protocols-devel`, `libxkbcommon-devel`, `libxkbcommon-x11-devel`, `libxcb-devel`, `libX11-devel`, `fontconfig-devel`, `freetype-devel`, `libglvnd-devel`.
+
+### New Dependencies & Licenses (all pinned exact)
+| Crate / Asset | Version | License | Purpose |
+| --- | --- | --- | --- |
+| `gpui` | `=0.3.0` | `Apache-2.0` | GPU-accelerated native Rust UI framework |
+| `gpui_platform` | `=0.3.0` | `Apache-2.0` | Wayland + X11 platform backend (`gpui_platform_linux 0.3.0`, `gpui_renderer_wgpu 0.3.0`, `wgpu 31.0.1`) |
+| `alacritty_terminal` | `=0.26.0` | `Apache-2.0` | VT parser (`vte 0.15.0`) + grid + scrollback + selection + DEC 2026 (`StdSyncHandler`) |
+| `JetBrainsMono-{Regular,SemiBold,Bold}.ttf` | official TTF | `OFL-1.1` | Bundled monospace UI & terminal font (full Latin + Vietnamese + box-drawing) |
+| `SymbolsNerdFontMono-Regular.ttf` | existing asset | `MIT` | Bundled Nerd Font icon fallback |
+
+### Emulator Crate Selection
+- **Chosen: `alacritty_terminal = "=0.26.0"` (`Apache-2.0`)** — published cleanly on crates.io, pure Rust, zero C/Zig FFI build toolchain, native `vte 0.15.0` `StdSyncHandler` for DEC mode 2026, OSC 0/2 title events, OSC 8 `Hyperlink` cell metadata, truecolor (`Color::Spec`), alt screen, `10_000` scrollback, SGR mouse, bracketed paste, wide CJK/emoji (`Flags::WIDE_CHAR`), and cursor shapes (`CursorShape`). Verified in `spikes/gpui/src/terminal_snapshot.rs` unit test.
+- **Rejected `wezterm-term`:** no official upstream crates.io release (only community forks `tattoy-wezterm-term`, `zeughaus-wezterm-term`), heavier dependency graph.
+- **Rejected `libghostty-vt`:** requires external Zig/prebuilt C FFI bindings (`ghostty-vt-sys`), pre-1.0 FFI churn, less idiomatic Rust integration.
+
+### G0 Spike Verification Results (`spikes/gpui/`)
+| Item | Status | Evidence & Measured Numbers |
+| --- | --- | --- |
+| 1. Frameless transparent rounded window (`1672x941`, min `1100x650`), custom drag + 8-edge resize | **PASS** *(interactive drag/resize feel: NEEDS HUMAN VERIFICATION)* | `WindowBackgroundAppearance::Transparent`, `WindowDecorations::Client`, `start_window_move()`, double-click `zoom_window()`, all 8 `ResizeEdge` strips via `start_window_resize()`. Live Wayland boot `290–512 ms`, XWayland boot `446 ms`, zero stderr errors. |
+| 2. Real PTY + `alacritty_terminal` batched per-line text runs | **PASS** | `TerminalEngine` + `TerminalCanvas` batches adjacent same-style cells into `TextRun`s per line (`shape_line` with `force_width: Some(cell_width)`). Unit test `evaluates_all_g0_terminal_protocol_features` passes (truecolor, alt screen, 10k scrollback, SGR mouse, bracketed paste, OSC 0/2/8, wide CJK/emoji, box-drawing, cursor styles, DEC 2026). |
+| 3. Keyboard, `Shift+Enter`, `Ctrl+Shift+C/V`, middle-click paste, Vietnamese IME | **PARTIAL** *(live `ibus-unikey` Telex typing: NEEDS HUMAN VERIFICATION)* | `Shift+Enter` -> `\x1b\r`, `Ctrl+Shift+C/V`, middle-click primary/clipboard paste with bracketed paste, `EntityInputHandler` wired to GPUI `zwp_text_input_v3` (`replace_and_mark_text_in_range` renders inline preedit at cursor cell, `bounds_for_range` reports cursor rect, `replace_text_in_range` commits UTF-8 with NBSP normalization and no double-commit because printable keys fall through to `EntityInputHandler`). |
+| 4. Throughput (`yes`, 50MB `cat`) & 4-idle-pane CPU | **PASS** | Debug build: `yes \| head -n 500000` live Wayland GPU paint `3.57 ms/frame` (>60fps budget), headless `187 ms` (`7.6 MB/s`, `0.45 ms` avg snapshot); `50MB cat` in `3.63 s` (`14.0 MB/s`, `200` 60Hz snapshots, `0.45 ms` avg snapshot); 4 idle PTY panes over `10.01 s` = **`0.20%` CPU** (budget `<2%`). |
+| 5. Bundled fonts from embedded bytes | **PASS** | `include_bytes!` loads `JetBrainsMono-{Regular,SemiBold,Bold}.ttf` + `SymbolsNerdFontMono-Regular.ttf` via `cx.text_system().add_fonts(...)` (`119` font families registered cleanly). |
+
 ## Open questions
 
 1. **Optional CLI tools for Acceptance Test #3**: `vim`, `btop`, and `fzf` are not currently installed in `$PATH` (`claude` and `codex` are present). Proposed default: verify with `less` + `vi`/`nano` + `claude` + `codex` + `agy`, and test `vim`/`btop`/`fzf` if you install them.
@@ -322,6 +353,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: **G0 GO** — Completed GPUI `0.3.0` (`gpui_platform 0.3.0`, `gpui_renderer_wgpu 0.3.0`, `alacritty_terminal 0.26.0`, `portable-pty 0.9.0`) feasibility spike in `spikes/gpui/` on Fedora 44 (Wayland + XWayland + Vulkan 1.4, Rust `1.100.1`): frameless transparent rounded window launches in `290–512 ms`, batched per-line text paint `0.37–3.57 ms/frame` during `yes | head -n 500000`, `50MB cat` at `14.0 MB/s` (debug) with `0.45 ms` avg snapshot, 4 idle PTY panes at `0.20%` CPU over 10s, bundled JetBrains Mono + Symbols Nerd Font Mono TTFs loaded from embedded bytes (`119` families). Live Wayland drag/8-edge resize and interactive `ibus-unikey` Telex typing marked NEEDS HUMAN VERIFICATION.
 - 2026-12-16: Implemented Lazygit + GitLens style `3 · Git` view (`views/git.rs`, `views/git.ts`, `views/git-dom.ts`, `styles/git.css`) with branch switcher, stage/unstage, inline commit, fetch/pull/push, commit history log, and colorized unified diff viewer (zero new Cargo deps).
 - 2026-12-16: Turned `+` / `Ctrl+Shift+T` into an AI Agent CLI launcher (`agy`, `claude`, `codex`, `opencode`, `gemini`, `aider`, `copilot`, `goose`, `Plain Shell`) with live PATH detection (`agents.rs`, `agent-picker.ts`), and implemented dedicated `4 · Terminal` standalone shell tab (`views/terminal.ts`).
 - 2026-12-16: Implemented VS Code-style `2 · Files` explorer & preview (`src-tauri/src/views/files.rs`, `src/views/files.ts`, `src/views/files-dom.ts`, `src/styles/files.css`, `files_list_dir`/`files_read_preview` IPC) with lazy recursive tree, resizable sidebar, dotfiles toggle, code line numbers, and image preview.
