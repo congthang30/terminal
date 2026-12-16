@@ -64,6 +64,8 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_visible(tab == NavTabId::Ports, cx));
         if tab == NavTabId::Git {
             self.git_view.update(cx, |v, cx| v.refresh(cx));
+        } else if tab == NavTabId::Agents {
+            self.poll_agents_now(cx);
         }
         let focus = match tab {
             NavTabId::Home => self.home_view.read(cx).active_focus_handle(cx),
@@ -144,6 +146,8 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.ports_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.agents_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.menu_view
             .update(cx, |v, cx| v.set_theme(self.theme_id.clone(), next, cx));
         self.config.theme = self.theme_id.clone();
@@ -191,6 +195,7 @@ impl CtTerminalApp {
             NavTabId::Terminal => self.terminal_view.clone().into_any_element(),
             NavTabId::Docker => self.docker_view.clone().into_any_element(),
             NavTabId::Ports => self.ports_view.clone().into_any_element(),
+            NavTabId::Agents => self.agents_view.clone().into_any_element(),
             NavTabId::Menu => self.menu_view.clone().into_any_element(),
             other => {
                 let spec = other.spec();

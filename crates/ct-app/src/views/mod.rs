@@ -1,3 +1,6 @@
+pub mod agents_render;
+pub mod agents_rows;
+pub mod agents_view;
 pub mod docker_render;
 pub mod docker_view;
 pub mod files_preview;

@@ -1,4 +1,7 @@
 pub mod agents;
+pub mod agents_monitor;
+pub mod agents_proc;
+pub mod agents_records;
 pub mod docker;
 pub mod files;
 pub mod git;

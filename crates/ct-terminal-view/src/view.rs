@@ -11,7 +11,8 @@ use gpui::{
 use crate::canvas::{LINE_HEIGHT_RATIO, TerminalCanvas};
 use crate::input_encode::wrap_paste_bytes;
 use crate::palette::TerminalPalette;
-use crate::session::{TerminalLaunchConfig, TerminalSession};
+use crate::session::TerminalSession;
+use crate::session_sink::{TerminalLaunchConfig, TerminalRuntimeInfo};
 use crate::snapshot::RenderSnapshot;
 
 const DRAIN_TICK: Duration = Duration::from_millis(8);
@@ -105,6 +106,14 @@ impl TerminalPaneView {
 
     pub fn has_error(&self) -> bool {
         self.session.has_error()
+    }
+
+    pub fn runtime_info(&self) -> TerminalRuntimeInfo {
+        self.session.runtime_info()
+    }
+
+    pub fn write_text_without_enter(&mut self, text: &str) {
+        self.paste_text(text);
     }
 
     pub fn current_cwd(&self) -> Option<String> {

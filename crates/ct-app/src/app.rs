@@ -8,6 +8,7 @@ use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 
+use crate::app_agents::build_agents_view;
 use crate::app_nav::build_menu_view;
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
 use crate::home_view::HomeView;
@@ -17,6 +18,7 @@ use crate::statusbar::{StatusbarProps, render_statusbar};
 use crate::theme::{FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens};
 use crate::theme_presets::find_theme_preset;
 use crate::topbar::render_topbar;
+use crate::views::agents_view::AgentsView;
 use crate::views::docker_view::DockerView;
 use crate::views::files_view::FilesView;
 use crate::views::git_view::GitView;
@@ -43,6 +45,7 @@ pub struct CtTerminalApp {
     pub terminal_view: Entity<TerminalView>,
     pub docker_view: Entity<DockerView>,
     pub ports_view: Entity<PortsView>,
+    pub agents_view: Entity<AgentsView>,
     pub menu_view: Entity<MenuView>,
     pub(crate) sysstats_handle: SysStatsHandle,
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
@@ -125,6 +128,7 @@ impl CtTerminalApp {
         let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
+        let agents_view = build_agents_view(&theme, cx);
         let menu_view = build_menu_view(&config, &theme_id, &theme, cx);
 
         if let Some(handle) = home_view.read(cx).active_focus_handle(cx) {
@@ -141,10 +145,15 @@ impl CtTerminalApp {
         });
 
         cx.spawn(async move |this, cx| {
+            let mut tick_count: u64 = 0;
             loop {
                 cx.background_executor().timer(STATUS_POLL_TICK).await;
+                tick_count = tick_count.wrapping_add(1);
                 let keep_going = this.update(cx, |app, cx| {
                     app.clock_hhmm = local_clock_hhmm();
+                    if tick_count % 2 == 1 {
+                        app.poll_agents_now(cx);
+                    }
                     cx.notify();
                 });
                 if keep_going.is_err() {
@@ -184,6 +193,7 @@ impl CtTerminalApp {
             terminal_view,
             docker_view,
             ports_view,
+            agents_view,
             menu_view,
             sysstats_handle,
             latest_stats,

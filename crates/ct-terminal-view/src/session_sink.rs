@@ -4,6 +4,46 @@ use std::sync::{Arc, Mutex};
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener};
 use alacritty_terminal::grid::Dimensions;
+
+#[derive(Debug, Clone)]
+pub struct TerminalLaunchConfig {
+    pub pane_id: PaneId,
+    pub cwd: Option<String>,
+    pub shell: Option<String>,
+    pub startup_cmd: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct DrainResult {
+    pub bytes_drained: usize,
+    pub new_title: Option<String>,
+    pub exited: Option<Option<u32>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TerminalRuntimeInfo {
+    pub shell_pid: u32,
+    pub foreground_pgid: Option<i32>,
+    pub is_exited: bool,
+    pub exit_code: Option<u32>,
+    pub has_spawn_error: bool,
+    pub has_foreground_job: bool,
+    pub age_secs: u64,
+}
+
+pub fn format_exit_banner(
+    spawn_error: Option<&str>,
+    exit_status: Option<Option<u32>>,
+) -> Option<String> {
+    if let Some(err) = spawn_error {
+        return Some(format!("[spawn failed: {err}] — Enter to restart"));
+    }
+    exit_status.map(|code| {
+        let text = code.map_or_else(|| "?".to_string(), |c| c.to_string());
+        format!("[exited: code {text}] — Enter to restart")
+    })
+}
+
 use ct_core::pty::{PaneId, PtyEventSink};
 
 #[derive(Clone, Copy)]

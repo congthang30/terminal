@@ -12,7 +12,8 @@ mod tests;
 
 pub use ct_core::pty::PaneId;
 pub use palette::TerminalPalette;
-pub use session::{TerminalLaunchConfig, TerminalSession};
+pub use session::TerminalSession;
+pub use session_sink::{DrainResult, TerminalLaunchConfig, TerminalRuntimeInfo};
 pub use view::{TerminalPaneCallbacks, TerminalPaneView};
 
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;

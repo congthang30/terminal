@@ -14,26 +14,14 @@ use ct_core::pty::{PaneId, PtySpawnParams};
 use crate::DEFAULT_SCROLLBACK_LINES;
 use crate::input_encode::extract_url_at_column;
 use crate::palette::TerminalPalette;
-use crate::session_sink::{ChannelPtySink, GridSize, SharedSinkState, TermEventProxy};
+use crate::session_sink::{
+    ChannelPtySink, DrainResult, GridSize, SharedSinkState, TermEventProxy, TerminalLaunchConfig,
+    TerminalRuntimeInfo, format_exit_banner,
+};
 use crate::snapshot::{RenderSnapshot, capture_snapshot};
 
 const MAX_DRAIN_BYTES_PER_FRAME: usize = 131_072;
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(40);
-
-#[derive(Debug, Clone)]
-pub struct TerminalLaunchConfig {
-    pub pane_id: PaneId,
-    pub cwd: Option<String>,
-    pub shell: Option<String>,
-    pub startup_cmd: Option<String>,
-}
-
-#[derive(Debug, Default)]
-pub struct DrainResult {
-    pub bytes_drained: usize,
-    pub new_title: Option<String>,
-    pub exited: Option<Option<u32>>,
-}
 
 pub struct TerminalSession {
     launch: TerminalLaunchConfig,
@@ -48,6 +36,7 @@ pub struct TerminalSession {
     cols: u16,
     rows: u16,
     pending_resize: Option<(u16, u16, Instant)>,
+    spawned_at: Instant,
 }
 
 impl TerminalSession {
@@ -77,6 +66,7 @@ impl TerminalSession {
             cols,
             rows,
             pending_resize: None,
+            spawned_at: Instant::now(),
         };
         session.spawn_pty_inner();
         session
@@ -94,14 +84,20 @@ impl TerminalSession {
         self.spawn_error.is_some() || matches!(self.exit_status, Some(Some(code)) if code != 0)
     }
 
-    pub fn exit_banner_text(&self) -> Option<String> {
-        if let Some(err) = &self.spawn_error {
-            return Some(format!("[spawn failed: {err}] — Enter to restart"));
+    pub fn runtime_info(&self) -> TerminalRuntimeInfo {
+        TerminalRuntimeInfo {
+            shell_pid: self.pty.as_ref().map_or(0, PtySession::pid),
+            foreground_pgid: self.pty.as_ref().and_then(PtySession::foreground_pgid),
+            is_exited: self.is_exited(),
+            exit_code: self.exit_status.flatten(),
+            has_spawn_error: self.spawn_error.is_some(),
+            has_foreground_job: self.has_foreground_job(),
+            age_secs: self.spawned_at.elapsed().as_secs(),
         }
-        self.exit_status.map(|code| {
-            let text = code.map_or_else(|| "?".to_string(), |c| c.to_string());
-            format!("[exited: code {text}] — Enter to restart")
-        })
+    }
+
+    pub fn exit_banner_text(&self) -> Option<String> {
+        format_exit_banner(self.spawn_error.as_deref(), self.exit_status)
     }
 
     pub fn has_foreground_job(&self) -> bool {
@@ -201,6 +197,7 @@ impl TerminalSession {
         self.write_queue.clear();
         self.exit_status = None;
         self.spawn_error = None;
+        self.spawned_at = Instant::now();
         self.sink_state = SharedSinkState::new();
         self.term.selection = None;
         self.spawn_pty_inner();

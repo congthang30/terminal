@@ -267,7 +267,7 @@ impl CtTerminalApp {
             ShortcutAction::View8 => self.select_tab(NavTabId::Review, window, cx),
             ShortcutAction::View9 => self.select_tab(NavTabId::Agents, window, cx),
             ShortcutAction::View0 => self.select_tab(NavTabId::Menu, window, cx),
-            ShortcutAction::NextWaitingAgent => self.select_tab(NavTabId::Agents, window, cx),
+            ShortcutAction::NextWaitingAgent => self.jump_to_next_waiting_agent(window, cx),
         }
         cx.notify();
     }

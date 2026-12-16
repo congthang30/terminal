@@ -82,6 +82,13 @@ impl PtySession {
         self.shell_pid
     }
 
+    pub fn foreground_pgid(&self) -> Option<i32> {
+        if self.is_exited.load(Ordering::Acquire) {
+            return None;
+        }
+        self.master.process_group_leader()
+    }
+
     pub fn write(&mut self, bytes: &[u8]) -> Result<(), AppError> {
         if bytes.is_empty() {
             return Ok(());
