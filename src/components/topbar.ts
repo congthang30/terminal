@@ -25,19 +25,29 @@ export interface TopbarOptions {
   readonly appTitle: string;
   readonly activeViewId: string;
   readonly onSelectView: (viewId: string) => void;
+  readonly onToggleLayoutPicker: () => void;
+  readonly onToggleProfileMenu?: () => void;
+  readonly onOpenMenu: () => void;
   readonly onClose: () => void;
 }
 
 export interface TopbarHandle {
   readonly element: HTMLElement;
+  readonly profileAnchor: HTMLElement;
+  readonly actionsAnchor: HTMLElement;
   setActiveView: (viewId: string) => void;
+  setProfileName: (name: string) => void;
+  setAvatarSrc: (src: string) => void;
 }
 
 export function createTopbar(options: TopbarOptions): TopbarHandle {
   const header = document.createElement("header");
   header.className = "topbar";
 
-  const profileButton = createProfileButton(options.profileName);
+  const { profileButton, profileLabel, profileAvatar } = createProfileButton(
+    options.profileName,
+    options.onToggleProfileMenu,
+  );
   const divider = document.createElement("div");
   divider.className = "topbar-divider";
 
@@ -46,25 +56,49 @@ export function createTopbar(options: TopbarOptions): TopbarHandle {
     options.activeViewId,
     options.onSelectView,
   );
-  const actionsElement = createActionsSection(options.onClose);
+  const actionsElement = createActionsSection(
+    options.onToggleLayoutPicker,
+    options.onOpenMenu,
+    options.onClose,
+  );
 
   header.append(profileButton, divider, centerElement, actionsElement);
 
   return {
     element: header,
+    profileAnchor: profileButton,
+    actionsAnchor: actionsElement,
     setActiveView: (viewId: string) => {
       for (const [id, button] of tabButtons) {
         button.dataset.active = String(id === viewId);
       }
     },
+    setProfileName: (name: string) => {
+      profileLabel.textContent = name;
+      profileAvatar.alt = name;
+    },
+    setAvatarSrc: (src: string) => {
+      profileAvatar.src = src;
+    },
   };
 }
 
-function createProfileButton(profileName: string): HTMLButtonElement {
+function createProfileButton(
+  profileName: string,
+  onToggle?: () => void,
+): {
+  profileButton: HTMLButtonElement;
+  profileLabel: HTMLSpanElement;
+  profileAvatar: HTMLImageElement;
+} {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "profile-trigger";
   button.dataset.noDrag = "true";
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onToggle?.();
+  });
 
   const avatar = document.createElement("img");
   avatar.className = "profile-avatar";
@@ -79,7 +113,7 @@ function createProfileButton(profileName: string): HTMLButtonElement {
   chevron.innerHTML = UI_ICONS.chevronDown;
 
   button.append(avatar, label, chevron);
-  return button;
+  return { profileButton: button, profileLabel: label, profileAvatar: avatar };
 }
 
 function createCenterSection(
@@ -115,12 +149,23 @@ function createCenterSection(
   return { centerElement, tabButtons };
 }
 
-function createActionsSection(onClose: () => void): HTMLElement {
+function createActionsSection(
+  onToggleLayoutPicker: () => void,
+  onOpenMenu: () => void,
+  onClose: () => void,
+): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "topbar-actions";
 
   const layoutButton = createIconButton("Layout presets", UI_ICONS.layoutGrid);
+  layoutButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onToggleLayoutPicker();
+  });
+
   const menuButton = createIconButton("Menu", UI_ICONS.menu);
+  menuButton.addEventListener("click", onOpenMenu);
+
   const closeButton = createIconButton("Close window", UI_ICONS.close);
   closeButton.addEventListener("click", onClose);
 

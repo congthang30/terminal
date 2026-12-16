@@ -245,14 +245,14 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, zero orphans on close, verified live with `claude`, `codex`, `stty size`, truecolor, `yes`, and `"Tiếng Việt"`.
 - **Verify**: Launch app, run `stty size` before/after window resize, type `"Tiếng Việt"` via Telex, run `claude` and `codex` (test `Shift+Enter` newline), run `printf` 24-bit gradient, test `exit 42` -> press Enter to restart, check `pgrep` after close.
 
-### M2: Multi-pane workspace — Status: `Not started`
+### M2: Multi-pane workspace — Status: `Done (interactive TUI reflow check: NEEDS HUMAN VERIFICATION)`
 - **Goal**: Dynamic `1..N` tiled panes, draggable splitters, focus/zoom, rename/icon picker, layout presets, and shortcuts.
 - **Deliverables**: `layout.ts` + `layout.test.ts` (Vitest), `views/home.ts`, `components/layout-picker.ts`, shortcut dispatcher, close confirmation for busy panes.
 - **Tasks**:
-  - [ ] Implement pure layout engine (`columns`, `2x2`, `main-stack`, `single`, splitter drag clamping >= `260px`) + Vitest unit tests
-  - [ ] Wire dynamic pane creation (`Ctrl+Shift+T`), close (`Ctrl+Shift+W`), focus (`Ctrl+Shift+Left/Right`), zoom (`Ctrl+Shift+Z`)
-  - [ ] Add double-click inline pane rename and click-icon selector
-  - [ ] Add layout switcher popover (grid button) and app-close confirmation when `pty_has_foreground_jobs` is non-empty
+  - [x] Implement pure layout engine (`columns`, `2x2`, `main-stack`, `single`, splitter drag clamping >= `260px`) + Vitest unit tests
+  - [x] Wire dynamic pane creation (`Ctrl+Shift+T`), close (`Ctrl+Shift+W`), focus (`Ctrl+Shift+Left/Right`), zoom (`Ctrl+Shift+Z`)
+  - [x] Add double-click inline pane rename and click-icon selector
+  - [x] Add layout switcher popover (grid button) and app-close confirmation when `pty_has_foreground_jobs` is non-empty
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, `vitest run` passes, 4 live CLIs (`claude`, `codex`, `agy`, `bash`) resize smoothly side by side.
 - **Verify**: Open 4 panes, drag every splitter, switch all 4 layout presets, zoom/unzoom, rename panes, run `sleep 60` and verify close prompt + zero zombies via `pgrep`.
 
@@ -309,6 +309,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Completed M2 multi-pane workspace (`layout.ts`, 7 passing Vitest tests, `state.ts`, `shortcuts.ts`, `layout-picker.ts`, `pane-header-controls.ts`, `confirm-close.ts`, dynamic `views/home.ts` + `home-layout-dom.ts`); verified 4 concurrent PTY panes spawn in 455ms.
 - 2026-12-16: Completed M1 real PTY pane (`pty/{mod,session,platform}.rs`, `commands.rs`, `error.rs`, `state.rs`, `ipc.ts`, `pane.ts`, `pane-terminal.ts`); updated IPC `pty_write` to raw binary + `x-pane-id`; 3 live PTY tests pass (`stty size`, `exit 42`, zero-orphan PGID kill, `yes` burst batching) and WebView spawned PTY in 463ms.
 - 2026-12-16: Completed M0 scaffold & static UI (`scripts/check.sh` passed, `npm install --no-bin-links` verified on `exfat`, JetBrains Mono Latin+Vietnamese + Symbols Nerd Font Mono bundled, binary launches cleanly on Wayland; visual pixel-match marked NEEDS HUMAN VERIFICATION).
 - 2026-12-16: Added `docs/CODING_RULES.md` and executable lint/format/check configs (`src-tauri/Cargo.toml`, `rustfmt.toml`, `tsconfig.json`, `biome.json`, `scripts/check.sh`); locked Biome `2.6.11` in Decisions; updated `AGENTS.md`/`CLAUDE.md`.

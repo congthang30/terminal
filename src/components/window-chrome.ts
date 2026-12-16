@@ -79,6 +79,24 @@ export async function closeApplicationWindow(): Promise<void> {
   }
 }
 
+export async function destroyApplicationWindow(): Promise<void> {
+  try {
+    await getCurrentWindow().destroy();
+  } catch (error) {
+    reportChromeError("destroy", error);
+  }
+}
+
+export function onWindowCloseRequested(handler: () => Promise<boolean>): void {
+  void getCurrentWindow().onCloseRequested(async (event) => {
+    event.preventDefault();
+    const shouldClose = await handler();
+    if (shouldClose) {
+      await destroyApplicationWindow();
+    }
+  });
+}
+
 function reportChromeError(action: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   document.dispatchEvent(new CustomEvent("ct:chrome-error", { detail: { action, message } }));

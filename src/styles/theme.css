@@ -4,8 +4,10 @@
   --bg-window: #0c0d11;
   --bg-pane-header: #0c0d11;
   --bg-overlay: #11151c;
+  --bg-backdrop: rgba(4, 6, 10, 0.72);
   --bg-hover: rgba(34, 211, 238, 0.08);
   --bg-active-surface: rgba(34, 211, 238, 0.14);
+  --bg-danger-surface: rgba(239, 68, 68, 0.16);
   --bg-transparent: transparent;
 
   /* Accents & Borders */
@@ -105,5 +107,10 @@
   --z-banner: 5;
   --z-splitter: 10;
   --z-popover: 30;
+  --z-modal: 40;
   --z-resize-handle: 50;
+
+  /* Overlay dimensions */
+  --popover-min-width: 170px;
+  --modal-width: 420px;
 }

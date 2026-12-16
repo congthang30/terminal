@@ -1,49 +1,226 @@
 import { createTerminalPane, type PaneController } from "../components/pane";
+import { attachPaneHeaderControls } from "../components/pane-header-controls";
 import { onPtyExit } from "../ipc";
+import {
+  appendPaneRatio,
+  computeLayoutPlan,
+  cycleFocusIndex,
+  type LayoutPreset,
+  removePaneRatio,
+} from "../layout";
+import { type AppStateModel, createNewPaneMetadata, type PaneMetadata } from "../state";
+import { mountLayoutTree, updateActiveSplitters } from "./home-layout-dom";
+
+export interface HomeViewCallbacks {
+  readonly isGlobalShortcut: (event: KeyboardEvent) => boolean;
+  readonly onStateChanged: () => void;
+  readonly onPaneStatusChanged: () => void;
+}
 
 export interface HomeViewHandle {
   readonly element: HTMLElement;
+  addPane: () => void;
+  closeFocusedPane: () => Promise<void>;
+  focusRelative: (direction: "prev" | "next") => void;
+  toggleZoom: () => void;
+  setLayoutPreset: (preset: LayoutPreset) => void;
+  reloadFromState: () => Promise<void>;
+  fitAll: () => void;
+  focusActivePane: () => void;
   dispose: () => Promise<void>;
 }
 
-export function createHomeView(workspaceRoot: string): HomeViewHandle {
+export function createHomeView(state: AppStateModel, callbacks: HomeViewCallbacks): HomeViewHandle {
   const container = document.createElement("section");
   container.className = "home-view";
+  const controllers = new Map<string, PaneController>();
 
-  const pane: PaneController = createTerminalPane({
-    paneId: "pane-1",
-    title: "Terminal",
-    icon: "terminal",
-    watermark: "swirl",
-    cwd: workspaceRoot,
-    onFocusRequest: () => {
-      pane.setFocused(true);
-      pane.focus();
-    },
-  });
-  pane.element.style.flex = "1 1 0%";
-  pane.setFocused(true);
-  container.appendChild(pane.element);
+  const setFocusedPane = (paneId: string): void => {
+    state.focusedPaneId = paneId;
+    for (const [id, ctrl] of controllers) {
+      ctrl.setFocused(id === paneId);
+    }
+    controllers.get(paneId)?.focus();
+    updateActiveSplitters(container, state);
+    callbacks.onStateChanged();
+  };
+
+  const fitAll = (): void => {
+    requestAnimationFrame(() => {
+      for (const ctrl of controllers.values()) {
+        ctrl.fit();
+      }
+    });
+  };
+
+  const ensurePaneMounted = (meta: PaneMetadata): PaneController => {
+    const existing = controllers.get(meta.id);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const ctrl = createTerminalPane({
+      paneId: meta.id,
+      title: meta.title,
+      icon: meta.icon,
+      watermark: meta.watermark,
+      cwd: meta.cwd,
+      startupCmd: meta.startupCmd,
+      fontSize: state.fontSize,
+      isDomRendererForced: state.isDomRendererForced,
+      newlineSequence: state.shortcuts.newline_sequence,
+      isGlobalShortcut: callbacks.isGlobalShortcut,
+      onFocusRequest: setFocusedPane,
+      onStatusError: (paneId) => {
+        const record = state.panes.find((item) => item.id === paneId);
+        if (record !== undefined) {
+          record.hasError = true;
+          callbacks.onPaneStatusChanged();
+        }
+      },
+    });
+    attachPaneHeaderControls(ctrl, {
+      getTitle: () => meta.title,
+      getIcon: () => meta.icon,
+      getWatermark: () => meta.watermark,
+      onRename: (nextTitle) => {
+        meta.title = nextTitle;
+        callbacks.onStateChanged();
+      },
+      onIconChange: (nextIcon) => {
+        meta.icon = nextIcon;
+        ctrl.setIcon(nextIcon);
+        callbacks.onStateChanged();
+      },
+      onWatermarkChange: (nextWatermark) => {
+        meta.watermark = nextWatermark;
+        ctrl.setWatermark(nextWatermark);
+        callbacks.onStateChanged();
+      },
+    });
+    controllers.set(meta.id, ctrl);
+    return ctrl;
+  };
+
+  const renderLayout = (): void => {
+    for (const meta of state.panes) {
+      ensurePaneMounted(meta);
+    }
+    const focusedIdx = Math.max(
+      0,
+      state.panes.findIndex((item) => item.id === state.focusedPaneId),
+    );
+    const plan = computeLayoutPlan(
+      state.layoutPreset,
+      state.panes.length,
+      focusedIdx,
+      state.paneRatios,
+      state.mainSplitRatio,
+      state.isZoomed,
+    );
+    container.replaceChildren();
+    container.dataset.layout = plan.preset;
+    mountLayoutTree(container, state, plan, controllers, () => {
+      callbacks.onStateChanged();
+      fitAll();
+    });
+    for (const [id, ctrl] of controllers) {
+      ctrl.setFocused(id === state.focusedPaneId);
+    }
+    fitAll();
+  };
 
   let unlistenExit: (() => void) | null = null;
   void onPtyExit((event) => {
-    if (event.paneId === pane.paneId) {
-      pane.handleProcessExit(event.exitCode);
+    controllers.get(event.paneId)?.handleProcessExit(event.exitCode);
+    const meta = state.panes.find((item) => item.id === event.paneId);
+    if (meta !== undefined) {
+      meta.hasError = event.exitCode !== null && event.exitCode !== 0;
+      callbacks.onPaneStatusChanged();
     }
   }).then((unlisten) => {
     unlistenExit = unlisten;
   });
 
-  requestAnimationFrame(() => {
-    pane.fit();
-    pane.focus();
-  });
+  renderLayout();
+  requestAnimationFrame(() => controllers.get(state.focusedPaneId)?.focus());
 
   return {
     element: container,
+    addPane: () => {
+      const nextMeta = createNewPaneMetadata(state.workspaceRoot);
+      state.panes.push(nextMeta);
+      state.paneRatios = appendPaneRatio(state.paneRatios);
+      state.isZoomed = false;
+      state.focusedPaneId = nextMeta.id;
+      renderLayout();
+      controllers.get(nextMeta.id)?.focus();
+      callbacks.onStateChanged();
+    },
+    closeFocusedPane: async () => {
+      if (state.panes.length <= 1) {
+        await controllers.get(state.focusedPaneId)?.restart();
+        return;
+      }
+      const index = state.panes.findIndex((item) => item.id === state.focusedPaneId);
+      const removed = state.panes[index];
+      if (index < 0 || removed === undefined) {
+        return;
+      }
+      state.panes.splice(index, 1);
+      state.paneRatios = removePaneRatio(state.paneRatios, index);
+      const ctrl = controllers.get(removed.id);
+      controllers.delete(removed.id);
+      await ctrl?.dispose();
+      const nextFocused = state.panes[Math.min(index, state.panes.length - 1)];
+      if (nextFocused !== undefined) {
+        state.focusedPaneId = nextFocused.id;
+      }
+      state.isZoomed = false;
+      renderLayout();
+      controllers.get(state.focusedPaneId)?.focus();
+      callbacks.onStateChanged();
+      callbacks.onPaneStatusChanged();
+    },
+    focusRelative: (direction) => {
+      const currentIdx = state.panes.findIndex((item) => item.id === state.focusedPaneId);
+      const nextIdx = cycleFocusIndex(currentIdx, state.panes.length, direction);
+      const target = state.panes[nextIdx];
+      if (target === undefined) {
+        return;
+      }
+      state.focusedPaneId = target.id;
+      if (state.isZoomed || state.layoutPreset === "single") {
+        renderLayout();
+      }
+      setFocusedPane(target.id);
+    },
+    toggleZoom: () => {
+      state.isZoomed = !state.isZoomed;
+      renderLayout();
+      controllers.get(state.focusedPaneId)?.focus();
+      callbacks.onStateChanged();
+    },
+    setLayoutPreset: (preset) => {
+      state.layoutPreset = preset;
+      state.isZoomed = false;
+      renderLayout();
+      controllers.get(state.focusedPaneId)?.focus();
+      callbacks.onStateChanged();
+    },
+    reloadFromState: async () => {
+      const tasks = [...controllers.values()].map((ctrl) => ctrl.dispose());
+      controllers.clear();
+      await Promise.all(tasks);
+      renderLayout();
+      controllers.get(state.focusedPaneId)?.focus();
+    },
+    fitAll,
+    focusActivePane: () => controllers.get(state.focusedPaneId)?.focus(),
     dispose: async () => {
       unlistenExit?.();
-      await pane.dispose();
+      const tasks = [...controllers.values()].map((ctrl) => ctrl.dispose());
+      controllers.clear();
+      await Promise.all(tasks);
     },
   };
 }
