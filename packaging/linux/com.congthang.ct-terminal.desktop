@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ct-terminal
+GenericName=Developer Terminal Workspace
+Comment=GPU-accelerated native Rust multi-pane developer terminal & workspace
+Exec=/usr/bin/ct-terminal
+Icon=ct-terminal
+Terminal=false
+Categories=System;TerminalEmulator;Development;
+Keywords=terminal;shell;prompt;command;git;docker;ai;
+StartupNotify=true
+StartupWMClass=ct-terminal

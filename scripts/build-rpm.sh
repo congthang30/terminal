@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+VERSION="$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
+TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/ct-terminal/target}"
+TOPDIR="${RPM_TOPDIR:-$HOME/.cache/ct-terminal/rpmbuild}"
+DIST_DIR="$ROOT_DIR/dist"
+
+echo "==> Building release binary (ct-app v${VERSION})..."
+cargo build --release -p ct-app
+
+BIN_PATH="$TARGET_DIR/release/ct-app"
+if [[ ! -f "$BIN_PATH" ]]; then
+  echo "ERROR: release binary not found at $BIN_PATH" >&2
+  exit 1
+fi
+
+rm -rf "$TOPDIR"
+mkdir -p "$TOPDIR"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "$DIST_DIR"
+
+echo "==> Packaging RPM via rpmbuild..."
+rpmbuild -bb "$ROOT_DIR/packaging/rpm/ct-terminal.spec" \
+  --define "_topdir $TOPDIR" \
+  --define "app_version $VERSION" \
+  --define "bin_path $BIN_PATH" \
+  --define "desktop_path $ROOT_DIR/packaging/linux/com.congthang.ct-terminal.desktop" \
+  --define "icon_path $ROOT_DIR/assets/icon.png"
+
+RPM_FILE="$(find "$TOPDIR/RPMS" -name '*.rpm' -type f | head -n 1)"
+if [[ -z "$RPM_FILE" ]]; then
+  echo "ERROR: no RPM produced under $TOPDIR/RPMS" >&2
+  exit 1
+fi
+
+OUT_RPM="$DIST_DIR/$(basename "$RPM_FILE")"
+cp -f "$RPM_FILE" "$OUT_RPM"
+
+echo "==> Built RPM: $OUT_RPM"
+rpm -qip "$OUT_RPM"
+echo "==> Contents:"
+rpm -qlp "$OUT_RPM"

@@ -59,7 +59,10 @@
 ├── docs/
 │   ├── CODING_RULES.md                 # Rust + GPUI engineering rules
 │   └── reference/target.png            # Visual target reference
-├── scripts/check.sh                    # fmt + clippy -D warnings + test + <=300 lines
+├── packaging/
+│   ├── linux/com.congthang.ct-terminal.desktop
+│   └── rpm/ct-terminal.spec
+├── scripts/{check.sh,build-rpm.sh}     # Workspace checks & Fedora RPM packager
 ├── assets/
 │   ├── icon.png / avatar-placeholder.png
 │   └── fonts/{JetBrainsMono-{Regular,SemiBold,Bold},SymbolsNerdFontMono-Regular}.ttf
@@ -142,6 +145,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-16: **Packaging** — Added Fedora RPM packaging (`packaging/rpm/ct-terminal.spec`, `packaging/linux/com.congthang.ct-terminal.desktop`, `scripts/build-rpm.sh`) building `dist/ct-terminal-0.1.0-1.fc44.x86_64.rpm` using a btrfs `rpmbuild` topdir.
 
 - 2026-12-16: **R6** — Implemented `5 · Tasks` project task runner following commit `8dd9b0e` (`tasks_parse.rs`, `tasks.rs`, `tasks_view.rs`, `tasks_render.rs`, `tasks_output.rs`): auto-detects `package.json` (`pnpm`/`yarn`/`bun`/`npm`), `Makefile`, `justfile`, `Cargo.toml`, and `scripts/*.sh`; executes off-UI with bounded stdout/stderr capture, exit status, duration, and SIGTERM stop; adds `"→ Pane"` to paste command into the focused pane without pressing Enter; removed obsolete `placeholder_view.rs` (`57` workspace tests green).
 
