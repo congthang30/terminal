@@ -48,6 +48,24 @@
   --syn-property: #9cdcfe;
   --syn-tag: #569cd6;
 
+  /* Terminal 16-color ANSI palette (vivid modern dark) */
+  --ansi-black: #1e2430;
+  --ansi-red: #f87171;
+  --ansi-green: #4ade80;
+  --ansi-yellow: #facc15;
+  --ansi-blue: #60a5fa;
+  --ansi-magenta: #c084fc;
+  --ansi-cyan: #22d3ee;
+  --ansi-white: #e2e8f0;
+  --ansi-bright-black: #64748b;
+  --ansi-bright-red: #fca5a5;
+  --ansi-bright-green: #86efac;
+  --ansi-bright-yellow: #fde047;
+  --ansi-bright-blue: #93c5fd;
+  --ansi-bright-magenta: #d8b4fe;
+  --ansi-bright-cyan: #67e8f9;
+  --ansi-bright-white: #f8fafc;
+
   /* Opacity */
   --watermark-opacity: 0.06;
   --pane-unfocused-header-opacity: 0.82;

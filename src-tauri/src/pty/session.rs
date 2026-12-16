@@ -204,6 +204,7 @@ fn build_shell_command(params: &PtySpawnParams) -> CommandBuilder {
     command.arg("-l");
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    command.env("TERM_PROGRAM", "ct-terminal");
     if let Some(dir) = resolve_cwd(params.cwd.as_deref()) {
         command.cwd(dir);
     }
