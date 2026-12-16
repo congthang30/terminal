@@ -1,0 +1,12 @@
+[package]
+name = "ct-terminal-view"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+ct-core = { path = "../ct-core" }
+
+[lints]
+workspace = true

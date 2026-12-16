@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ct-core",
+    "crates/ct-terminal-view",
+    "crates/ct-app",
+]
+exclude = [
+    "src-tauri",
+    "spikes/gpui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Cong Thang IT"]
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "=1.0.105"
+dirs = "=7.0.0"
+gpui = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+libc = "=0.2.191"
+portable-pty = "=0.9.0"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sysinfo = "=0.40.5"
+thiserror = "=2.0.21"
+toml = "=1.2.3"
+tracing = "=0.1.45"
+tracing-appender = "=0.2.6"
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "fmt"] }
+
+[workspace.lints.rust]
+dead_code = "deny"
+unused_imports = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+let_underscore_must_use = "deny"
+allow_attributes_without_reason = "deny"
