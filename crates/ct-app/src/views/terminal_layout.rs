@@ -166,3 +166,60 @@ fn render_splitter(
                 }),
         )
 }
+
+pub(crate) fn compact_tab_title(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Shell".to_string();
+    }
+    let path_candidate = if let Some((left, right)) = trimmed.split_once(':')
+        && left.contains('@')
+        && !left.contains(' ')
+        && (right.starts_with('/') || right.starts_with('~'))
+    {
+        Some(right)
+    } else if trimmed.starts_with('/') || trimmed.starts_with("~/") {
+        Some(trimmed)
+    } else {
+        None
+    };
+
+    let concise = if let Some(path) = path_candidate {
+        let stripped = path.trim_end_matches('/');
+        if stripped.is_empty() {
+            "/"
+        } else if stripped == "~" {
+            "~"
+        } else {
+            stripped.rsplit('/').next().unwrap_or(stripped)
+        }
+    } else {
+        trimmed
+    };
+
+    const MAX_CHARS: usize = 24;
+    if concise.chars().count() > MAX_CHARS {
+        let mut out: String = concise.chars().take(MAX_CHARS - 1).collect();
+        out.push('…');
+        out
+    } else {
+        concise.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compact_tab_title;
+
+    #[test]
+    fn compacts_user_host_and_absolute_path_osc_titles() {
+        assert_eq!(
+            compact_tab_title("congthang@fedora:/run/media/congthang/Data/Terminal"),
+            "Terminal"
+        );
+        assert_eq!(compact_tab_title("congthang@fedora:~"), "~");
+        assert_eq!(compact_tab_title("congthang@fedora:/"), "/");
+        assert_eq!(compact_tab_title("/home/congthang/projects/app/"), "app");
+        assert_eq!(compact_tab_title("claude"), "claude");
+    }
+}

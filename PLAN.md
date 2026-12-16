@@ -7,9 +7,9 @@
   - Frameless, transparent, rounded GPUI window (`1672x941`, min `1100x650`) with custom drag, double-click maximize, and 8-direction edge/corner resize.
   - Native `alacritty_terminal` + `portable-pty` terminal pane with batched per-line `TextRun` GPU painting, truecolor, alt screen, `10_000` scrollback, SGR mouse, bracketed paste, OSC 0/2/8, wide CJK/emoji, box-drawing, Nerd Font glyphs, DEC 2026 sync, `Shift+Enter` (`\x1b\r`), `Ctrl+Shift+C/V`, middle-click paste, Wayland `EntityInputHandler` Vietnamese IME inline preedit, live cwd, PGID kill/reap, and exit/restart banner.
   - `1 · Home` (multi-pane tiling + AI Agent CLI launcher), `2 · Files` (lazy tree, search, dotfiles toggle, syntax-highlighted preview, native image preview), `3 · Git` (CLI status/stage/unstage/commit/branch checkout/fetch/pull/push/log/colorized diff), `4 · Terminal` (tiled pane groups + sub-tabs, live cwd inheritance, live OSC 0/2 titles), `6 · Docker` (CLI 3s refresh, filters, start/stop/restart, inline logs drawer), `7 · Ports` (`/proc` socket parser, filters, Open URL via `xdg-open`, SIGTERM kill via platform module).
-  - Placeholder cards (`5 · Tasks`, `8 · Review`, `9 · Agents`, `0 · Menu`) until future milestones.
-  - Per-workspace atomic TOML session persistence (`~/.config/ct-terminal/sessions/<slug>.toml` + legacy `session.toml` auto-migration), `config.toml` compatibility, and native custom `avatar_path` loading.
-- **Out of scope for this migration:** Building real implementations for `5 · Tasks`, `8 · Review`, `9 · Agents`, or `0 · Menu`.
+  - Real developer views for all tabs: `1 · Home`, `2 · Files`, `3 · Git`, `4 · Terminal`, `5 · Tasks`, `6 · Docker`, `7 · Ports`, `8 · Review`, `9 · Agents`, `0 · Menu`.
+  - Per-workspace atomic TOML session persistence (`~/.config/ct-terminal/sessions/<slug>.toml` + legacy `session.toml` auto-migration), `config.toml` live settings editor, and native custom `avatar_path` loading.
+- **Out of scope:** M10+ items (SSH remotes, plugin SDK, Kitty/Sixel image protocols, network/telemetry).
 
 ## Decisions (locked)
 
@@ -73,9 +73,9 @@
     │   └── src/{lib,canvas,input_encode,palette,session,session_sink,snapshot,view,view_input,tests}.rs
     └── ct-app/                         # Thin GPUI desktop application
         └── src/
-            ├── {main,app,app_nav,app_shortcuts,assets,chrome,nav,topbar,popovers,statusbar,theme}.rs
+            ├── {main,app,app_nav,app_shortcuts,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
             ├── {home_view,home_actions,home_layout,pane_tile,pane_picker,placeholder_view}.rs
-            └── views/{mod,text_field,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render}.rs
+            └── views/{mod,text_field,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,menu_view}.rs
 ```
 
 ## Risks & Mitigations
@@ -98,6 +98,34 @@
 - [x] **G5: Persistence & config parity + audit gaps** — **Done**: atomic tmp+fsync+rename, 350ms debounced save + flush on quit/workspace switch, per-workspace `sessions/<slug>.toml` + legacy `session.toml` auto-migration (audit bug #6), full `4 · Terminal` group/sub-tab persistence, native custom `avatar_path` (`~/` expansion), `40` passing workspace tests.
 - [x] **G6: Parity gate & complete legacy cleanup** — **Done**: verified A–J parity table and release binary launch, deleted all legacy UI & web/JS build files, moved assets into `assets/`, rewrote `scripts/check.sh`, `docs/CODING_RULES.md`, and `PLAN.md` for the pure-Rust GPUI workspace.
 
+## Remaining Feature Milestones (R1–R6 on GPUI)
+
+### Backlog Table
+
+| Item | Source | Priority | Files touched | Acceptance check |
+| --- | --- | --- | --- | --- |
+| **R1: Audit bugs parity & regression tests** | Audit bugs #1–#6 (GPUI verification) | P0 | `crates/ct-app/src/{app_nav,statusbar}.rs`, `crates/ct-core/src/pty/tests.rs` | Active-view status dot + bg badge unit-tested; zero `unsafe` outside `pty/platform.rs`; `Shift+Enter` FIFO + exited guard & font-zoom sync verified; `scripts/check.sh` green |
+| **R2: M4 persistence verification** | M4 gap (already built in G5) | P0 | `crates/ct-core/src/{config,config_types,config_tests}.rs`, `crates/ct-app/src/views/terminal_persist.rs` | Per-workspace `sessions/<slug>.toml`, legacy `session.toml` migration, and `4 · Terminal` group/sub-tab/title/ratio/preset/cwd roundtrip verified by cargo tests |
+| **R3: `0 · Menu` settings editor** | Placeholder / partial palette picker | P1 | `crates/ct-core/src/{config,shortcuts}.rs`, `crates/ct-app/src/{app,app_nav,home_view}.rs`, `crates/ct-app/src/views/{menu_view,menu_settings,menu_shortcuts,terminal_view,text_field}.rs` | Edits profile, app title, avatar path, workspaces, default panes, font size, `force_dom_renderer`, theme palette, and shortcuts with conflict detection & reset; atomic `save_config`; inline validation; live apply or restart notice |
+| **R4: `9 · Agents` live monitor** | Placeholder | P1 | `crates/ct-core/src/views/{mod,agents_monitor,agents_records}.rs`, `crates/ct-core/src/pty/{platform,session}.rs`, `crates/ct-terminal-view/src/{session,view}.rs`, `crates/ct-app/src/views/{agents_view,agents_render}.rs` | Detects installed AI CLIs; reports per-pane state (`starting`/`running`/`waiting`/`idle`/`failed`) from `/proc` + `tcgetpgrp` + exit code + read-only Claude/Codex local JSONL (degrades to `"limited"` or `"process-level only"`); click-to-jump; `"Next Waiting"` shortcut; optional hidden-pane alert |
+| **R5: `8 · Review` agent diff review** | Placeholder | P2 | `crates/ct-core/src/{config_types,views/review}.rs`, `crates/ct-app/src/views/{review_view,review_render}.rs` | Read-only uncommitted changes via `git` CLI; file list + unified hunk diff; per-file & per-hunk reviewed marks persisted per workspace and invalidated on content hash change; `All`/`Unreviewed` filter; `"Copy Review Summary"` |
+| **R6: `5 · Tasks` project task runner** | Placeholder + commit `8dd9b0e` intent | P2 | `crates/ct-core/src/views/{mod,tasks,tasks_parse}.rs`, `crates/ct-app/src/views/{tasks_view,tasks_render}.rs` | Follows commit `8dd9b0e`: auto-detects `package.json`, `Makefile`, `justfile`, `Cargo.toml`, `scripts/*.sh`; 1-click off-UI run with live output, exit status, and stop; `"Send to Pane"` pastes command without auto-Enter |
+
+### Design Notes
+
+- **R3 (`0 · Menu`):** Extends the existing 44-palette picker in `crates/ct-app/src/views/menu_view.rs` into a sectioned Settings editor (`Palette`, `General`, `Workspaces`, `Default Panes`, `Shortcuts`) backed by atomic `ct_core::config::save_config`. Validation runs in `ct_core::config::validate_config` (non-empty profile name, valid workspace roots, font size 8..=48, positive default pane ratios) and shortcut conflict detection runs in `ct_core::shortcuts::find_shortcut_conflicts`. Live-applicable changes (profile name, app title, avatar path, theme, font size, workspaces list, shortcuts) propagate immediately across `CtTerminalApp`, `HomeView`, and `TerminalView`; fields that only affect new sessions or legacy web builds (`default_panes`, `force_dom_renderer`) display an explicit "applies to new sessions / restart required" notice.
+- **R4 (`9 · Agents`):** Pure-Rust monitor in `ct-core` that combines (1) the existing `views/agents.rs` PATH catalog, (2) Linux `/proc` process-tree inspection anchored on each pane's `shell_pid` and `tcgetpgrp` foreground PGID (`pty/platform.rs`) plus PTY exit codes, and (3) defensive, read-only local session-record parsers for Claude Code (`~/.claude/projects/<encoded-cwd>/*.jsonl`) and Codex (`~/.codex/sessions/**/rollout-*.jsonl`). When local records are missing, stale, or unrecognized, Claude/Codex gracefully degrade with a `"limited"` badge; all other CLIs (`agy`, `opencode`, `gemini`, `aider`, `copilot`, `goose`, plain shells) are explicitly labeled `"process-level only"` and never guess `"waiting for you"` from terminal text. The GPUI view groups active panes by workspace/tab (`1 · Home`, `4 · Terminal`), jumps directly to a pane/sub-tab on click, binds a configurable `"Next Waiting"` shortcut (`Ctrl+Shift+A`), and provides an opt-in alert banner (plus optional local `notify-send` when a hidden pane enters `waiting`/`failed`, zero network).
+- **R5 (`8 · Review`):** Read-only agent-change reviewer reusing `ct-core`'s `git` CLI layer to inspect uncommitted working-tree changes (staged, unstaged, and untracked files, deduplicated per path) for any configured workspace. Each file diff is parsed into discrete unified hunks with FNV-1a content hashes; per-file and per-hunk reviewed marks live in `SessionState.review` (persisted per workspace in `sessions/<slug>.toml`) and auto-invalidate whenever a file's diff content hash changes. Provides `All`/`Unreviewed` filtering, file/hunk reviewed toggles, and a `"Copy Review Summary"` action exporting a Markdown checklist to the system clipboard—with zero staging, commit, or discard mutations.
+- **R6 (`5 · Tasks`):** Commit `8dd9b0e` explicitly defined `5 · Tasks` as: *auto-detect `package.json` scripts, `Makefile`, `justfile`, `Cargo.toml`, `scripts/*.sh`; 1-click run & exit status*—so we follow that git-history intent rather than a Kanban board. `ct-core::views::tasks` scans the active workspace off-UI to discover tasks across those five sources (respecting lockfile package managers `pnpm`/`yarn`/`bun`/`npm`), runs any task off-UI with capped stdout/stderr capture, elapsed timing, exit-code badge, and SIGTERM cancellation, and also offers a `"Send to Pane"` button that writes the command into the focused `1 · Home` or `4 · Terminal` pane via the FIFO write queue without pressing Enter.
+
+### R1–R6 Checklist
+- [ ] **R1:** Audit bugs verified on GPUI + regression tests (`status dot`, `unsafe` isolation, FIFO `Shift+Enter`, font zoom sync)
+- [ ] **R2:** Per-workspace `sessions/<slug>.toml`, legacy `session.toml` migration, and `4 · Terminal` persistence verified
+- [ ] **R3:** `0 · Menu` full settings editor wired to atomic `save_config`
+- [ ] **R4:** `9 · Agents` live agent monitor + jump-to-pane + next-waiting shortcut + hidden-pane alert
+- [ ] **R5:** `8 · Review` read-only uncommitted diff review + hash-invalidated reviewed marks + summary export
+- [ ] **R6:** `5 · Tasks` project task auto-detector + 1-click runner + send-to-pane (per commit `8dd9b0e`)
+
 ## Acceptance Tests (for Human Verification on Wayland/X11)
 
 1. **Cold launch (<1s):** Launch `ct-app` release binary -> frameless transparent rounded window + shell prompt render within `1000ms` with zero stderr errors.
@@ -111,7 +139,7 @@
 ## Open Questions
 
 1. **Live interactive checks (`NEEDS HUMAN VERIFICATION`):** Visual pixel-match vs `docs/reference/target.png`, interactive Wayland drag/8-edge resize feel, live `ibus-unikey` Telex typing (`"Tiếng Việt"`), live `Shift+Enter` in `claude`/`codex`/`agy`, and side-by-side `htop` comparison.
-2. **Future M5+ views:** `5 · Tasks`, `8 · Review`, `9 · Agents`, and `0 · Menu` (settings editor wiring `ct_core::config::save_config`) remain placeholder cards until requested.
+2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
 

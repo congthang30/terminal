@@ -3,6 +3,7 @@ use ct_terminal_view::TerminalPaneView;
 use gpui::{Context, Entity, MouseButton, SharedString, div, prelude::*, px};
 
 use crate::theme::{RADIUS_CONTROL, ThemeTokens};
+use crate::views::terminal_layout::compact_tab_title;
 use crate::views::terminal_view::TerminalView;
 
 pub struct TerminalSubTab {
@@ -104,11 +105,10 @@ fn render_group_tabbar(
         .overflow_hidden();
 
     for tab in &group.tabs {
-        let active = tab.id == group.active_tab_id;
         tabs_row = tabs_row.child(render_subtab_chip(
             &group.id,
             tab,
-            active,
+            tab.id == group.active_tab_id,
             group.tabs.len() > 1,
             theme,
             cx,
@@ -186,7 +186,13 @@ fn render_subtab_chip(
                 this.select_tab(&gid, &tid, window, cx);
             }),
         )
-        .child(tab.title.clone());
+        .child(
+            div()
+                .max_w(px(180.0))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(compact_tab_title(&tab.title)),
+        );
 
     if show_close {
         chip = chip.child(

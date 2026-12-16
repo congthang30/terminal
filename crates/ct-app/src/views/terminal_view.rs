@@ -126,15 +126,12 @@ impl TerminalView {
             .unwrap_or_default();
         let mut changed = false;
         for (pid, title) in updates {
-            let trimmed = title.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
+            let concise = crate::views::terminal_layout::compact_tab_title(&title);
             for group in &mut self.groups {
                 if let Some(tab) = group.tabs.iter_mut().find(|t| t.id == pid)
-                    && tab.title != trimmed
+                    && tab.title != concise
                 {
-                    tab.title = trimmed.to_string();
+                    tab.title = concise.clone();
                     changed = true;
                 }
             }
