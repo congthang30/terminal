@@ -9,4 +9,4 @@ Terminal=false
 Categories=System;TerminalEmulator;Development;
 Keywords=terminal;shell;prompt;command;git;docker;ai;
 StartupNotify=true
-StartupWMClass=ct-terminal
+StartupWMClass=com.congthang.ct-terminal

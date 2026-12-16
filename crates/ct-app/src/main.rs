@@ -54,6 +54,7 @@ fn main() {
                 window_background: WindowBackgroundAppearance::Transparent,
                 window_decorations: Some(WindowDecorations::Client),
                 titlebar: None,
+                app_id: Some("com.congthang.ct-terminal".to_string()),
                 ..Default::default()
             };
             let cfg = config.clone();
