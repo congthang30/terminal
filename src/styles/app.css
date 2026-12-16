@@ -5,10 +5,6 @@
   display: flex;
 }
 
-.workspace-host[hidden] {
-  display: none;
-}
-
 .home-view {
   flex: 1;
   min-width: 0;
@@ -20,6 +16,7 @@
   overflow: hidden;
 }
 
+.workspace-host[hidden],
 .home-view[hidden],
 .placeholder-view[hidden] {
   display: none;
