@@ -10,6 +10,8 @@ import type {
   FileEntryDto,
   FilePreviewDto,
   ForegroundJobsResult,
+  GitOverviewDto,
+  GitSyncAction,
   IpcError,
   PortEntryDto,
   PtyExitEvent,
@@ -157,6 +159,43 @@ export function filesReadPreview(workspaceRoot: string, filePath: string): Promi
 
 export function agentsListAvailable(): Promise<AgentCliPresetDto[]> {
   return invoke<AgentCliPresetDto[]>("agents_list_available");
+}
+
+export function gitOverview(workspaceRoot: string): Promise<GitOverviewDto> {
+  return invoke<GitOverviewDto>("git_overview", { workspaceRoot });
+}
+
+export function gitFileDiff(
+  workspaceRoot: string,
+  filePath: string,
+  isStaged: boolean,
+  isUntracked: boolean,
+): Promise<string> {
+  return invoke<string>("git_file_diff", { workspaceRoot, filePath, isStaged, isUntracked });
+}
+
+export function gitCommitDiff(workspaceRoot: string, commitHash: string): Promise<string> {
+  return invoke<string>("git_commit_diff", { workspaceRoot, commitHash });
+}
+
+export function gitStageToggle(
+  workspaceRoot: string,
+  filePath: string,
+  shouldStage: boolean,
+): Promise<void> {
+  return invoke<void>("git_stage_toggle", { workspaceRoot, filePath, shouldStage });
+}
+
+export function gitCommit(workspaceRoot: string, message: string): Promise<string> {
+  return invoke<string>("git_commit", { workspaceRoot, message });
+}
+
+export function gitCheckoutBranch(workspaceRoot: string, branch: string): Promise<void> {
+  return invoke<void>("git_checkout_branch", { workspaceRoot, branch });
+}
+
+export function gitSync(workspaceRoot: string, action: GitSyncAction): Promise<string> {
+  return invoke<string>("git_sync", { workspaceRoot, action });
 }
 
 function toUint8Array(payload: ArrayBuffer | Uint8Array | number[]): Uint8Array {

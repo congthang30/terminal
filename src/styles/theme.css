@@ -8,6 +8,8 @@
   --bg-hover: rgba(34, 211, 238, 0.08);
   --bg-active-surface: rgba(34, 211, 238, 0.14);
   --bg-danger-surface: rgba(239, 68, 68, 0.16);
+  --bg-diff-add: rgba(74, 222, 128, 0.12);
+  --bg-diff-del: rgba(248, 113, 113, 0.12);
   --bg-transparent: transparent;
 
   /* Accents & Borders */
@@ -141,4 +143,6 @@
   /* Overlay dimensions */
   --popover-min-width: 170px;
   --modal-width: 420px;
+  --git-sidebar-width: 340px;
+  --git-section-max-height: 220px;
 }

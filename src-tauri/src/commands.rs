@@ -10,6 +10,7 @@ use crate::sysstats::SysStatsSnapshot;
 use crate::views::agents::{self, AgentCliPreset};
 use crate::views::docker::{self, ContainerAction, DockerContainer};
 use crate::views::files::{self, FileEntry, FilePreview};
+use crate::views::git::{self, GitOverview};
 use crate::views::ports::{self, PortEntry};
 
 const PTY_EXIT_EVENT: &str = "pty:exit";
@@ -275,4 +276,71 @@ pub async fn agents_list_available() -> Result<Vec<AgentCliPreset>, AppError> {
     tauri::async_runtime::spawn_blocking(agents::list_agent_presets)
         .await
         .map_err(|err| AppError::PtyIo(format!("agents worker failed: {err}")))
+}
+
+#[tauri::command]
+pub async fn git_overview(workspace_root: String) -> Result<GitOverview, AppError> {
+    tauri::async_runtime::spawn_blocking(move || git::load_overview(&workspace_root))
+        .await
+        .map_err(|err| AppError::PtyIo(format!("git overview worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn git_file_diff(
+    workspace_root: String,
+    file_path: String,
+    is_staged: bool,
+    is_untracked: bool,
+) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::load_file_diff(&workspace_root, &file_path, is_staged, is_untracked)
+    })
+    .await
+    .map_err(|err| AppError::PtyIo(format!("git diff worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn git_commit_diff(
+    workspace_root: String,
+    commit_hash: String,
+) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::load_commit_diff(&workspace_root, &commit_hash)
+    })
+    .await
+    .map_err(|err| AppError::PtyIo(format!("git commit diff worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn git_stage_toggle(
+    workspace_root: String,
+    file_path: String,
+    should_stage: bool,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::stage_toggle(&workspace_root, &file_path, should_stage)
+    })
+    .await
+    .map_err(|err| AppError::PtyIo(format!("git stage worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn git_commit(workspace_root: String, message: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || git::commit_staged(&workspace_root, &message))
+        .await
+        .map_err(|err| AppError::PtyIo(format!("git commit worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn git_checkout_branch(workspace_root: String, branch: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || git::checkout_branch(&workspace_root, &branch))
+        .await
+        .map_err(|err| AppError::PtyIo(format!("git checkout worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn git_sync(workspace_root: String, action: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || git::run_sync(&workspace_root, &action))
+        .await
+        .map_err(|err| AppError::PtyIo(format!("git sync worker failed: {err}")))?
 }

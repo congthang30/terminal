@@ -129,3 +129,40 @@ export interface AgentCliPresetDto {
   readonly isInstalled: boolean;
   readonly resolvedPath: string | null;
 }
+
+export interface GitFileChangeDto {
+  readonly path: string;
+  readonly code: string;
+  readonly isStaged: boolean;
+  readonly isUntracked: boolean;
+}
+
+export interface GitBranchItemDto {
+  readonly name: string;
+  readonly isCurrent: boolean;
+  readonly shortHash: string;
+  readonly subject: string;
+}
+
+export interface GitCommitItemDto {
+  readonly hash: string;
+  readonly shortHash: string;
+  readonly author: string;
+  readonly relativeDate: string;
+  readonly refs: string;
+  readonly subject: string;
+}
+
+export interface GitOverviewDto {
+  readonly isRepo: boolean;
+  readonly branch: string;
+  readonly upstream: string | null;
+  readonly ahead: number;
+  readonly behind: number;
+  readonly staged: readonly GitFileChangeDto[];
+  readonly unstaged: readonly GitFileChangeDto[];
+  readonly branches: readonly GitBranchItemDto[];
+  readonly commits: readonly GitCommitItemDto[];
+}
+
+export type GitSyncAction = "fetch" | "pull" | "push";

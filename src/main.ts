@@ -5,6 +5,7 @@ import "./styles/app.css";
 import "./styles/overlays.css";
 import "./styles/views.css";
 import "./styles/files.css";
+import "./styles/git.css";
 
 import { createAgentPicker } from "./components/agent-picker";
 import { showCloseConfirmationDialog } from "./components/confirm-close";
@@ -29,6 +30,7 @@ import { matchGlobalShortcut } from "./shortcuts";
 import { createInitialAppState } from "./state";
 import { createDockerView, type DockerViewHandle } from "./views/docker";
 import { createFilesView, type FilesViewHandle } from "./views/files";
+import { createGitView, type GitViewHandle } from "./views/git";
 import { createHomeView, type HomeViewHandle } from "./views/home";
 import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
 import { createPortsView, type PortsViewHandle } from "./views/ports";
@@ -64,6 +66,7 @@ async function bootstrap(): Promise<void> {
 
   const placeholderView: PlaceholderViewHandle = createPlaceholderView();
   const filesView: FilesViewHandle = createFilesView(state.workspaceRoot);
+  const gitView: GitViewHandle = createGitView(state.workspaceRoot);
   const terminalView: TerminalViewHandle = createTerminalView(state, isGlobalShortcut);
   const dockerView: DockerViewHandle = createDockerView();
   const portsView: PortsViewHandle = createPortsView();
@@ -77,6 +80,7 @@ async function bootstrap(): Promise<void> {
     topbar.setActiveView(tab.id);
     placeholderView.hide();
     filesView.hide();
+    gitView.hide();
     terminalView.hide();
     dockerView.hide();
     portsView.hide();
@@ -89,6 +93,10 @@ async function bootstrap(): Promise<void> {
     homeView.element.hidden = true;
     if (tab.id === "files") {
       filesView.show();
+      return;
+    }
+    if (tab.id === "git") {
+      gitView.show();
       return;
     }
     if (tab.id === "terminal") {
@@ -115,6 +123,7 @@ async function bootstrap(): Promise<void> {
     topbar.setProfileName(workspace.name);
     statusbar.setWorkspaceRoot(workspace.rootPath);
     filesView.setWorkspaceRoot(workspace.rootPath);
+    gitView.setWorkspaceRoot(workspace.rootPath);
     terminalView.setWorkspaceRoot(workspace.rootPath);
     sessionSaver.schedule();
     void homeView.reloadFromState();
@@ -186,6 +195,7 @@ async function bootstrap(): Promise<void> {
   workspaceHost.append(
     homeView.element,
     filesView.element,
+    gitView.element,
     terminalView.element,
     dockerView.element,
     portsView.element,

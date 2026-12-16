@@ -55,6 +55,13 @@ pub fn run() -> Result<()> {
             commands::files_list_dir,
             commands::files_read_preview,
             commands::agents_list_available,
+            commands::git_overview,
+            commands::git_file_diff,
+            commands::git_commit_diff,
+            commands::git_stage_toggle,
+            commands::git_commit,
+            commands::git_checkout_branch,
+            commands::git_sync,
         ])
         .build(tauri::generate_context!())
         .context("error while building tauri application")?;
