@@ -84,6 +84,10 @@ async function bootstrap(): Promise<void> {
     appTitle: state.appTitle,
     activeViewId: state.activeViewId,
     onSelectView: selectView,
+    onAddPane: () => {
+      selectView("home");
+      homeView.addPane();
+    },
     onToggleLayoutPicker: () => {
       profileSwitcher.close();
       layoutPicker.toggle(state.layoutPreset);

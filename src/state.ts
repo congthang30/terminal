@@ -1,5 +1,5 @@
 import type { PaneIconId, WatermarkId } from "./assets/icons";
-import { DEFAULT_FOUR_PANE_RATIOS, type LayoutPreset } from "./layout";
+import type { LayoutPreset } from "./layout";
 import { DEFAULT_SHORTCUTS, type ShortcutMap } from "./shortcuts";
 
 export interface PaneMetadata {
@@ -37,38 +37,14 @@ export interface AppStateModel {
 
 export const DEFAULT_WORKSPACE_ROOT = "/run/media/congthang/Data/Terminal";
 
-let nextPaneCounter = 5;
+let nextPaneCounter = 2;
 
 export function createInitialAppState(): AppStateModel {
   const panes: PaneMetadata[] = [
     {
       id: "pane-1",
-      title: "Files",
-      icon: "folder",
-      watermark: "none",
-      cwd: DEFAULT_WORKSPACE_ROOT,
-      hasError: false,
-    },
-    {
-      id: "pane-2",
-      title: "Claude",
-      icon: "file",
-      watermark: "none",
-      cwd: DEFAULT_WORKSPACE_ROOT,
-      hasError: false,
-    },
-    {
-      id: "pane-3",
-      title: "Codex",
+      title: "Terminal",
       icon: "terminal",
-      watermark: "swirl",
-      cwd: DEFAULT_WORKSPACE_ROOT,
-      hasError: false,
-    },
-    {
-      id: "pane-4",
-      title: "GPU",
-      icon: "none",
       watermark: "none",
       cwd: DEFAULT_WORKSPACE_ROOT,
       hasError: false,
@@ -82,9 +58,9 @@ export function createInitialAppState(): AppStateModel {
     workspaceRoot: DEFAULT_WORKSPACE_ROOT,
     workspaces: [{ name: "Cong Thang IT", rootPath: DEFAULT_WORKSPACE_ROOT }],
     layoutPreset: "columns",
-    paneRatios: [...DEFAULT_FOUR_PANE_RATIOS],
+    paneRatios: [100],
     mainSplitRatio: 55,
-    focusedPaneId: "pane-2",
+    focusedPaneId: "pane-1",
     isZoomed: false,
     isDomRendererForced: false,
     fontSize: 13,
@@ -94,11 +70,11 @@ export function createInitialAppState(): AppStateModel {
 }
 
 export function createNewPaneMetadata(cwd: string): PaneMetadata {
-  const id = `pane-${nextPaneCounter}`;
+  const paneNumber = nextPaneCounter;
   nextPaneCounter += 1;
   return {
-    id,
-    title: `Shell ${nextPaneCounter - 1}`,
+    id: `pane-${paneNumber}`,
+    title: `Terminal ${paneNumber}`,
     icon: "terminal",
     watermark: "none",
     cwd,

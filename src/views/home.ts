@@ -72,6 +72,13 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
       newlineSequence: state.shortcuts.newline_sequence,
       isGlobalShortcut: callbacks.isGlobalShortcut,
       onFocusRequest: setFocusedPane,
+      onSpawnSuccess: (paneId) => {
+        const record = state.panes.find((item) => item.id === paneId);
+        if (record?.hasError) {
+          record.hasError = false;
+          callbacks.onPaneStatusChanged();
+        }
+      },
       onStatusError: (paneId) => {
         const record = state.panes.find((item) => item.id === paneId);
         if (record !== undefined) {
@@ -97,6 +104,9 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
         meta.watermark = nextWatermark;
         ctrl.setWatermark(nextWatermark);
         callbacks.onStateChanged();
+      },
+      onClosePane: () => {
+        void closePaneById(meta.id);
       },
     });
     controllers.set(meta.id, ctrl);
@@ -143,6 +153,34 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
     unlistenExit = unlisten;
   });
 
+  const closePaneById = async (targetPaneId: string): Promise<void> => {
+    if (state.panes.length <= 1) {
+      await controllers.get(targetPaneId)?.restart();
+      return;
+    }
+    const index = state.panes.findIndex((item) => item.id === targetPaneId);
+    const removed = state.panes[index];
+    if (index < 0 || removed === undefined) {
+      return;
+    }
+    state.panes.splice(index, 1);
+    state.paneRatios = removePaneRatio(state.paneRatios, index);
+    const ctrl = controllers.get(removed.id);
+    controllers.delete(removed.id);
+    await ctrl?.dispose();
+    if (state.focusedPaneId === removed.id) {
+      const nextFocused = state.panes[Math.min(index, state.panes.length - 1)];
+      if (nextFocused !== undefined) {
+        state.focusedPaneId = nextFocused.id;
+      }
+    }
+    state.isZoomed = false;
+    renderLayout();
+    controllers.get(state.focusedPaneId)?.focus();
+    callbacks.onStateChanged();
+    callbacks.onPaneStatusChanged();
+  };
+
   renderLayout();
   requestAnimationFrame(() => controllers.get(state.focusedPaneId)?.focus());
 
@@ -158,31 +196,7 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
       controllers.get(nextMeta.id)?.focus();
       callbacks.onStateChanged();
     },
-    closeFocusedPane: async () => {
-      if (state.panes.length <= 1) {
-        await controllers.get(state.focusedPaneId)?.restart();
-        return;
-      }
-      const index = state.panes.findIndex((item) => item.id === state.focusedPaneId);
-      const removed = state.panes[index];
-      if (index < 0 || removed === undefined) {
-        return;
-      }
-      state.panes.splice(index, 1);
-      state.paneRatios = removePaneRatio(state.paneRatios, index);
-      const ctrl = controllers.get(removed.id);
-      controllers.delete(removed.id);
-      await ctrl?.dispose();
-      const nextFocused = state.panes[Math.min(index, state.panes.length - 1)];
-      if (nextFocused !== undefined) {
-        state.focusedPaneId = nextFocused.id;
-      }
-      state.isZoomed = false;
-      renderLayout();
-      controllers.get(state.focusedPaneId)?.focus();
-      callbacks.onStateChanged();
-      callbacks.onPaneStatusChanged();
-    },
+    closeFocusedPane: () => closePaneById(state.focusedPaneId),
     focusRelative: (direction) => {
       const currentIdx = state.panes.findIndex((item) => item.id === state.focusedPaneId);
       const nextIdx = cycleFocusIndex(currentIdx, state.panes.length, direction);

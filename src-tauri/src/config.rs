@@ -136,7 +136,7 @@ mod tests {
     fn config_and_session_roundtrip_atomically() {
         let dir = unique_temp_dir("roundtrip");
         let mut config = load_or_create_config_in(&dir).unwrap();
-        assert_eq!(config.default_panes.len(), 4);
+        assert_eq!(config.default_panes.len(), 1);
         assert_eq!(config.shortcuts.focus_prev_pane, "Ctrl+Shift+Left");
 
         config.font_size = 15;

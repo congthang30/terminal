@@ -78,6 +78,36 @@
   white-space: nowrap;
 }
 
+.pane-close-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-xl);
+  height: var(--space-xl);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--bg-transparent);
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.pane-close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--accent-cyan-bright);
+}
+
+.pane-header:hover .pane-close-btn,
+.pane-slot[data-focused="true"] .pane-close-btn {
+  opacity: 1;
+}
+
+.pane-close-btn svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
 .pane-body {
   position: relative;
   flex: 1;

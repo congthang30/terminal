@@ -1,4 +1,10 @@
-import { PANE_ICONS, type PaneIconId, WATERMARK_ICONS, type WatermarkId } from "../assets/icons";
+import {
+  PANE_ICONS,
+  type PaneIconId,
+  UI_ICONS,
+  WATERMARK_ICONS,
+  type WatermarkId,
+} from "../assets/icons";
 import type { PaneController } from "./pane";
 
 const ICON_OPTIONS: readonly { id: PaneIconId; label: string }[] = [
@@ -24,6 +30,7 @@ export interface PaneHeaderControlCallbacks {
   readonly onRename: (nextTitle: string) => void;
   readonly onIconChange: (nextIcon: PaneIconId) => void;
   readonly onWatermarkChange: (nextWatermark: WatermarkId) => void;
+  readonly onClosePane: () => void;
 }
 
 export function attachPaneHeaderControls(
@@ -66,6 +73,18 @@ export function attachPaneHeaderControls(
     event.stopPropagation();
     beginInlineRename(pane, callbacks.getTitle(), callbacks.onRename);
   });
+
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "pane-close-btn";
+  closeButton.title = "Close pane (Ctrl+Shift+W)";
+  closeButton.setAttribute("aria-label", "Close pane");
+  closeButton.innerHTML = UI_ICONS.close;
+  closeButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    callbacks.onClosePane();
+  });
+  pane.headerElement.appendChild(closeButton);
 }
 
 function beginInlineRename(

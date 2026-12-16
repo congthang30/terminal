@@ -25,6 +25,7 @@ export interface TopbarOptions {
   readonly appTitle: string;
   readonly activeViewId: string;
   readonly onSelectView: (viewId: string) => void;
+  readonly onAddPane: () => void;
   readonly onToggleLayoutPicker: () => void;
   readonly onToggleProfileMenu?: () => void;
   readonly onOpenMenu: () => void;
@@ -57,6 +58,7 @@ export function createTopbar(options: TopbarOptions): TopbarHandle {
     options.onSelectView,
   );
   const actionsElement = createActionsSection(
+    options.onAddPane,
     options.onToggleLayoutPicker,
     options.onOpenMenu,
     options.onClose,
@@ -150,12 +152,19 @@ function createCenterSection(
 }
 
 function createActionsSection(
+  onAddPane: () => void,
   onToggleLayoutPicker: () => void,
   onOpenMenu: () => void,
   onClose: () => void,
 ): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "topbar-actions";
+
+  const addPaneButton = createIconButton("New terminal pane (Ctrl+Shift+T)", UI_ICONS.plus);
+  addPaneButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onAddPane();
+  });
 
   const layoutButton = createIconButton("Layout presets", UI_ICONS.layoutGrid);
   layoutButton.addEventListener("click", (event) => {
@@ -169,7 +178,7 @@ function createActionsSection(
   const closeButton = createIconButton("Close window", UI_ICONS.close);
   closeButton.addEventListener("click", onClose);
 
-  actions.append(layoutButton, menuButton, closeButton);
+  actions.append(addPaneButton, layoutButton, menuButton, closeButton);
   return actions;
 }
 
@@ -178,6 +187,7 @@ function createIconButton(ariaLabel: string, iconMarkup: string): HTMLButtonElem
   button.type = "button";
   button.className = "icon-btn";
   button.dataset.noDrag = "true";
+  button.title = ariaLabel;
   button.setAttribute("aria-label", ariaLabel);
   button.innerHTML = iconMarkup;
   return button;

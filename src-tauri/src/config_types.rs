@@ -118,7 +118,7 @@ impl Default for AppConfig {
                 root_path: root,
             }],
             shortcuts: ShortcutsConfig::default(),
-            default_panes: default_four_panes(),
+            default_panes: default_initial_panes(),
         }
     }
 }
@@ -126,7 +126,7 @@ impl Default for AppConfig {
 impl SessionState {
     pub fn from_config(config: &AppConfig) -> Self {
         let templates = if config.default_panes.is_empty() {
-            default_four_panes()
+            default_initial_panes()
         } else {
             config.default_panes.clone()
         };
@@ -167,13 +167,8 @@ fn default_workspace_root() -> String {
         .unwrap_or_else(|| "/".to_string())
 }
 
-fn default_four_panes() -> Vec<PaneTemplateConfig> {
-    vec![
-        pane_template("Files", "folder", "none", 23.0),
-        pane_template("Claude", "file", "none", 24.0),
-        pane_template("Codex", "terminal", "swirl", 28.0),
-        pane_template("GPU", "none", "none", 25.0),
-    ]
+fn default_initial_panes() -> Vec<PaneTemplateConfig> {
+    vec![pane_template("Terminal", "terminal", "none", 100.0)]
 }
 
 fn pane_template(title: &str, icon: &str, watermark: &str, ratio: f64) -> PaneTemplateConfig {
