@@ -73,8 +73,13 @@ pub fn run() -> Result<()> {
             if let Ok(mut stats) = state.sysstats.lock() {
                 stats.stop();
             }
-            if let Ok(mut manager) = state.pty_manager.lock() {
-                manager.kill_all();
+            let sessions = state
+                .pty_manager
+                .lock()
+                .map(|mut manager| manager.take_all())
+                .unwrap_or_default();
+            for session in sessions {
+                session.terminate();
             }
         }
     });

@@ -1,21 +1,15 @@
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::thread::JoinHandle;
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::error::AppError;
-use crate::pty::platform;
+use crate::pty::platform::{self, StopSignal};
+use crate::pty::workers::{PtyReader, WorkerParams, spawn_io_workers};
 
-const READ_BUFFER_BYTES: usize = 16_384;
-const BATCH_MAX_BYTES: usize = 65_536;
-const BATCH_TRIGGER_BYTES: usize = 4_096;
-const BATCH_FLUSH_WINDOW: Duration = Duration::from_millis(8);
-const CHANNEL_QUEUE_CAPACITY: usize = 64;
 const MIN_GRID_DIM: u16 = 1;
 const MAX_GRID_DIM: u16 = 1_000;
 const FALLBACK_SHELL: &str = "/bin/bash";
@@ -30,6 +24,7 @@ pub struct PtySession {
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     is_exited: Arc<AtomicBool>,
     is_terminating: Arc<AtomicBool>,
+    stop_signal: StopSignal,
     reader_handle: Option<JoinHandle<()>>,
     batcher_handle: Option<JoinHandle<()>>,
     last_size: (u16, u16),
@@ -46,31 +41,27 @@ impl PtySession {
         drop(pair.slave);
 
         let shell_pid = child.process_id().unwrap_or(0);
-        let reader = pair
-            .master
-            .try_clone_reader()
-            .map_err(|err| AppError::PtySpawn(err.to_string()))?;
+        let reader = open_master_reader(pair.master.as_ref())?;
         let mut writer = pair
             .master
             .take_writer()
             .map_err(|err| AppError::PtySpawn(err.to_string()))?;
         write_startup_command(&mut writer, params.startup_cmd.as_deref())?;
+        let (stop_signal, stop_watcher) =
+            platform::create_stop_channel().map_err(|err| AppError::PtySpawn(err.to_string()))?;
 
         let child_arc = Arc::new(Mutex::new(child));
         let is_exited = Arc::new(AtomicBool::new(false));
         let is_terminating = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(CHANNEL_QUEUE_CAPACITY);
-        let sink_arc = Arc::new(sink);
-        let batcher_handle = spawn_batcher_thread(rx, Arc::clone(&sink_arc));
-        let reader_handle = spawn_reader_thread(
-            params.pane_id.clone(),
+        let (reader_handle, batcher_handle) = spawn_io_workers(WorkerParams {
+            pane_id: params.pane_id.clone(),
             reader,
-            tx,
-            Arc::clone(&child_arc),
-            Arc::clone(&is_exited),
-            Arc::clone(&is_terminating),
-            sink_arc,
-        );
+            stop_watcher,
+            child: Arc::clone(&child_arc),
+            is_exited: Arc::clone(&is_exited),
+            is_terminating: Arc::clone(&is_terminating),
+            sink: Arc::new(sink),
+        });
         tracing::info!(pane_id = %params.pane_id.as_str(), pid = shell_pid, "spawned PTY");
         Ok(Self {
             pane_id: params.pane_id,
@@ -80,6 +71,7 @@ impl PtySession {
             child: child_arc,
             is_exited,
             is_terminating,
+            stop_signal,
             reader_handle: Some(reader_handle),
             batcher_handle: Some(batcher_handle),
             last_size: (params.cols, params.rows),
@@ -130,21 +122,42 @@ impl PtySession {
 
     pub fn terminate(mut self) {
         self.is_terminating.store(true, Ordering::Release);
+        self.stop_signal.trigger();
         let fg_pgid = self.master.process_group_leader();
         if self.shell_pid > 0 && !self.is_exited.load(Ordering::Acquire) {
             platform::terminate_process_groups(self.shell_pid, fg_pgid);
         }
-        if let Ok(mut guard) = self.child.lock()
-            && let Err(err) = guard.kill()
-        {
-            tracing::debug!(pane_id = %self.pane_id.as_str(), error = %err, "child already exited");
-        }
+        reap_child(&self.child, &self.pane_id);
         drop(self.writer);
         drop(self.master);
-
         join_thread(self.reader_handle.take(), "reader", &self.pane_id);
         join_thread(self.batcher_handle.take(), "batcher", &self.pane_id);
         tracing::info!(pane_id = %self.pane_id.as_str(), pid = self.shell_pid, "terminated PTY session");
+    }
+}
+
+#[cfg(unix)]
+fn open_master_reader(master: &(dyn MasterPty + Send)) -> Result<PtyReader, AppError> {
+    platform::clone_master_reader(master.as_raw_fd())
+        .map_err(|err| AppError::PtySpawn(err.to_string()))
+}
+
+#[cfg(not(unix))]
+fn open_master_reader(master: &(dyn MasterPty + Send)) -> Result<PtyReader, AppError> {
+    master
+        .try_clone_reader()
+        .map_err(|err| AppError::PtySpawn(err.to_string()))
+}
+
+fn reap_child(child: &Arc<Mutex<Box<dyn Child + Send + Sync>>>, pane_id: &PaneId) {
+    let Ok(mut guard) = child.lock() else {
+        return;
+    };
+    if let Err(err) = guard.kill() {
+        tracing::debug!(pane_id = %pane_id.as_str(), error = %err, "child already exited");
+    }
+    if let Err(err) = guard.wait() {
+        tracing::debug!(pane_id = %pane_id.as_str(), error = %err, "child already reaped");
     }
 }
 
@@ -223,69 +236,4 @@ fn resolve_cwd(requested: Option<&str>) -> Option<PathBuf> {
         );
     }
     dirs::home_dir().filter(|dir| dir.is_dir())
-}
-
-fn spawn_batcher_thread<S: PtyEventSink>(
-    rx: mpsc::Receiver<Vec<u8>>,
-    sink: Arc<S>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        while let Ok(mut batch) = rx.recv() {
-            while batch.len() < BATCH_MAX_BYTES {
-                let Ok(chunk) = rx.try_recv() else { break };
-                batch.extend_from_slice(&chunk);
-            }
-            if batch.len() >= BATCH_TRIGGER_BYTES && batch.len() < BATCH_MAX_BYTES {
-                coalesce_burst(&rx, &mut batch);
-            }
-            if !sink.send_output(batch) {
-                break;
-            }
-        }
-    })
-}
-
-fn coalesce_burst(rx: &mpsc::Receiver<Vec<u8>>, batch: &mut Vec<u8>) {
-    let deadline = Instant::now() + BATCH_FLUSH_WINDOW;
-    while batch.len() < BATCH_MAX_BYTES {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            break;
-        }
-        match rx.recv_timeout(remaining) {
-            Ok(chunk) => batch.extend_from_slice(&chunk),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
-        }
-    }
-}
-
-fn spawn_reader_thread<S: PtyEventSink>(
-    pane_id: PaneId,
-    mut reader: Box<dyn Read + Send>,
-    tx: SyncSender<Vec<u8>>,
-    child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
-    is_exited: Arc<AtomicBool>,
-    is_terminating: Arc<AtomicBool>,
-    sink: Arc<S>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        let mut buffer = [0u8; READ_BUFFER_BYTES];
-        while let Ok(count) = reader.read(&mut buffer) {
-            if count == 0 || tx.send(buffer[..count].to_vec()).is_err() {
-                break;
-            }
-        }
-        drop(tx);
-        let exit_code = child
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.wait().ok())
-            .map(|status| status.exit_code());
-        is_exited.store(true, Ordering::Release);
-        if is_terminating.load(Ordering::Acquire) {
-            return;
-        }
-        tracing::info!(pane_id = %pane_id.as_str(), ?exit_code, "PTY exited");
-        sink.send_exit(&pane_id, exit_code);
-    })
 }

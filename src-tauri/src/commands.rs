@@ -1,10 +1,13 @@
+use std::sync::{Arc, Mutex, MutexGuard};
+
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::config::{self, AppConfig, SessionState};
 use crate::error::AppError;
-use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
+use crate::pty::PtyManager;
+use crate::pty::session::{PaneId, PtyEventSink, PtySession, PtySpawnParams};
 use crate::state::AppState;
 use crate::sysstats::SysStatsSnapshot;
 
@@ -51,12 +54,28 @@ impl PtyEventSink for TauriPtySink {
     }
 }
 
+fn lock_pty(manager: &Mutex<PtyManager>) -> Result<MutexGuard<'_, PtyManager>, AppError> {
+    manager
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))
+}
+
+async fn run_blocking<T, F>(task: F) -> Result<T, AppError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, AppError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|err| AppError::PtyIo(format!("worker task failed: {err}")))?
+}
+
 #[tauri::command]
 #[expect(
     clippy::too_many_arguments,
     reason = "WHY: Tauri command arguments map 1:1 to IPC contract in PLAN.md section 4"
 )]
-pub fn pty_spawn(
+pub async fn pty_spawn(
     app_handle: AppHandle,
     state: State<'_, AppState>,
     pane_id: String,
@@ -73,23 +92,33 @@ pub fn pty_spawn(
         channel: on_output,
     };
     let params = PtySpawnParams {
-        pane_id: parsed_id,
+        pane_id: parsed_id.clone(),
         cols,
         rows,
         cwd,
         shell,
         startup_cmd,
     };
-    let mut manager = state
-        .pty_manager
-        .lock()
-        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
-    let pid = manager.spawn(params, sink)?;
+    let manager_arc = Arc::clone(&state.pty_manager);
+    let pid = run_blocking(move || {
+        let previous = lock_pty(&manager_arc)?.take_session(&parsed_id);
+        if let Some(session) = previous {
+            session.terminate();
+        }
+        let session = PtySession::spawn(params, sink)?;
+        let pid = session.pid();
+        let replaced = lock_pty(&manager_arc)?.insert_session(parsed_id, session);
+        if let Some(stale) = replaced {
+            stale.terminate();
+        }
+        Ok(pid)
+    })
+    .await?;
     Ok(SpawnResponse { pid })
 }
 
 #[tauri::command]
-pub fn pty_write(request: Request<'_>, state: State<'_, AppState>) -> Result<(), AppError> {
+pub async fn pty_write(request: Request<'_>, state: State<'_, AppState>) -> Result<(), AppError> {
     let raw_id = request
         .headers()
         .get(PANE_ID_HEADER)
@@ -97,47 +126,45 @@ pub fn pty_write(request: Request<'_>, state: State<'_, AppState>) -> Result<(),
         .ok_or_else(|| AppError::Validation("missing x-pane-id header".to_string()))?;
     let pane_id = PaneId::parse(raw_id.to_string())?;
     let bytes = match request.body() {
-        InvokeBody::Raw(raw) => raw.as_slice(),
+        InvokeBody::Raw(raw) => raw.clone(),
         InvokeBody::Json(_) => {
             return Err(AppError::Validation(
                 "pty_write expects raw binary body".to_string(),
             ));
         }
     };
-    let mut manager = state
-        .pty_manager
-        .lock()
-        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
-    manager.write(&pane_id, bytes)
+    let manager_arc = Arc::clone(&state.pty_manager);
+    run_blocking(move || lock_pty(&manager_arc)?.write(&pane_id, &bytes)).await
 }
 
 #[tauri::command]
-pub fn pty_resize(
+pub async fn pty_resize(
     state: State<'_, AppState>,
     pane_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), AppError> {
     let parsed_id = PaneId::parse(pane_id)?;
-    let mut manager = state
-        .pty_manager
-        .lock()
-        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
-    manager.resize(&parsed_id, cols, rows)
+    let manager_arc = Arc::clone(&state.pty_manager);
+    run_blocking(move || lock_pty(&manager_arc)?.resize(&parsed_id, cols, rows)).await
 }
 
 #[tauri::command]
-pub fn pty_kill(state: State<'_, AppState>, pane_id: String) -> Result<(), AppError> {
+pub async fn pty_kill(state: State<'_, AppState>, pane_id: String) -> Result<(), AppError> {
     let parsed_id = PaneId::parse(pane_id)?;
-    let mut manager = state
-        .pty_manager
-        .lock()
-        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
-    manager.kill(&parsed_id)
+    let manager_arc = Arc::clone(&state.pty_manager);
+    run_blocking(move || {
+        let session = lock_pty(&manager_arc)?
+            .take_session(&parsed_id)
+            .ok_or_else(|| AppError::PtyNotFound(parsed_id.as_str().to_string()))?;
+        session.terminate();
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn pty_has_foreground_jobs(
+pub async fn pty_has_foreground_jobs(
     state: State<'_, AppState>,
     pane_ids: Option<Vec<String>>,
 ) -> Result<ForegroundJobsResponse, AppError> {
@@ -150,11 +177,12 @@ pub fn pty_has_foreground_jobs(
         ),
         None => None,
     };
-    let manager = state
-        .pty_manager
-        .lock()
-        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
-    let busy_pane_ids = manager.busy_pane_ids(filter.as_deref());
+    let manager_arc = Arc::clone(&state.pty_manager);
+    let busy_pane_ids = run_blocking(move || {
+        let manager = lock_pty(&manager_arc)?;
+        Ok(manager.busy_pane_ids(filter.as_deref()))
+    })
+    .await?;
     Ok(ForegroundJobsResponse { busy_pane_ids })
 }
 
@@ -168,34 +196,48 @@ pub fn sysstats_snapshot(state: State<'_, AppState>) -> Result<SysStatsSnapshot,
 }
 
 #[tauri::command]
-pub fn config_load(state: State<'_, AppState>) -> Result<AppConfig, AppError> {
-    let loaded = config::load_or_create_config()?;
-    if let Ok(mut guard) = state.config.write() {
-        *guard = loaded.clone();
-    }
-    Ok(loaded)
+pub async fn config_load(state: State<'_, AppState>) -> Result<AppConfig, AppError> {
+    let config_arc = Arc::clone(&state.config);
+    run_blocking(move || {
+        let loaded = config::load_or_create_config()?;
+        if let Ok(mut guard) = config_arc.write() {
+            *guard = loaded.clone();
+        }
+        Ok(loaded)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn config_save(state: State<'_, AppState>, config_value: AppConfig) -> Result<(), AppError> {
-    config::save_config(&config_value)?;
-    if let Ok(mut guard) = state.config.write() {
-        *guard = config_value;
-    }
-    Ok(())
+pub async fn config_save(
+    state: State<'_, AppState>,
+    config_value: AppConfig,
+) -> Result<(), AppError> {
+    let config_arc = Arc::clone(&state.config);
+    run_blocking(move || {
+        config::save_config(&config_value)?;
+        if let Ok(mut guard) = config_arc.write() {
+            *guard = config_value;
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn session_load(state: State<'_, AppState>) -> Result<SessionState, AppError> {
-    let cfg = state
-        .config
-        .read()
-        .map_err(|err| AppError::Config(format!("config lock poisoned: {err}")))?
-        .clone();
-    config::load_or_create_session(&cfg)
+pub async fn session_load(state: State<'_, AppState>) -> Result<SessionState, AppError> {
+    let config_arc = Arc::clone(&state.config);
+    run_blocking(move || {
+        let cfg = config_arc
+            .read()
+            .map_err(|err| AppError::Config(format!("config lock poisoned: {err}")))?
+            .clone();
+        config::load_or_create_session(&cfg)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn session_save(session: SessionState) -> Result<(), AppError> {
-    config::save_session(&session)
+pub async fn session_save(session: SessionState) -> Result<(), AppError> {
+    run_blocking(move || config::save_session(&session)).await
 }
