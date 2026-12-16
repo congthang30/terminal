@@ -115,6 +115,7 @@ Pixel verification reference: `docs/reference/target.png` (`1672x941`). All valu
 | `docker_container_logs` | `{ containerId, tail?: u32 }` | `string` |
 | `files_list_dir` | `{ workspaceRoot, dirPath, showHidden: bool }` | `FileEntry[]` (`name`, `path`, `isDir`, `isHidden`, `sizeBytes`, `extension`) |
 | `files_read_preview` | `{ workspaceRoot, filePath }` | `FilePreview` (`path`, `sizeBytes`, `isBinary`, `isTruncated`, `content`) |
+| `agents_list_available` | `()` | `AgentCliPreset[]` (`id`, `name`, `command`, `icon`, `watermark`, `isInstalled`, `resolvedPath`) |
 | Event `pty:exit` | — | `{ paneId: string, exitCode: number \| null }` |
 | Event `sysstats:update` | — | `{ shell, cpuPercent, ramUsedBytes, ramTotalBytes }` |
 
@@ -319,6 +320,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Turned `+` / `Ctrl+Shift+T` into an AI Agent CLI launcher (`agy`, `claude`, `codex`, `opencode`, `gemini`, `aider`, `copilot`, `goose`, `Plain Shell`) with live PATH detection (`agents.rs`, `agent-picker.ts`), and implemented dedicated `4 · Terminal` standalone shell tab (`views/terminal.ts`).
 - 2026-12-16: Implemented VS Code-style `2 · Files` explorer & preview (`src-tauri/src/views/files.rs`, `src/views/files.ts`, `src/views/files-dom.ts`, `src/styles/files.css`, `files_list_dir`/`files_read_preview` IPC) with lazy recursive tree, resizable sidebar, dotfiles toggle, code line numbers, and image preview.
 - 2026-12-16: Implemented live `6 · Docker` view (`src-tauri/src/views/docker.rs`, `src/views/docker.ts`, `docker_list`/`docker_container_action`/`docker_container_logs` IPC) using `docker ps -a --format '{{json .}}'` with Running/All/Stopped filters, Start/Stop/Restart controls, and inline logs drawer (zero new Cargo deps).
 - 2026-12-16: Implemented live `7 · Ports` view (`src-tauri/src/views/ports.rs`, `src/views/ports.ts`, `src/styles/views.css`, `ports_list`/`ports_kill_pid` IPC) listing all listening TCP/UDP ports with PID, process, command, search/protocol filters, Open URL, and Kill actions.

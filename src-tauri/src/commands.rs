@@ -7,6 +7,7 @@ use crate::error::AppError;
 use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
 use crate::state::AppState;
 use crate::sysstats::SysStatsSnapshot;
+use crate::views::agents::{self, AgentCliPreset};
 use crate::views::docker::{self, ContainerAction, DockerContainer};
 use crate::views::files::{self, FileEntry, FilePreview};
 use crate::views::ports::{self, PortEntry};
@@ -267,4 +268,11 @@ pub async fn files_read_preview(
     })
     .await
     .map_err(|err| AppError::PtyIo(format!("files preview worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn agents_list_available() -> Result<Vec<AgentCliPreset>, AppError> {
+    tauri::async_runtime::spawn_blocking(agents::list_agent_presets)
+        .await
+        .map_err(|err| AppError::PtyIo(format!("agents worker failed: {err}")))
 }

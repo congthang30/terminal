@@ -5,11 +5,14 @@ import type { HomeViewHandle } from "./views/home";
 
 const IME_KEY_CODE = 229;
 
-export function wireGlobalShortcuts(
-  state: AppStateModel,
-  onSelectView: (viewId: string) => void,
-  homeView: HomeViewHandle,
-): void {
+export interface ShortcutRouterTargets {
+  readonly onSelectView: (viewId: string) => void;
+  readonly onOpenAgentPicker: () => void;
+  readonly onFontSizeChanged: () => void;
+  readonly homeView: HomeViewHandle;
+}
+
+export function wireGlobalShortcuts(state: AppStateModel, targets: ShortcutRouterTargets): void {
   window.addEventListener(
     "keydown",
     (event) => {
@@ -22,55 +25,54 @@ export function wireGlobalShortcuts(
       }
       event.preventDefault();
       event.stopPropagation();
-      dispatchShortcut(action, onSelectView, homeView);
+      dispatchShortcut(action, targets);
     },
     true,
   );
 }
 
-function dispatchShortcut(
-  action: ShortcutAction,
-  onSelectView: (viewId: string) => void,
-  homeView: HomeViewHandle,
-): void {
+function dispatchShortcut(action: ShortcutAction, targets: ShortcutRouterTargets): void {
   if (action === "new_pane") {
-    onSelectView("home");
-    homeView.addPane();
+    targets.onSelectView("home");
+    targets.onOpenAgentPicker();
     return;
   }
   if (action === "close_pane") {
-    void homeView.closeFocusedPane();
+    void targets.homeView.closeFocusedPane();
     return;
   }
   if (action === "focus_prev_pane") {
-    homeView.focusRelative("prev");
+    targets.homeView.focusRelative("prev");
     return;
   }
   if (action === "focus_next_pane") {
-    homeView.focusRelative("next");
+    targets.homeView.focusRelative("next");
     return;
   }
   if (action === "zoom_pane") {
-    homeView.toggleZoom();
+    targets.homeView.toggleZoom();
     return;
   }
   if (action === "zoom_in") {
-    homeView.adjustFontSize(1);
+    targets.homeView.adjustFontSize(1);
+    targets.onFontSizeChanged();
     return;
   }
   if (action === "zoom_out") {
-    homeView.adjustFontSize(-1);
+    targets.homeView.adjustFontSize(-1);
+    targets.onFontSizeChanged();
     return;
   }
   if (action === "zoom_reset") {
-    homeView.resetFontSize();
+    targets.homeView.resetFontSize();
+    targets.onFontSizeChanged();
     return;
   }
   if (action.startsWith("view_")) {
     const digit = action.slice("view_".length);
     const tab = NAV_TABS.find((item) => item.digit === digit);
     if (tab !== undefined) {
-      onSelectView(tab.id);
+      targets.onSelectView(tab.id);
     }
   }
 }

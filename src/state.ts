@@ -69,15 +69,23 @@ export function createInitialAppState(): AppStateModel {
   };
 }
 
-export function createNewPaneMetadata(cwd: string): PaneMetadata {
+export interface NewPaneOptions {
+  readonly title?: string;
+  readonly icon?: PaneIconId;
+  readonly watermark?: WatermarkId;
+  readonly startupCmd?: string;
+}
+
+export function createNewPaneMetadata(cwd: string, options?: NewPaneOptions): PaneMetadata {
   const paneNumber = nextPaneCounter;
   nextPaneCounter += 1;
   return {
     id: `pane-${paneNumber}`,
-    title: `Terminal ${paneNumber}`,
-    icon: "terminal",
-    watermark: "none",
+    title: options?.title ?? `Terminal ${paneNumber}`,
+    icon: options?.icon ?? "terminal",
+    watermark: options?.watermark ?? "none",
     cwd,
+    startupCmd: options?.startupCmd,
     hasError: false,
   };
 }

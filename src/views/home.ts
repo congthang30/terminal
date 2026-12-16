@@ -8,7 +8,12 @@ import {
   type LayoutPreset,
   removePaneRatio,
 } from "../layout";
-import { type AppStateModel, createNewPaneMetadata, type PaneMetadata } from "../state";
+import {
+  type AppStateModel,
+  createNewPaneMetadata,
+  type NewPaneOptions,
+  type PaneMetadata,
+} from "../state";
 import { mountLayoutTree, updateActiveSplitters } from "./home-layout-dom";
 
 const MIN_FONT_SIZE = 8;
@@ -23,7 +28,7 @@ export interface HomeViewCallbacks {
 
 export interface HomeViewHandle {
   readonly element: HTMLElement;
-  addPane: () => void;
+  addPane: (options?: NewPaneOptions) => void;
   closeFocusedPane: () => Promise<void>;
   focusRelative: (direction: "prev" | "next") => void;
   toggleZoom: () => void;
@@ -206,8 +211,8 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
 
   return {
     element: container,
-    addPane: () => {
-      const nextMeta = createNewPaneMetadata(state.workspaceRoot);
+    addPane: (options) => {
+      const nextMeta = createNewPaneMetadata(state.workspaceRoot, options);
       state.panes.push(nextMeta);
       state.paneRatios = appendPaneRatio(state.paneRatios);
       state.isZoomed = false;

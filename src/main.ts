@@ -6,6 +6,7 @@ import "./styles/overlays.css";
 import "./styles/views.css";
 import "./styles/files.css";
 
+import { createAgentPicker } from "./components/agent-picker";
 import { showCloseConfirmationDialog } from "./components/confirm-close";
 import { createLayoutPicker } from "./components/layout-picker";
 import { createProfileSwitcher } from "./components/profile-switcher";
@@ -31,6 +32,7 @@ import { createFilesView, type FilesViewHandle } from "./views/files";
 import { createHomeView, type HomeViewHandle } from "./views/home";
 import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
 import { createPortsView, type PortsViewHandle } from "./views/ports";
+import { createTerminalView, type TerminalViewHandle } from "./views/terminal";
 
 const BUSY_POLL_INTERVAL_MS = 2000;
 
@@ -47,13 +49,22 @@ async function bootstrap(): Promise<void> {
   const frame = document.createElement("div");
   frame.className = "window-frame";
 
+  const isGlobalShortcut = (event: KeyboardEvent): boolean =>
+    matchGlobalShortcut(event, state.shortcuts) !== null;
+
   const layoutPicker = createLayoutPicker((preset) => {
     selectView("home");
     homeView.setLayoutPreset(preset);
   });
 
+  const agentPicker = createAgentPicker((launch) => {
+    selectView("home");
+    homeView.addPane(launch);
+  });
+
   const placeholderView: PlaceholderViewHandle = createPlaceholderView();
   const filesView: FilesViewHandle = createFilesView(state.workspaceRoot);
+  const terminalView: TerminalViewHandle = createTerminalView(state, isGlobalShortcut);
   const dockerView: DockerViewHandle = createDockerView();
   const portsView: PortsViewHandle = createPortsView();
 
@@ -66,6 +77,7 @@ async function bootstrap(): Promise<void> {
     topbar.setActiveView(tab.id);
     placeholderView.hide();
     filesView.hide();
+    terminalView.hide();
     dockerView.hide();
     portsView.hide();
     if (tab.id === "home") {
@@ -77,6 +89,10 @@ async function bootstrap(): Promise<void> {
     homeView.element.hidden = true;
     if (tab.id === "files") {
       filesView.show();
+      return;
+    }
+    if (tab.id === "terminal") {
+      terminalView.show();
       return;
     }
     if (tab.id === "docker") {
@@ -99,6 +115,7 @@ async function bootstrap(): Promise<void> {
     topbar.setProfileName(workspace.name);
     statusbar.setWorkspaceRoot(workspace.rootPath);
     filesView.setWorkspaceRoot(workspace.rootPath);
+    terminalView.setWorkspaceRoot(workspace.rootPath);
     sessionSaver.schedule();
     void homeView.reloadFromState();
   });
@@ -109,15 +126,18 @@ async function bootstrap(): Promise<void> {
     activeViewId: state.activeViewId,
     onSelectView: selectView,
     onAddPane: () => {
-      selectView("home");
-      homeView.addPane();
+      profileSwitcher.close();
+      layoutPicker.close();
+      agentPicker.toggle();
     },
     onToggleLayoutPicker: () => {
       profileSwitcher.close();
+      agentPicker.close();
       layoutPicker.toggle(state.layoutPreset);
     },
     onToggleProfileMenu: () => {
       layoutPicker.close();
+      agentPicker.close();
       profileSwitcher.toggle(state.workspaces, state.profileName);
     },
     onOpenMenu: () => selectView("menu"),
@@ -151,8 +171,11 @@ async function bootstrap(): Promise<void> {
   };
 
   const homeView: HomeViewHandle = createHomeView(state, {
-    isGlobalShortcut: (event) => matchGlobalShortcut(event, state.shortcuts) !== null,
-    onStateChanged: () => sessionSaver.schedule(),
+    isGlobalShortcut,
+    onStateChanged: () => {
+      terminalView.setFontSize(state.fontSize);
+      sessionSaver.schedule();
+    },
     onPaneStatusChanged: () => {
       void refreshStatusDot();
     },
@@ -163,6 +186,7 @@ async function bootstrap(): Promise<void> {
   workspaceHost.append(
     homeView.element,
     filesView.element,
+    terminalView.element,
     dockerView.element,
     portsView.element,
     placeholderView.element,
@@ -171,6 +195,7 @@ async function bootstrap(): Promise<void> {
   frame.append(
     topbar.element,
     profileSwitcher.element,
+    agentPicker.element,
     layoutPicker.element,
     workspaceHost,
     statusbar.element,
@@ -183,11 +208,22 @@ async function bootstrap(): Promise<void> {
     void refreshStatusDot();
   }, BUSY_POLL_INTERVAL_MS);
 
-  wireGlobalShortcuts(state, selectView, homeView);
+  wireGlobalShortcuts(state, {
+    onSelectView: selectView,
+    onOpenAgentPicker: () => {
+      profileSwitcher.close();
+      layoutPicker.close();
+      agentPicker.toggle();
+    },
+    onFontSizeChanged: () => terminalView.setFontSize(state.fontSize),
+    homeView,
+  });
+
   wireCloseConfirmation(frame, homeView, async () => {
     window.clearInterval(busyTimer);
     dockerView.dispose();
     portsView.dispose();
+    await terminalView.dispose();
     statusbar.dispose();
     await sessionSaver.flushNow();
   });
