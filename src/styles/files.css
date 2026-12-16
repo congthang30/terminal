@@ -241,3 +241,36 @@
   border-radius: var(--radius-control);
   border: var(--border-width-thin) solid var(--border-subtle);
 }
+
+.syn-keyword {
+  color: var(--syn-keyword);
+}
+
+.syn-type {
+  color: var(--syn-type);
+}
+
+.syn-string {
+  color: var(--syn-string);
+}
+
+.syn-number {
+  color: var(--syn-number);
+}
+
+.syn-comment {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+
+.syn-function {
+  color: var(--syn-function);
+}
+
+.syn-property {
+  color: var(--syn-property);
+}
+
+.syn-tag {
+  color: var(--syn-tag);
+}

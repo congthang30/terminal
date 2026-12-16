@@ -38,6 +38,16 @@
   --status-busy: #f59e0b;
   --status-error: #ef4444;
 
+  /* VS Code Dark+ syntax tokens */
+  --syn-keyword: #c586c0;
+  --syn-type: #4ec9b0;
+  --syn-string: #ce9178;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-function: #dcdcaa;
+  --syn-property: #9cdcfe;
+  --syn-tag: #569cd6;
+
   /* Opacity */
   --watermark-opacity: 0.06;
   --pane-unfocused-header-opacity: 0.82;

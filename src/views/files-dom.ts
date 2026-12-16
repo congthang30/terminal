@@ -1,5 +1,6 @@
 import { PANE_ICONS } from "../assets/icons";
 import { type FileEntryDto, type FilePreviewDto, resolveLocalFileSrc } from "../ipc";
+import { renderHighlightedFragment } from "./syntax-highlight";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "ico"]);
 const CHEVRON_RIGHT = "▸";
@@ -82,7 +83,7 @@ export function renderFilePreviewBody(
 
   const code = document.createElement("pre");
   code.className = "files-code-content";
-  code.textContent = preview.content;
+  code.appendChild(renderHighlightedFragment(preview.content, extension));
 
   codeGrid.append(gutter, code);
   body.appendChild(codeGrid);
