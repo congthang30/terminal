@@ -131,6 +131,7 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
     );
     container.replaceChildren();
     container.dataset.layout = plan.preset;
+    container.dataset.singlePane = String(state.panes.length <= 1);
     mountLayoutTree(container, state, plan, controllers, () => {
       callbacks.onStateChanged();
       fitAll();

@@ -108,6 +108,10 @@
   height: var(--icon-size-sm);
 }
 
+.home-view[data-single-pane="true"] .pane-close-btn {
+  display: none;
+}
+
 .pane-body {
   position: relative;
   flex: 1;
