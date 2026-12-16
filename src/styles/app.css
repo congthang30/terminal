@@ -18,7 +18,8 @@
 
 .workspace-host[hidden],
 .home-view[hidden],
-.placeholder-view[hidden] {
+.placeholder-view[hidden],
+.pane-header[hidden] {
   display: none;
 }
 
