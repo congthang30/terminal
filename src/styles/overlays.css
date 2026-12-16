@@ -135,3 +135,23 @@
   background: var(--bg-danger-surface);
   color: var(--text-primary);
 }
+
+.pane-ime-preedit {
+  position: absolute;
+  left: var(--space-md);
+  bottom: var(--space-sm);
+  z-index: var(--z-banner);
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-control);
+  border: var(--border-width-thin) solid var(--border-focused);
+  background: var(--bg-overlay);
+  color: var(--accent-cyan-bright);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  text-decoration: underline;
+  pointer-events: none;
+}
+
+.pane-ime-preedit[hidden] {
+  display: none;
+}

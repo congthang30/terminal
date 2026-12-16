@@ -33,6 +33,63 @@ export interface PaneHeaderControlCallbacks {
   readonly onClosePane: () => void;
 }
 
+export function buildPaneDom(
+  icon: PaneIconId,
+  title: string,
+  watermark: WatermarkId,
+): {
+  headerElement: HTMLElement;
+  iconElement: HTMLElement;
+  titleElement: HTMLElement;
+  bodyElement: HTMLElement;
+  watermarkElement: HTMLElement;
+  viewportElement: HTMLElement;
+  preeditElement: HTMLElement;
+  bannerElement: HTMLButtonElement;
+} {
+  const headerElement = document.createElement("div");
+  headerElement.className = "pane-header";
+  const iconElement = document.createElement("span");
+  iconElement.className = "pane-header-icon";
+  applyMarkupOrHide(iconElement, PANE_ICONS[icon]);
+  const titleElement = document.createElement("span");
+  titleElement.className = "pane-title";
+  titleElement.textContent = title;
+  headerElement.append(iconElement, titleElement);
+
+  const bodyElement = document.createElement("div");
+  bodyElement.className = "pane-body pane-body-terminal";
+  const watermarkElement = document.createElement("div");
+  watermarkElement.className = "pane-watermark";
+  applyMarkupOrHide(watermarkElement, WATERMARK_ICONS[watermark]);
+  const viewportElement = document.createElement("div");
+  viewportElement.className = "pane-terminal-viewport";
+  const preeditElement = document.createElement("div");
+  preeditElement.className = "pane-ime-preedit";
+  preeditElement.hidden = true;
+  const bannerElement = document.createElement("button");
+  bannerElement.type = "button";
+  bannerElement.className = "pane-exit-banner";
+  bannerElement.hidden = true;
+  bodyElement.append(watermarkElement, viewportElement, preeditElement, bannerElement);
+
+  return {
+    headerElement,
+    iconElement,
+    titleElement,
+    bodyElement,
+    watermarkElement,
+    viewportElement,
+    preeditElement,
+    bannerElement,
+  };
+}
+
+export function applyMarkupOrHide(element: HTMLElement, markup: string): void {
+  element.innerHTML = markup;
+  element.hidden = markup.length === 0;
+}
+
 export function attachPaneHeaderControls(
   pane: PaneController,
   callbacks: PaneHeaderControlCallbacks,

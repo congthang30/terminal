@@ -1,5 +1,7 @@
 import { PANE_ICONS, type PaneIconId, WATERMARK_ICONS, type WatermarkId } from "../assets/icons";
 import { normalizeIpcError, ptyKill, ptyResize, ptySpawn, ptyWrite } from "../ipc";
+import { applyMarkupOrHide, buildPaneDom } from "./pane-header-controls";
+import { attachWebkitImeGuard, createFifoWriter, normalizeTerminalInput } from "./pane-ime";
 import {
   attachTerminalKeyHandler,
   attachZoomWheelListener,
@@ -59,15 +61,25 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
   paneElement.dataset.paneId = options.paneId;
   paneElement.dataset.focused = "false";
 
-  const { headerElement, iconElement, titleElement } = buildHeader(options.icon, options.title);
-  const { bodyElement, watermarkElement, viewportElement, bannerElement } = buildBody(
-    options.watermark,
-  );
+  const {
+    headerElement,
+    iconElement,
+    titleElement,
+    bodyElement,
+    watermarkElement,
+    viewportElement,
+    preeditElement,
+    bannerElement,
+  } = buildPaneDom(options.icon, options.title, options.watermark);
   paneElement.append(headerElement, bodyElement);
 
   const reportError = (message: string): void => {
     options.onStatusError?.(options.paneId, message);
   };
+  const enqueueWrite = createFifoWriter(
+    (bytes) => ptyWrite(options.paneId, bytes),
+    (error) => reportError(normalizeIpcError(error).message),
+  );
   const terminal = createXtermInstance(options.fontSize);
   terminal.open(viewportElement);
   const { fitAddon, webglAddon } = loadTerminalAddons(
@@ -152,17 +164,25 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
 
   const dataDisposable = terminal.onData((text) => {
     if (!isExited && !isDisposed) {
-      void ptyWrite(options.paneId, ENCODER.encode(text)).catch((error) => {
-        reportError(normalizeIpcError(error).message);
-      });
+      enqueueWrite(ENCODER.encode(normalizeTerminalInput(text)));
     }
   });
   const binaryDisposable = terminal.onBinary((data) => {
     if (!isExited && !isDisposed) {
-      void ptyWrite(options.paneId, encodeBinaryString(data)).catch((error) => {
-        reportError(normalizeIpcError(error).message);
-      });
+      enqueueWrite(encodeBinaryString(data));
     }
+  });
+  const disposeImeGuard = attachWebkitImeGuard(viewportElement, {
+    onCommitText: (text) => {
+      if (!isExited && !isDisposed) {
+        enqueueWrite(ENCODER.encode(text));
+      }
+    },
+    onPreeditChange: (text) => {
+      preeditElement.textContent = text;
+      preeditElement.hidden = text.length === 0;
+    },
+    getTextarea: () => terminal.textarea,
   });
 
   paneElement.addEventListener("mousedown", () => options.onFocusRequest(options.paneId));
@@ -204,9 +224,9 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
     setTitle: (title: string) => {
       titleElement.textContent = title;
     },
-    setIcon: (icon: PaneIconId) => applyIconMarkup(iconElement, PANE_ICONS[icon]),
+    setIcon: (icon: PaneIconId) => applyMarkupOrHide(iconElement, PANE_ICONS[icon]),
     setWatermark: (watermark: WatermarkId) =>
-      applyWatermarkMarkup(watermarkElement, WATERMARK_ICONS[watermark]),
+      applyMarkupOrHide(watermarkElement, WATERMARK_ICONS[watermark]),
     setFontSize: (fontSize: number) => {
       terminal.options.fontSize = fontSize;
       triggerFit();
@@ -229,6 +249,7 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
       }
       dataDisposable.dispose();
       binaryDisposable.dispose();
+      disposeImeGuard();
       webglAddon?.dispose();
       terminal.dispose();
       await killPtySafely(options.paneId, reportError);
@@ -245,53 +266,6 @@ async function killPtySafely(paneId: string, onError: (message: string) => void)
       onError(ipcError.message);
     }
   }
-}
-
-function buildHeader(
-  icon: PaneIconId,
-  title: string,
-): { headerElement: HTMLElement; iconElement: HTMLElement; titleElement: HTMLElement } {
-  const headerElement = document.createElement("div");
-  headerElement.className = "pane-header";
-  const iconElement = document.createElement("span");
-  iconElement.className = "pane-header-icon";
-  applyIconMarkup(iconElement, PANE_ICONS[icon]);
-  const titleElement = document.createElement("span");
-  titleElement.className = "pane-title";
-  titleElement.textContent = title;
-  headerElement.append(iconElement, titleElement);
-  return { headerElement, iconElement, titleElement };
-}
-
-function buildBody(watermark: WatermarkId): {
-  bodyElement: HTMLElement;
-  watermarkElement: HTMLElement;
-  viewportElement: HTMLElement;
-  bannerElement: HTMLButtonElement;
-} {
-  const bodyElement = document.createElement("div");
-  bodyElement.className = "pane-body pane-body-terminal";
-  const watermarkElement = document.createElement("div");
-  watermarkElement.className = "pane-watermark";
-  applyWatermarkMarkup(watermarkElement, WATERMARK_ICONS[watermark]);
-  const viewportElement = document.createElement("div");
-  viewportElement.className = "pane-terminal-viewport";
-  const bannerElement = document.createElement("button");
-  bannerElement.type = "button";
-  bannerElement.className = "pane-exit-banner";
-  bannerElement.hidden = true;
-  bodyElement.append(watermarkElement, viewportElement, bannerElement);
-  return { bodyElement, watermarkElement, viewportElement, bannerElement };
-}
-
-function applyIconMarkup(iconElement: HTMLElement, markup: string): void {
-  iconElement.innerHTML = markup;
-  iconElement.hidden = markup.length === 0;
-}
-
-function applyWatermarkMarkup(watermarkElement: HTMLElement, markup: string): void {
-  watermarkElement.innerHTML = markup;
-  watermarkElement.hidden = markup.length === 0;
 }
 
 function showExitBanner(bannerElement: HTMLButtonElement, text: string): void {
