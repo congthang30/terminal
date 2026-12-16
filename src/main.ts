@@ -4,6 +4,7 @@ import "./styles/chrome.css";
 import "./styles/app.css";
 import "./styles/overlays.css";
 import "./styles/views.css";
+import "./styles/files.css";
 
 import { showCloseConfirmationDialog } from "./components/confirm-close";
 import { createLayoutPicker } from "./components/layout-picker";
@@ -22,14 +23,15 @@ import {
   sysstatsSnapshot,
 } from "./ipc";
 import { createDebouncedSessionSaver, hydrateStateFromDisk } from "./persistence";
-import { matchGlobalShortcut, type ShortcutAction } from "./shortcuts";
-import { type AppStateModel, createInitialAppState } from "./state";
+import { wireGlobalShortcuts } from "./shortcut-router";
+import { matchGlobalShortcut } from "./shortcuts";
+import { createInitialAppState } from "./state";
 import { createDockerView, type DockerViewHandle } from "./views/docker";
+import { createFilesView, type FilesViewHandle } from "./views/files";
 import { createHomeView, type HomeViewHandle } from "./views/home";
 import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
 import { createPortsView, type PortsViewHandle } from "./views/ports";
 
-const IME_KEY_CODE = 229;
 const BUSY_POLL_INTERVAL_MS = 2000;
 
 async function bootstrap(): Promise<void> {
@@ -51,6 +53,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const placeholderView: PlaceholderViewHandle = createPlaceholderView();
+  const filesView: FilesViewHandle = createFilesView(state.workspaceRoot);
   const dockerView: DockerViewHandle = createDockerView();
   const portsView: PortsViewHandle = createPortsView();
 
@@ -62,6 +65,7 @@ async function bootstrap(): Promise<void> {
     state.activeViewId = tab.id;
     topbar.setActiveView(tab.id);
     placeholderView.hide();
+    filesView.hide();
     dockerView.hide();
     portsView.hide();
     if (tab.id === "home") {
@@ -71,6 +75,10 @@ async function bootstrap(): Promise<void> {
       return;
     }
     homeView.element.hidden = true;
+    if (tab.id === "files") {
+      filesView.show();
+      return;
+    }
     if (tab.id === "docker") {
       dockerView.show();
       return;
@@ -90,6 +98,7 @@ async function bootstrap(): Promise<void> {
     }
     topbar.setProfileName(workspace.name);
     statusbar.setWorkspaceRoot(workspace.rootPath);
+    filesView.setWorkspaceRoot(workspace.rootPath);
     sessionSaver.schedule();
     void homeView.reloadFromState();
   });
@@ -153,6 +162,7 @@ async function bootstrap(): Promise<void> {
   workspaceHost.className = "workspace-host";
   workspaceHost.append(
     homeView.element,
+    filesView.element,
     dockerView.element,
     portsView.element,
     placeholderView.element,
@@ -190,76 +200,6 @@ function wireSysStats(statusbar: StatusbarHandle): void {
       console.warn(`[ct-terminal] initial sysstats failed: ${String(error)}`);
     });
   void onSysStatsUpdate((snapshot) => statusbar.setSysStats(snapshot));
-}
-
-function wireGlobalShortcuts(
-  state: AppStateModel,
-  onSelectView: (viewId: string) => void,
-  homeView: HomeViewHandle,
-): void {
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.isComposing || event.keyCode === IME_KEY_CODE) {
-        return;
-      }
-      const action = matchGlobalShortcut(event, state.shortcuts);
-      if (action === null) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      dispatchShortcut(action, onSelectView, homeView);
-    },
-    true,
-  );
-}
-
-function dispatchShortcut(
-  action: ShortcutAction,
-  onSelectView: (viewId: string) => void,
-  homeView: HomeViewHandle,
-): void {
-  if (action === "new_pane") {
-    onSelectView("home");
-    homeView.addPane();
-    return;
-  }
-  if (action === "close_pane") {
-    void homeView.closeFocusedPane();
-    return;
-  }
-  if (action === "focus_prev_pane") {
-    homeView.focusRelative("prev");
-    return;
-  }
-  if (action === "focus_next_pane") {
-    homeView.focusRelative("next");
-    return;
-  }
-  if (action === "zoom_pane") {
-    homeView.toggleZoom();
-    return;
-  }
-  if (action === "zoom_in") {
-    homeView.adjustFontSize(1);
-    return;
-  }
-  if (action === "zoom_out") {
-    homeView.adjustFontSize(-1);
-    return;
-  }
-  if (action === "zoom_reset") {
-    homeView.resetFontSize();
-    return;
-  }
-  if (action.startsWith("view_")) {
-    const digit = action.slice("view_".length);
-    const tab = NAV_TABS.find((item) => item.digit === digit);
-    if (tab !== undefined) {
-      onSelectView(tab.id);
-    }
-  }
 }
 
 function wireCloseConfirmation(

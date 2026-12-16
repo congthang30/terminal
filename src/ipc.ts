@@ -107,6 +107,23 @@ export interface DockerContainerDto {
 
 export type DockerContainerAction = "start" | "stop" | "restart";
 
+export interface FileEntryDto {
+  readonly name: string;
+  readonly path: string;
+  readonly isDir: boolean;
+  readonly isHidden: boolean;
+  readonly sizeBytes: number;
+  readonly extension: string | null;
+}
+
+export interface FilePreviewDto {
+  readonly path: string;
+  readonly sizeBytes: number;
+  readonly isBinary: boolean;
+  readonly isTruncated: boolean;
+  readonly content: string;
+}
+
 export function normalizeIpcError(error: unknown): IpcError {
   if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
     const record = error as { code: unknown; message: unknown };
@@ -238,6 +255,25 @@ export function dockerContainerLogs(containerId: string, tail?: number): Promise
   return invoke<string>("docker_container_logs", {
     containerId,
     tail: tail ?? null,
+  });
+}
+
+export function filesListDir(
+  workspaceRoot: string,
+  dirPath: string,
+  showHidden: boolean,
+): Promise<FileEntryDto[]> {
+  return invoke<FileEntryDto[]>("files_list_dir", {
+    workspaceRoot,
+    dirPath,
+    showHidden,
+  });
+}
+
+export function filesReadPreview(workspaceRoot: string, filePath: string): Promise<FilePreviewDto> {
+  return invoke<FilePreviewDto>("files_read_preview", {
+    workspaceRoot,
+    filePath,
   });
 }
 

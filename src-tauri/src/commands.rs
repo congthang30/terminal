@@ -8,6 +8,7 @@ use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
 use crate::state::AppState;
 use crate::sysstats::SysStatsSnapshot;
 use crate::views::docker::{self, ContainerAction, DockerContainer};
+use crate::views::files::{self, FileEntry, FilePreview};
 use crate::views::ports::{self, PortEntry};
 
 const PTY_EXIT_EVENT: &str = "pty:exit";
@@ -241,4 +242,29 @@ pub async fn docker_container_logs(
     tauri::async_runtime::spawn_blocking(move || docker::fetch_container_logs(&container_id, tail))
         .await
         .map_err(|err| AppError::PtyIo(format!("docker logs worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn files_list_dir(
+    workspace_root: String,
+    dir_path: String,
+    show_hidden: bool,
+) -> Result<Vec<FileEntry>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files::list_directory(&workspace_root, &dir_path, show_hidden)
+    })
+    .await
+    .map_err(|err| AppError::PtyIo(format!("files list worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn files_read_preview(
+    workspace_root: String,
+    file_path: String,
+) -> Result<FilePreview, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files::read_file_preview(&workspace_root, &file_path)
+    })
+    .await
+    .map_err(|err| AppError::PtyIo(format!("files preview worker failed: {err}")))?
 }

@@ -52,6 +52,8 @@ pub fn run() -> Result<()> {
             commands::docker_list,
             commands::docker_container_action,
             commands::docker_container_logs,
+            commands::files_list_dir,
+            commands::files_read_preview,
         ])
         .build(tauri::generate_context!())
         .context("error while building tauri application")?;
