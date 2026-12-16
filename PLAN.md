@@ -23,6 +23,7 @@ Single source of truth for building `ct-terminal`. Reference screenshot: `docs/r
 | Backend stack | Tauri `2.13.1` (`tauri-build 2.8.1`), `portable-pty 0.9.0`, `sysinfo 0.40.5`, `serde 1.0.230`, `serde_json 1.0.157`, `toml 1.2.3+spec-1.1.0`, `thiserror 2.0.21`, `anyhow 1.0.105`, `tracing 0.1.45`, `tracing-subscriber 0.3.24`, `tracing-appender 0.2.6`, `dirs 7.0.0`, `libc 0.2.191` | Verified latest stable on crates.io (2026-12-16); minimal, boring crates |
 | Tauri plugins | `tauri-plugin-opener 2.7.3`, `tauri-plugin-clipboard-manager 2.5.0` (JS `2.7.3` / `2.5.0`) | Click-to-open links and copy/paste with minimal capabilities |
 | Frontend stack | Vite `8.4.4`, TypeScript `7.0.2`, Vitest `5.1.2`, `@tauri-apps/api 2.13.0`, `@tauri-apps/cli 2.13.1`, vanilla TS + CSS variables | Verified latest via `npm view`; zero UI framework overhead |
+| TS linter & formatter | Biome (`@biomejs/biome 2.6.11`, `biome.json`) | Single fast Rust binary for TS/CSS lint + format; zero ESLint/Prettier plugin bloat |
 | Terminal emulator | `@xterm/xterm 6.0.0`, `@xterm/addon-webgl 0.19.0`, `@xterm/addon-fit 0.11.0`, `@xterm/addon-web-links 0.12.0` | Native DEC 2026 support in v6.0.0; no custom VT parser |
 | Renderer fallback chain | `@xterm/addon-webgl` (WebGL2) -> built-in DOM renderer | `@xterm/addon-canvas 0.7.0` requires `@xterm/xterm ^5.0.0` and was removed in v6.0.0 |
 | System GTK/WebKit | `webkit2gtk-4.1 2.54.3`, `gtk+-3.0 3.24.52`, Node `22.23.5`, Rust `1.99.1` | Verified installed on host; `WEBKIT_DISABLE_DMABUF_RENDERER=1` fallback if blank window |
@@ -122,9 +123,15 @@ Pixel verification reference: `docs/reference/target.png` (`1672x941`). All valu
 ```text
 /run/media/congthang/Data/Terminal/
 ├── PLAN.md                          # Single source of truth (this file)
-├── AGENTS.md                        # Agent workflow & engineering rules
+├── AGENTS.md                        # Agent workflow & pointer to coding rules
 ├── CLAUDE.md                        # Identical copy of AGENTS.md for Claude Code
-├── docs/reference/target.png        # Target UI screenshot (1672x941)
+├── docs/
+│   ├── CODING_RULES.md              # Mandatory coding, error, and bug-fix rules
+│   └── reference/target.png         # Target UI screenshot (1672x941)
+├── scripts/
+│   └── check.sh                     # Unified CI/local check runner (fmt/clippy/test/tsc/biome/vitest)
+├── rustfmt.toml                     # Rustfmt defaults (edition 2024)
+├── biome.json                       # Biome 2.6.11 TS/CSS linter & formatter config
 ├── package.json                     # Frontend deps & exFAT-safe npm scripts
 ├── tsconfig.json                    # Strict TypeScript config (noEmit check)
 ├── vite.config.ts                   # Vite bundler config for Tauri 2
@@ -304,4 +311,5 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Added `docs/CODING_RULES.md` and executable lint/format/check configs (`src-tauri/Cargo.toml`, `rustfmt.toml`, `tsconfig.json`, `biome.json`, `scripts/check.sh`); locked Biome `2.6.11` in Decisions; updated `AGENTS.md`/`CLAUDE.md`.
 - 2026-12-16: Plan created (verified `exfat`/`btrfs` mounts, latest crate/npm versions, `@xterm/xterm 6.0.0` WebGL2->DOM renderer & native DEC 2026, sampled `docs/reference/target.png` tokens).
