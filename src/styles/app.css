@@ -5,6 +5,10 @@
   display: flex;
 }
 
+.workspace-host[hidden] {
+  display: none;
+}
+
 .home-view {
   flex: 1;
   min-width: 0;

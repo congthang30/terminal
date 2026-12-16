@@ -76,11 +76,15 @@ export interface NewPaneOptions {
   readonly startupCmd?: string;
 }
 
-export function createNewPaneMetadata(cwd: string, options?: NewPaneOptions): PaneMetadata {
+export function createNewPaneMetadata(
+  cwd: string,
+  options?: NewPaneOptions,
+  idPrefix = "pane",
+): PaneMetadata {
   const paneNumber = nextPaneCounter;
   nextPaneCounter += 1;
   return {
-    id: `pane-${paneNumber}`,
+    id: `${idPrefix}-${paneNumber}`,
     title: options?.title ?? `Terminal ${paneNumber}`,
     icon: options?.icon ?? "terminal",
     watermark: options?.watermark ?? "none",

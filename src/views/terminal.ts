@@ -1,91 +1,119 @@
-import { createTerminalPane, type PaneController } from "../components/pane";
-import { onPtyExit } from "../ipc";
-import type { AppStateModel } from "../state";
-
-const STANDALONE_TERMINAL_PANE_ID = "terminal-tab-main";
+import type { LayoutPreset } from "../layout";
+import { type AppStateModel, createInitialAppState } from "../state";
+import { createHomeView, type HomeViewHandle } from "./home";
 
 export interface TerminalViewHandle {
   readonly element: HTMLElement;
   show: () => void;
   hide: () => void;
+  addPane: () => void;
+  closeFocusedPane: () => Promise<void>;
+  focusRelative: (direction: "prev" | "next") => void;
+  toggleZoom: () => void;
+  setLayoutPreset: (preset: LayoutPreset) => void;
+  getLayoutPreset: () => LayoutPreset;
   setFontSize: (fontSize: number) => void;
   setWorkspaceRoot: (nextRoot: string) => void;
   dispose: () => Promise<void>;
 }
 
 export function createTerminalView(
-  state: AppStateModel,
+  appState: AppStateModel,
   isGlobalShortcut: (event: KeyboardEvent) => boolean,
+  onPaneStatusChanged: () => void,
 ): TerminalViewHandle {
-  const container = document.createElement("section");
-  container.className = "home-view";
-  container.hidden = true;
+  const wrapper = document.createElement("div");
+  wrapper.className = "workspace-host";
+  wrapper.hidden = true;
 
-  let pane: PaneController | null = null;
-  let unlistenExit: (() => void) | null = null;
-  let currentRoot = state.workspaceRoot;
-
-  const ensureMounted = (): PaneController => {
-    if (pane !== null) {
-      return pane;
-    }
-    const created = createTerminalPane({
-      paneId: STANDALONE_TERMINAL_PANE_ID,
-      title: "Terminal",
+  const termState = createInitialAppState();
+  termState.workspaceRoot = appState.workspaceRoot;
+  termState.fontSize = appState.fontSize;
+  termState.isDomRendererForced = appState.isDomRendererForced;
+  termState.shortcuts = appState.shortcuts;
+  termState.focusedPaneId = "term-1";
+  termState.panes = [
+    {
+      id: "term-1",
+      title: "Terminal 1",
       icon: "terminal",
       watermark: "none",
-      cwd: currentRoot,
-      fontSize: state.fontSize,
-      isDomRendererForced: state.isDomRendererForced,
-      copyShortcut: state.shortcuts.copy,
-      pasteShortcut: state.shortcuts.paste,
-      newlineSequence: state.shortcuts.newline_sequence,
+      cwd: appState.workspaceRoot,
+      hasError: false,
+    },
+  ];
+  termState.paneRatios = [100];
+
+  let homeHandle: HomeViewHandle | null = null;
+
+  const ensureMounted = (): HomeViewHandle => {
+    if (homeHandle !== null) {
+      return homeHandle;
+    }
+    termState.fontSize = appState.fontSize;
+    termState.shortcuts = appState.shortcuts;
+    const created = createHomeView(termState, {
+      paneIdPrefix: "term",
       isGlobalShortcut,
-      onFocusRequest: () => {
-        created.setFocused(true);
-        created.focus();
+      onStateChanged: () => {
+        appState.fontSize = termState.fontSize;
       },
+      onPaneStatusChanged,
     });
-    created.element.style.flex = "1 1 0%";
-    created.setFocused(true);
-    container.appendChild(created.element);
-    pane = created;
-
-    void onPtyExit((event) => {
-      if (event.paneId === STANDALONE_TERMINAL_PANE_ID) {
-        pane?.handleProcessExit(event.exitCode);
-      }
-    }).then((unlisten) => {
-      unlistenExit = unlisten;
-    });
-
+    wrapper.appendChild(created.element);
+    homeHandle = created;
     return created;
   };
 
   return {
-    element: container,
+    element: wrapper,
     show: () => {
-      container.hidden = false;
+      wrapper.hidden = false;
       const mounted = ensureMounted();
-      requestAnimationFrame(() => {
-        mounted.fit();
-        mounted.focus();
-      });
+      mounted.fitAll();
+      mounted.focusActivePane();
     },
     hide: () => {
-      container.hidden = true;
+      wrapper.hidden = true;
     },
+    addPane: () => {
+      ensureMounted().addPane({
+        title: `Terminal ${termState.panes.length + 1}`,
+        icon: "terminal",
+      });
+    },
+    closeFocusedPane: async () => {
+      if (homeHandle !== null) {
+        await homeHandle.closeFocusedPane();
+      }
+    },
+    focusRelative: (direction) => {
+      homeHandle?.focusRelative(direction);
+    },
+    toggleZoom: () => {
+      homeHandle?.toggleZoom();
+    },
+    setLayoutPreset: (preset) => {
+      ensureMounted().setLayoutPreset(preset);
+    },
+    getLayoutPreset: () => termState.layoutPreset,
     setFontSize: (fontSize: number) => {
-      pane?.setFontSize(fontSize);
+      if (homeHandle !== null && termState.fontSize !== fontSize) {
+        homeHandle.adjustFontSize(fontSize - termState.fontSize);
+      } else {
+        termState.fontSize = fontSize;
+      }
     },
     setWorkspaceRoot: (nextRoot: string) => {
-      currentRoot = nextRoot;
+      termState.workspaceRoot = nextRoot;
+      for (const pane of termState.panes) {
+        pane.cwd = nextRoot;
+      }
     },
     dispose: async () => {
-      unlistenExit?.();
-      if (pane !== null) {
-        await pane.dispose();
-        pane = null;
+      if (homeHandle !== null) {
+        await homeHandle.dispose();
+        homeHandle = null;
       }
     },
   };

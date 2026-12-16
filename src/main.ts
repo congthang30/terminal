@@ -55,6 +55,10 @@ async function bootstrap(): Promise<void> {
     matchGlobalShortcut(event, state.shortcuts) !== null;
 
   const layoutPicker = createLayoutPicker((preset) => {
+    if (state.activeViewId === "terminal") {
+      terminalView.setLayoutPreset(preset);
+      return;
+    }
     selectView("home");
     homeView.setLayoutPreset(preset);
   });
@@ -67,7 +71,9 @@ async function bootstrap(): Promise<void> {
   const placeholderView: PlaceholderViewHandle = createPlaceholderView();
   const filesView: FilesViewHandle = createFilesView(state.workspaceRoot);
   const gitView: GitViewHandle = createGitView(state.workspaceRoot);
-  const terminalView: TerminalViewHandle = createTerminalView(state, isGlobalShortcut);
+  const terminalView: TerminalViewHandle = createTerminalView(state, isGlobalShortcut, () => {
+    void refreshStatusDot();
+  });
   const dockerView: DockerViewHandle = createDockerView();
   const portsView: PortsViewHandle = createPortsView();
 
@@ -137,12 +143,19 @@ async function bootstrap(): Promise<void> {
     onAddPane: () => {
       profileSwitcher.close();
       layoutPicker.close();
+      if (state.activeViewId === "terminal") {
+        agentPicker.close();
+        terminalView.addPane();
+        return;
+      }
       agentPicker.toggle();
     },
     onToggleLayoutPicker: () => {
       profileSwitcher.close();
       agentPicker.close();
-      layoutPicker.toggle(state.layoutPreset);
+      const activePreset =
+        state.activeViewId === "terminal" ? terminalView.getLayoutPreset() : state.layoutPreset;
+      layoutPicker.toggle(activePreset);
     },
     onToggleProfileMenu: () => {
       layoutPicker.close();
@@ -227,6 +240,7 @@ async function bootstrap(): Promise<void> {
     },
     onFontSizeChanged: () => terminalView.setFontSize(state.fontSize),
     homeView,
+    terminalView,
   });
 
   wireCloseConfirmation(frame, homeView, async () => {

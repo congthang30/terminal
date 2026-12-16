@@ -21,6 +21,7 @@ const MAX_FONT_SIZE = 32;
 const DEFAULT_FONT_SIZE = 13;
 
 export interface HomeViewCallbacks {
+  readonly paneIdPrefix?: string;
   readonly isGlobalShortcut: (event: KeyboardEvent) => boolean;
   readonly onStateChanged: () => void;
   readonly onPaneStatusChanged: () => void;
@@ -212,7 +213,11 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
   return {
     element: container,
     addPane: (options) => {
-      const nextMeta = createNewPaneMetadata(state.workspaceRoot, options);
+      const nextMeta = createNewPaneMetadata(
+        state.workspaceRoot,
+        options,
+        callbacks.paneIdPrefix ?? "pane",
+      );
       state.panes.push(nextMeta);
       state.paneRatios = appendPaneRatio(state.paneRatios);
       state.isZoomed = false;
