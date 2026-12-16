@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::error::AppError;
 use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
 use crate::state::AppState;
+use crate::sysstats::SysStatsSnapshot;
 
 const PTY_EXIT_EVENT: &str = "pty:exit";
 const PANE_ID_HEADER: &str = "x-pane-id";
@@ -154,4 +155,13 @@ pub fn pty_has_foreground_jobs(
         .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
     let busy_pane_ids = manager.busy_pane_ids(filter.as_deref());
     Ok(ForegroundJobsResponse { busy_pane_ids })
+}
+
+#[tauri::command]
+pub fn sysstats_snapshot(state: State<'_, AppState>) -> Result<SysStatsSnapshot, AppError> {
+    let stats = state
+        .sysstats
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("sysstats lock poisoned: {err}")))?;
+    Ok(stats.snapshot())
 }

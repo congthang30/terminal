@@ -256,13 +256,13 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, `vitest run` passes, 4 live CLIs (`claude`, `codex`, `agy`, `bash`) resize smoothly side by side.
 - **Verify**: Open 4 panes, drag every splitter, switch all 4 layout presets, zoom/unzoom, rename panes, run `sleep 60` and verify close prompt + zero zombies via `pgrep`.
 
-### M3: Live status bar + view routing — Status: `Not started`
+### M3: Live status bar + view routing — Status: `Done (htop visual comparison & interactive tab switch: NEEDS HUMAN VERIFICATION)`
 - **Goal**: Off-UI `sysinfo` telemetry every `1s` and working navigation across tabs `1..0`.
 - **Deliverables**: `sysstats.rs`, live `components/statusbar.ts`, `views/placeholder.ts`, `Alt+0..9` tab switching without killing `Home` PTYs.
 - **Tasks**:
-  - [ ] Implement `sysstats.rs` background 1s poller emitting `sysstats:update` (`shell`, CPU %, RAM used)
-  - [ ] Connect `statusbar.ts` to live stats, local `HH:MM` clock, configurable workspace root, and `Ready`/`Busy`/`Error` dot
-  - [ ] Wire `topbar.ts` tabs `1..0` + `Alt+0..9` shortcuts keeping `Home` view mounted/hidden so PTYs stay alive
+  - [x] Implement `sysstats.rs` background 1s poller emitting `sysstats:update` (`shell`, CPU %, RAM used)
+  - [x] Connect `statusbar.ts` to live stats, local `HH:MM` clock, configurable workspace root, and `Ready`/`Busy`/`Error` dot
+  - [x] Wire `topbar.ts` tabs `1..0` + `Alt+0..9` shortcuts keeping `Home` view mounted/hidden so PTYs stay alive
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, CPU/RAM matches `htop` within a few %, switching tabs preserves running TUIs.
 - **Verify**: Compare status bar CPU/RAM against `htop` under load; switch `Alt+2` -> `Alt+0` -> `Alt+1` and confirm running `claude`/`codex` panes stay intact.
 
@@ -309,6 +309,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Completed M3 live status bar & view routing (`sysstats.rs` 1s background poller verified against `/proc/meminfo`, live `statusbar.ts`, `views/placeholder.ts`, `Alt+0..9` view switching preserving mounted `Home` PTYs).
 - 2026-12-16: Completed M2 multi-pane workspace (`layout.ts`, 7 passing Vitest tests, `state.ts`, `shortcuts.ts`, `layout-picker.ts`, `pane-header-controls.ts`, `confirm-close.ts`, dynamic `views/home.ts` + `home-layout-dom.ts`); verified 4 concurrent PTY panes spawn in 455ms.
 - 2026-12-16: Completed M1 real PTY pane (`pty/{mod,session,platform}.rs`, `commands.rs`, `error.rs`, `state.rs`, `ipc.ts`, `pane.ts`, `pane-terminal.ts`); updated IPC `pty_write` to raw binary + `x-pane-id`; 3 live PTY tests pass (`stty size`, `exit 42`, zero-orphan PGID kill, `yes` burst batching) and WebView spawned PTY in 463ms.
 - 2026-12-16: Completed M0 scaffold & static UI (`scripts/check.sh` passed, `npm install --no-bin-links` verified on `exfat`, JetBrains Mono Latin+Vietnamese + Symbols Nerd Font Mono bundled, binary launches cleanly on Wayland; visual pixel-match marked NEEDS HUMAN VERIFICATION).

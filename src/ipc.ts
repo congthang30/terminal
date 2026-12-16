@@ -31,6 +31,13 @@ export interface ForegroundJobsResult {
   readonly busyPaneIds: readonly string[];
 }
 
+export interface SysStatsSnapshot {
+  readonly shell: string;
+  readonly cpuPercent: number;
+  readonly ramUsedBytes: number;
+  readonly ramTotalBytes: number;
+}
+
 export function normalizeIpcError(error: unknown): IpcError {
   if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
     const record = error as { code: unknown; message: unknown };
@@ -91,6 +98,18 @@ export async function ptyHasForegroundJobs(
 
 export function onPtyExit(handler: (event: PtyExitEvent) => void): Promise<UnlistenFn> {
   return listen<PtyExitEvent>("pty:exit", (event) => {
+    handler(event.payload);
+  });
+}
+
+export function sysstatsSnapshot(): Promise<SysStatsSnapshot> {
+  return invoke<SysStatsSnapshot>("sysstats_snapshot");
+}
+
+export function onSysStatsUpdate(
+  handler: (snapshot: SysStatsSnapshot) => void,
+): Promise<UnlistenFn> {
+  return listen<SysStatsSnapshot>("sysstats:update", (event) => {
     handler(event.payload);
   });
 }

@@ -6,19 +6,21 @@ import "./styles/overlays.css";
 
 import { showCloseConfirmationDialog } from "./components/confirm-close";
 import { createLayoutPicker } from "./components/layout-picker";
-import { createStatusbar } from "./components/statusbar";
+import { createStatusbar, type StatusbarHandle } from "./components/statusbar";
 import { createTopbar, NAV_TABS } from "./components/topbar";
 import {
   closeApplicationWindow,
   mountWindowChrome,
   onWindowCloseRequested,
 } from "./components/window-chrome";
-import { ptyHasForegroundJobs } from "./ipc";
+import { onSysStatsUpdate, ptyHasForegroundJobs, sysstatsSnapshot } from "./ipc";
 import { matchGlobalShortcut, type ShortcutAction } from "./shortcuts";
-import { createInitialAppState } from "./state";
+import { type AppStateModel, createInitialAppState } from "./state";
 import { createHomeView, type HomeViewHandle } from "./views/home";
+import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
 
 const IME_KEY_CODE = 229;
+const BUSY_POLL_INTERVAL_MS = 2000;
 
 function bootstrap(): void {
   const root = document.getElementById("app");
@@ -31,26 +33,63 @@ function bootstrap(): void {
   frame.className = "window-frame";
 
   const layoutPicker = createLayoutPicker((preset) => {
+    selectView("home");
     homeView.setLayoutPreset(preset);
   });
+
+  const placeholderView: PlaceholderViewHandle = createPlaceholderView();
+
+  const selectView = (viewId: string): void => {
+    const tab = NAV_TABS.find((item) => item.id === viewId);
+    if (tab === undefined) {
+      return;
+    }
+    state.activeViewId = tab.id;
+    topbar.setActiveView(tab.id);
+    if (tab.id === "home") {
+      placeholderView.hide();
+      homeView.element.hidden = false;
+      homeView.fitAll();
+      homeView.focusActivePane();
+      return;
+    }
+    homeView.element.hidden = true;
+    placeholderView.show(tab.digit, tab.label);
+  };
 
   const topbar = createTopbar({
     profileName: state.profileName,
     appTitle: state.appTitle,
     activeViewId: state.activeViewId,
-    onSelectView: (viewId) => {
-      state.activeViewId = viewId;
-      topbar.setActiveView(viewId);
-    },
+    onSelectView: selectView,
     onToggleLayoutPicker: () => layoutPicker.toggle(state.layoutPreset),
-    onOpenMenu: () => {
-      state.activeViewId = "menu";
-      topbar.setActiveView("menu");
-    },
+    onOpenMenu: () => selectView("menu"),
     onClose: () => {
       void closeApplicationWindow();
     },
   });
+
+  const statusbar = createStatusbar({
+    workspaceRoot: state.workspaceRoot,
+    shellName: "bash",
+  });
+
+  const refreshStatusDot = async (): Promise<void> => {
+    if (state.panes.some((pane) => pane.hasError)) {
+      statusbar.setStatus("error", "Error");
+      return;
+    }
+    try {
+      const { busyPaneIds } = await ptyHasForegroundJobs();
+      if (busyPaneIds.length > 0) {
+        statusbar.setStatus("busy", "Busy");
+        return;
+      }
+      statusbar.setStatus("ready", "Ready");
+    } catch (error) {
+      console.warn(`[ct-terminal] busy poll failed: ${String(error)}`);
+    }
+  };
 
   const homeView: HomeViewHandle = createHomeView(state, {
     isGlobalShortcut: (event) => matchGlobalShortcut(event, state.shortcuts) !== null,
@@ -58,34 +97,43 @@ function bootstrap(): void {
       // WHY: M4 hooks debounced session persistence here.
     },
     onPaneStatusChanged: () => {
-      // WHY: M3 updates the live statusbar dot from pane state here.
+      void refreshStatusDot();
     },
   });
 
   const workspaceHost = document.createElement("main");
   workspaceHost.className = "workspace-host";
-  workspaceHost.appendChild(homeView.element);
+  workspaceHost.append(homeView.element, placeholderView.element);
 
-  const statusbar = createStatusbar({
-    status: "ready",
-    statusLabel: "Ready",
-    workspaceRoot: state.workspaceRoot,
-    shellName: "bash",
-    cpuPercent: "0%",
-    ramUsed: "1.2G",
-    clockText: "10:24",
-  });
-
-  frame.append(topbar.element, layoutPicker.element, workspaceHost, statusbar);
+  frame.append(topbar.element, layoutPicker.element, workspaceHost, statusbar.element);
   mountWindowChrome(frame, topbar.element);
   root.appendChild(frame);
 
-  wireGlobalShortcuts(state, topbar.setActiveView, homeView);
-  wireCloseConfirmation(frame, homeView);
+  wireSysStats(statusbar);
+  const busyTimer = window.setInterval(() => {
+    void refreshStatusDot();
+  }, BUSY_POLL_INTERVAL_MS);
+
+  wireGlobalShortcuts(state, selectView, homeView);
+  wireCloseConfirmation(frame, homeView, () => {
+    window.clearInterval(busyTimer);
+    statusbar.dispose();
+  });
+}
+
+function wireSysStats(statusbar: StatusbarHandle): void {
+  void sysstatsSnapshot()
+    .then((snapshot) => statusbar.setSysStats(snapshot))
+    .catch((error) => {
+      console.warn(`[ct-terminal] initial sysstats failed: ${String(error)}`);
+    });
+  void onSysStatsUpdate((snapshot) => {
+    statusbar.setSysStats(snapshot);
+  });
 }
 
 function wireGlobalShortcuts(
-  state: ReturnType<typeof createInitialAppState>,
+  state: AppStateModel,
   onSelectView: (viewId: string) => void,
   homeView: HomeViewHandle,
 ): void {
@@ -101,7 +149,7 @@ function wireGlobalShortcuts(
       }
       event.preventDefault();
       event.stopPropagation();
-      dispatchShortcut(action, state, onSelectView, homeView);
+      dispatchShortcut(action, onSelectView, homeView);
     },
     true,
   );
@@ -109,11 +157,11 @@ function wireGlobalShortcuts(
 
 function dispatchShortcut(
   action: ShortcutAction,
-  state: ReturnType<typeof createInitialAppState>,
   onSelectView: (viewId: string) => void,
   homeView: HomeViewHandle,
 ): void {
   if (action === "new_pane") {
+    onSelectView("home");
     homeView.addPane();
     return;
   }
@@ -137,13 +185,16 @@ function dispatchShortcut(
     const digit = action.slice("view_".length);
     const tab = NAV_TABS.find((item) => item.digit === digit);
     if (tab !== undefined) {
-      state.activeViewId = tab.id;
       onSelectView(tab.id);
     }
   }
 }
 
-function wireCloseConfirmation(frame: HTMLElement, homeView: HomeViewHandle): void {
+function wireCloseConfirmation(
+  frame: HTMLElement,
+  homeView: HomeViewHandle,
+  onCleanup: () => void,
+): void {
   let isPromptOpen = false;
   onWindowCloseRequested(async () => {
     if (isPromptOpen) {
@@ -162,6 +213,7 @@ function wireCloseConfirmation(frame: HTMLElement, homeView: HomeViewHandle): vo
     } catch (error) {
       console.warn(`[ct-terminal] foreground check failed on close: ${String(error)}`);
     }
+    onCleanup();
     await homeView.dispose();
     return true;
   });
