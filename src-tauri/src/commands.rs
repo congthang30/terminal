@@ -187,6 +187,16 @@ pub async fn pty_has_foreground_jobs(
 }
 
 #[tauri::command]
+pub async fn pty_get_cwd(
+    state: State<'_, AppState>,
+    pane_id: String,
+) -> Result<Option<String>, AppError> {
+    let parsed_id = PaneId::parse(pane_id)?;
+    let manager_arc = Arc::clone(&state.pty_manager);
+    run_blocking(move || Ok(lock_pty(&manager_arc)?.current_cwd(&parsed_id))).await
+}
+
+#[tauri::command]
 pub fn sysstats_snapshot(state: State<'_, AppState>) -> Result<SysStatsSnapshot, AppError> {
     let stats = state
         .sysstats

@@ -120,6 +120,14 @@ impl PtySession {
         platform::has_foreground_child(fg_pgid, self.shell_pid)
     }
 
+    pub fn current_cwd(&self) -> Option<String> {
+        if self.is_exited.load(Ordering::Acquire) {
+            return None;
+        }
+        let fg_pgid = self.master.process_group_leader();
+        platform::process_cwd(self.shell_pid, fg_pgid)
+    }
+
     pub fn terminate(mut self) {
         self.is_terminating.store(true, Ordering::Release);
         self.stop_signal.trigger();

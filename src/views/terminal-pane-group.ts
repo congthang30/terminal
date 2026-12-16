@@ -1,5 +1,6 @@
 import { UI_ICONS } from "../assets/icons";
 import { createTerminalPane, type PaneController } from "../components/pane";
+import { ptyGetCwd } from "../ipc";
 import { cycleFocusIndex } from "../layout";
 import type { AppStateModel } from "../state";
 
@@ -90,9 +91,9 @@ export function createTerminalPaneGroup(
     });
   };
 
-  const addTab = (): void => {
+  const addTab = (cwdOverride?: string): void => {
     const id = options.allocateTabId();
-    const cwd = options.getCwd();
+    const cwd = cwdOverride ?? options.getCwd();
     const initialTitle = cwd.length > 0 ? cwd : "bash";
     const controller = createTerminalPane({
       paneId: id,
@@ -152,11 +153,16 @@ export function createTerminalPaneGroup(
     options.onPaneStatusChanged();
   };
 
+  const openChildTab = async (): Promise<void> => {
+    const inheritedCwd = activeTabId ? await fetchLiveCwd(activeTabId) : undefined;
+    addTab(inheritedCwd);
+    options.onFocusRequest(options.groupId);
+  };
+
   element.addEventListener("mousedown", () => options.onFocusRequest(options.groupId));
   addButton.addEventListener("click", (event) => {
     event.stopPropagation();
-    addTab();
-    options.onFocusRequest(options.groupId);
+    void openChildTab();
   });
 
   addTab();
@@ -214,6 +220,16 @@ export function createTerminalPaneGroup(
       await Promise.all(tasks);
     },
   };
+}
+
+async function fetchLiveCwd(paneId: string): Promise<string | undefined> {
+  try {
+    const liveCwd = await ptyGetCwd(paneId);
+    return liveCwd !== null && liveCwd.length > 0 ? liveCwd : undefined;
+  } catch (error) {
+    console.warn(`[ct-terminal] pty_get_cwd failed: ${String(error)}`);
+    return undefined;
+  }
 }
 
 function buildGroupShell(): {

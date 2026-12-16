@@ -193,3 +193,21 @@ fn pty_handles_high_throughput_burst_with_batching() {
     );
     manager.kill_all();
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pty_reports_live_cwd_after_cd() {
+    let mut manager = PtyManager::new();
+    let pane_id = PaneId::parse("pane-test-cwd".to_string()).unwrap();
+    let (sink, state) = TestSink::new();
+    spawn_bash(&mut manager, &pane_id, sink);
+
+    manager
+        .write(&pane_id, b"cd /tmp && printf 'CWD_%s\\n' READY\n")
+        .unwrap();
+    let out = wait_for_output(&state.output, "CWD_READY", Duration::from_secs(4));
+    assert!(out.contains("CWD_READY"));
+
+    assert_eq!(manager.current_cwd(&pane_id), Some("/tmp".to_string()));
+    manager.kill_all();
+}

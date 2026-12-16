@@ -91,6 +91,10 @@ impl PtyManager {
             .map(|(id, _)| id.as_str().to_string())
             .collect()
     }
+
+    pub fn current_cwd(&self, pane_id: &PaneId) -> Option<String> {
+        self.sessions.get(pane_id)?.current_cwd()
+    }
 }
 
 #[cfg(test)]

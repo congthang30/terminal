@@ -43,6 +43,7 @@ pub fn run() -> Result<()> {
             commands::pty_resize,
             commands::pty_kill,
             commands::pty_has_foreground_jobs,
+            commands::pty_get_cwd,
             commands::sysstats_snapshot,
             commands::config_load,
             commands::config_save,

@@ -164,6 +164,34 @@ pub fn has_foreground_child(_foreground_pgid: Option<i32>, _shell_pid: u32) -> b
     false
 }
 
+#[cfg(target_os = "linux")]
+pub fn process_cwd(shell_pid: u32, foreground_pgid: Option<i32>) -> Option<String> {
+    if let Some(pgid) = foreground_pgid
+        && let Ok(fg_pid) = u32::try_from(pgid)
+        && fg_pid > 0
+        && let Some(dir) = read_proc_cwd(fg_pid)
+    {
+        return Some(dir);
+    }
+    if shell_pid > 0 {
+        return read_proc_cwd(shell_pid);
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_cwd(pid: u32) -> Option<String> {
+    std::fs::read_link(format!("/proc/{pid}/cwd"))
+        .ok()
+        .filter(|path| path.is_dir())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn process_cwd(_shell_pid: u32, _foreground_pgid: Option<i32>) -> Option<String> {
+    None
+}
+
 #[cfg(unix)]
 pub fn terminate_process_groups(shell_pid: u32, foreground_pgid: Option<i32>) {
     let mut groups: Vec<i32> = Vec::with_capacity(2);

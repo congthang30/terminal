@@ -76,6 +76,10 @@ export async function ptyHasForegroundJobs(
   });
 }
 
+export async function ptyGetCwd(paneId: string): Promise<string | null> {
+  return invoke<string | null>("pty_get_cwd", { paneId });
+}
+
 export function onPtyExit(handler: (event: PtyExitEvent) => void): Promise<UnlistenFn> {
   return listen<PtyExitEvent>("pty:exit", (event) => handler(event.payload));
 }

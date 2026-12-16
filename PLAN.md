@@ -105,6 +105,7 @@ Pixel verification reference: `docs/reference/target.png` (`1672x941`). All valu
 | `pty_resize` | `{ paneId, cols: u16, rows: u16 }` | `()` |
 | `pty_kill` | `{ paneId }` | `()` |
 | `pty_has_foreground_jobs` | `{ paneIds?: string[] }` | `{ busyPaneIds: string[] }` |
+| `pty_get_cwd` | `{ paneId }` | `string \| null` |
 | `config_load` / `config_save` | `()` / `{ config: AppConfig }` | `AppConfig` / `()` |
 | `session_load` / `session_save` | `()` / `{ session: SessionState }` | `SessionState` / `()` |
 | `sysstats_snapshot` | `()` | `{ shell, cpuPercent, ramUsedBytes, ramTotalBytes }` |
