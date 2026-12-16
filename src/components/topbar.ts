@@ -12,11 +12,10 @@ export const NAV_TABS: readonly NavTabItem[] = [
   { digit: "2", id: "files", label: "Files" },
   { digit: "3", id: "git", label: "Git" },
   { digit: "4", id: "terminal", label: "Terminal" },
-  { digit: "5", id: "monitor", label: "Monitor" },
-  { digit: "6", id: "docker", label: "Docker" },
-  { digit: "7", id: "ports", label: "Ports" },
-  { digit: "8", id: "review", label: "Review" },
-  { digit: "9", id: "agents", label: "Agents" },
+  { digit: "5", id: "docker", label: "Docker" },
+  { digit: "6", id: "ports", label: "Ports" },
+  { digit: "7", id: "review", label: "Review" },
+  { digit: "8", id: "agents", label: "Agents" },
   { digit: "0", id: "menu", label: "Menu" },
 ];
 

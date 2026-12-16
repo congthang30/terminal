@@ -12,7 +12,6 @@ export type ShortcutAction =
   | "view_6"
   | "view_7"
   | "view_8"
-  | "view_9"
   | "view_0";
 
 export interface ShortcutMap {
@@ -29,7 +28,6 @@ export interface ShortcutMap {
   readonly view_6: string;
   readonly view_7: string;
   readonly view_8: string;
-  readonly view_9: string;
   readonly view_0: string;
   readonly copy: string;
   readonly paste: string;
@@ -50,7 +48,6 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   view_6: "Alt+6",
   view_7: "Alt+7",
   view_8: "Alt+8",
-  view_9: "Alt+9",
   view_0: "Alt+0",
   copy: "Ctrl+Shift+C",
   paste: "Ctrl+Shift+V",
@@ -71,7 +68,6 @@ const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
   "view_6",
   "view_7",
   "view_8",
-  "view_9",
   "view_0",
 ];
 

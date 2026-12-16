@@ -74,7 +74,7 @@ Pixel verification reference: `docs/reference/target.png` (`1672x941`). All valu
 | `--pane-min-width` | `260px` | Minimum width per column during resize/split |
 
 ### Region layout & states
-- **Top bar (`85px`)**: left `40x40` pixel-art avatar (`image-rendering: pixelated`, `border-radius: 6px`, configurable path) + `"Cong Thang IT"` (`--accent-cyan`) + chevron-down (opens workspace/profile dropdown); `1px x 42px` vertical divider (`--border-subtle`) at `x~259`; stacked title `"C O N G  T H A N G  I T"` over single-row nav tabs `1 · Home`, `2 · Files`, `3 · Git`, `4 · Terminal`, `5 · Monitor`, `6 · Docker`, `7 · Ports`, `8 · Review`, `9 · Agents`, `0 · Menu` (active `--accent-cyan`, inactive `--text-muted`); right 3 icon buttons (`20x20` SVGs, `14px` gap): layout grid, hamburger menu, close `X`.
+- **Top bar (`85px`)**: left `40x40` pixel-art avatar (`image-rendering: pixelated`, `border-radius: 6px`, configurable path) + `"Cong Thang IT"` (`--accent-cyan`) + chevron-down (opens workspace/profile dropdown); `1px x 42px` vertical divider (`--border-subtle`) at `x~259`; stacked title `"C O N G  T H A N G  I T"` over single-row nav tabs `1 · Home`, `2 · Files`, `3 · Git`, `4 · Terminal`, `5 · Docker`, `6 · Ports`, `7 · Review`, `8 · Agents`, `0 · Menu` (active `--accent-cyan`, inactive `--text-muted`); right icon buttons (`20x20` SVGs, `14px` gap): add pane (`+`), layout grid, hamburger menu, close `X`.
 - **Home view (`y=85..864`)**: rounded container (`--radius-panel`, `1px solid --border-unfocused`) holding `1..N` panes. Starts with `1` pane by default on first run; adding panes (`+` button or `Ctrl+Shift+T`) dynamically tiles new columns (e.g. 4 panes like `Files`/`Claude`/`Codex`/`GPU` in `target.png`) and persists the user's open panes in `session.toml`. Splitters are `1px` visible cyan lines with a `6px` invisible hit target (`col-resize` / `row-resize`).
 - **Pane header (`35px`)**: optional `16x16` cyan SVG icon (clickable to pick icon) + user-chosen label (double-click inline rename) + subtle `1px solid --border-subtle` bottom rule. Focused pane shows brighter `--border-focused`, `--accent-cyan-bright` title, and `--glow-focused`; unfocused panes dim to `--border-unfocused` and `0.8` header opacity.
 - **Pane body**: layered stack — (1) optional faint centered SVG watermark (`opacity: 0.06`, `pointer-events: none`), (2) `xterm.js` mount with transparent background, (3) inline bottom banner on process exit: `[exited: code N] — Enter to restart`.
@@ -203,7 +203,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 | Focus previous pane | `Ctrl+Shift+Left` | `focus_prev_pane` |
 | Focus next pane | `Ctrl+Shift+Right` | `focus_next_pane` |
 | Toggle zoom focused pane | `Ctrl+Shift+Z` | `zoom_pane` |
-| Switch view `Home`..`Agents` (`1`..`9`) | `Alt+1` .. `Alt+9` | `view_1` .. `view_9` |
+| Switch view `Home`..`Agents` (`1`..`8`) | `Alt+1` .. `Alt+8` | `view_1` .. `view_8` |
 | Switch view `Menu` (`0`) | `Alt+0` | `view_0` |
 | Copy selection | `Ctrl+Shift+C` | `copy` |
 | Paste clipboard | `Ctrl+Shift+V` | `paste` |
@@ -279,7 +279,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ### M5+: Real views (one milestone per view) — Status: `Not started`
 - **Goal**: Replace placeholder views `2..0` incrementally, one milestone per view after user confirmation.
-- **Sequence**: `M5` Files (tree + preview) -> `M6` Git (`git2`: status/branch/diff) -> `M7` Monitor (`sysinfo` charts + process list) -> `M8` Docker (`bollard`) -> `M9` Ports (listening sockets + PID) -> `M10` Review (agent diff review) -> `M11` Agents (AI CLI status) -> `M12` Menu (settings editor) + `Terminal` full-pane view.
+- **Sequence**: `M5` Files (tree + preview) -> `M6` Git (`git2`: status/branch/diff) -> `M7` Docker (`bollard`) -> `M8` Ports (listening sockets + PID) -> `M9` Review (agent diff review) -> `M10` Agents (AI CLI status) -> `M11` Menu (settings editor) + `Terminal` full-pane view.
 
 ## Acceptance tests
 
@@ -309,6 +309,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Removed `Monitor` tab cleanly across UI, shortcuts (`view_1..view_8`, `view_0`), config schema, and `PLAN.md`; renumbered `Docker..Agents` to `5..8`.
 - 2026-12-16: Fixed stale `pty:exit` event emitted during intentional `PtySession::terminate()`/restart (`is_terminating` guard + regression test) and updated default initial session from 4 panes to 1 pane (`Terminal`) with `+` topbar button and per-pane `×` close button.
 - 2026-12-16: Completed M4 persistence, config & polish (`config.rs`, `config_types.rs`, `persistence.ts`, `profile-switcher.ts`, configurable copy/paste/global shortcuts + `shortcuts.test.ts`); 6 Rust tests + 9 Vitest tests pass, zero files > 300 lines, cold launch 468ms, 10s steady-state idle CPU 1.70% with 4 live PTY panes; stopping before M5+.
 - 2026-12-16: Completed M3 live status bar & view routing (`sysstats.rs` 1s background poller verified against `/proc/meminfo`, live `statusbar.ts`, `views/placeholder.ts`, `Alt+0..9` view switching preserving mounted `Home` PTYs).
