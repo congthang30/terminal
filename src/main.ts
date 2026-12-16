@@ -6,6 +6,7 @@ import "./styles/overlays.css";
 import "./styles/views.css";
 import "./styles/files.css";
 import "./styles/git.css";
+import "./styles/terminal-tabs.css";
 
 import { createAgentPicker } from "./components/agent-picker";
 import { showCloseConfirmationDialog } from "./components/confirm-close";
@@ -55,10 +56,6 @@ async function bootstrap(): Promise<void> {
     matchGlobalShortcut(event, state.shortcuts) !== null;
 
   const layoutPicker = createLayoutPicker((preset) => {
-    if (state.activeViewId === "terminal") {
-      terminalView.setLayoutPreset(preset);
-      return;
-    }
     selectView("home");
     homeView.setLayoutPreset(preset);
   });
@@ -153,9 +150,7 @@ async function bootstrap(): Promise<void> {
     onToggleLayoutPicker: () => {
       profileSwitcher.close();
       agentPicker.close();
-      const activePreset =
-        state.activeViewId === "terminal" ? terminalView.getLayoutPreset() : state.layoutPreset;
-      layoutPicker.toggle(activePreset);
+      layoutPicker.toggle(state.layoutPreset);
     },
     onToggleProfileMenu: () => {
       layoutPicker.close();

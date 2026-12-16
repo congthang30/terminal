@@ -32,11 +32,13 @@ export interface PaneMountOptions {
   readonly startupCmd?: string;
   readonly fontSize?: number;
   readonly isDomRendererForced?: boolean;
+  readonly hideHeader?: boolean;
   readonly copyShortcut?: string;
   readonly pasteShortcut?: string;
   readonly newlineSequence?: string;
   readonly isGlobalShortcut?: (event: KeyboardEvent) => boolean;
   readonly onFocusRequest: (paneId: string) => void;
+  readonly onTitleChange?: (paneId: string, title: string) => void;
   readonly onFontSizeDelta?: (delta: 1 | -1) => void;
   readonly onSpawnSuccess?: (paneId: string) => void;
   readonly onStatusError?: (paneId: string, message: string) => void;
@@ -77,6 +79,9 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
     preeditElement,
     bannerElement,
   } = buildPaneDom(options.icon, options.title, options.watermark);
+  if (options.hideHeader) {
+    headerElement.hidden = true;
+  }
   paneElement.append(headerElement, bodyElement);
 
   const reportError = (message: string): void => {
@@ -178,6 +183,11 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
       enqueueWrite(encodeBinaryString(data));
     }
   });
+  const titleDisposable = terminal.onTitleChange((nextTitle) => {
+    if (!isDisposed) {
+      options.onTitleChange?.(options.paneId, nextTitle);
+    }
+  });
   const disposeImeGuard = attachWebkitImeGuard(viewportElement, {
     onCommitText: (text) => {
       if (!isExited && !isDisposed) {
@@ -255,6 +265,7 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
       }
       dataDisposable.dispose();
       binaryDisposable.dispose();
+      titleDisposable.dispose();
       disposeImeGuard();
       webglAddon?.dispose();
       terminal.dispose();
