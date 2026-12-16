@@ -51,3 +51,4 @@
 ## Git
 - Use Conventional Commits (`feat`/`fix`/`refactor`/`test`/`docs`/`chore`) with an imperative subject `<= 72` chars.
 - Keep one logical change per commit; explain the root cause in the body of `fix` commits.
+- Commit immediately after every completed change or fix once `scripts/check.sh` passes; never leave completed work uncommitted.
