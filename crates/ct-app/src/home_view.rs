@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
-use ct_core::config_types::{SavedPaneState, ShortcutsConfig};
-use ct_core::layout::{
-    FocusDirection, LayoutPreset, compute_layout_plan, cycle_focus_index, normalize_ratios,
-};
+use ct_core::config_types::ShortcutsConfig;
+use ct_core::layout::{FocusDirection, LayoutPreset, compute_layout_plan, cycle_focus_index};
 use ct_core::pty::PaneId;
 use ct_terminal_view::{TerminalLaunchConfig, TerminalPaneCallbacks, TerminalPaneView};
 use gpui::{Context, Entity, FocusHandle, Focusable, MouseButton, Window, div, prelude::*, px};
@@ -57,7 +55,7 @@ impl HomeView {
         reason = "initial hydration parameters from persisted session"
     )]
     pub fn new(
-        initial_panes: Vec<SavedPaneState>,
+        initial_panes: Vec<ct_core::config_types::SavedPaneState>,
         preset: LayoutPreset,
         main_split_ratio: f64,
         focused_id: Option<String>,
@@ -130,8 +128,9 @@ impl HomeView {
             .focused_pane_id
             .as_ref()
             .and_then(|id| self.panes.iter().position(|p| &p.id == id));
-        if let Some(next_idx) = cycle_focus_index(cur, self.panes.len(), dir)
-            && let Some(target) = self.panes.get(next_idx).map(|p| p.id.clone())
+        if let Some(target) = cycle_focus_index(cur, self.panes.len(), dir)
+            .and_then(|i| self.panes.get(i))
+            .map(|p| p.id.clone())
         {
             self.focus_pane_by_id(&target, window, cx);
         }
@@ -184,22 +183,6 @@ impl HomeView {
 
     pub fn has_error(&self, cx: &gpui::App) -> bool {
         self.panes.iter().any(|p| p.terminal.read(cx).has_error())
-    }
-
-    pub fn saved_panes(&self, cx: &gpui::App) -> Vec<SavedPaneState> {
-        let ratios = normalize_ratios(&self.pane_ratios);
-        self.panes
-            .iter()
-            .enumerate()
-            .map(|(idx, p)| p.to_saved(ratios.get(idx).copied().unwrap_or(100.0), cx))
-            .collect()
-    }
-
-    pub fn terminate_all(&mut self, cx: &mut Context<Self>) {
-        for pane in self.panes.drain(..) {
-            pane.terminal.update(cx, |term, _| term.terminate_now());
-        }
-        self.pane_ratios.clear();
     }
 
     pub(crate) fn render_tile_at(&self, idx: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -263,9 +246,11 @@ impl HomeView {
             on_font_delta: self.on_font_delta.clone(),
             ..TerminalPaneCallbacks::default()
         };
-        let palette = self.theme.to_terminal_palette();
-        let shortcuts = self.shortcuts.clone();
-        let font_size = f32::from(self.font_size);
+        let (palette, shortcuts, font_size) = (
+            self.theme.to_terminal_palette(),
+            self.shortcuts.clone(),
+            f32::from(self.font_size),
+        );
         cx.new(|cx| TerminalPaneView::new(launch, font_size, palette, shortcuts, callbacks, cx))
     }
 }

@@ -5,17 +5,21 @@ use ct_core::config_types::{AppConfig, SessionState};
 use ct_core::layout::LayoutPreset;
 use ct_core::pty::platform::local_clock_hhmm;
 use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
-use ct_core::views::agents::{AgentCliPreset, list_agent_presets};
+use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
-use crate::placeholder_view::render_placeholder_view;
 use crate::popovers::render_active_popover;
-use crate::statusbar::{AppStatusLevel, StatusbarProps, render_statusbar};
+use crate::statusbar::{StatusbarProps, render_statusbar};
 use crate::theme::{FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens};
 use crate::topbar::render_topbar;
+use crate::views::docker_view::DockerView;
+use crate::views::files_view::FilesView;
+use crate::views::git_view::GitView;
+use crate::views::ports_view::PortsView;
+use crate::views::terminal_view::TerminalView;
 
 const STATUS_POLL_TICK: Duration = Duration::from_secs(1);
 
@@ -29,6 +33,11 @@ pub struct CtTerminalApp {
     pub font_size: u16,
     pub agent_presets: Vec<AgentCliPreset>,
     pub home_view: Entity<HomeView>,
+    pub files_view: Entity<FilesView>,
+    pub git_view: Entity<GitView>,
+    pub terminal_view: Entity<TerminalView>,
+    pub docker_view: Entity<DockerView>,
+    pub ports_view: Entity<PortsView>,
     pub(crate) sysstats_handle: SysStatsHandle,
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
     clock_hhmm: String,
@@ -51,10 +60,10 @@ impl CtTerminalApp {
         let preset = LayoutPreset::parse(&session.layout_preset);
 
         let session_dirty = Arc::new(Mutex::new(false));
-        let dirty_flag = Arc::clone(&session_dirty);
         let pending_font_delta = Arc::new(Mutex::new(0i8));
-        let delta_sink = Arc::clone(&pending_font_delta);
 
+        let home_dirty = Arc::clone(&session_dirty);
+        let home_delta = Arc::clone(&pending_font_delta);
         let home_view = cx.new(|cx| {
             HomeView::new(
                 session.panes,
@@ -66,18 +75,46 @@ impl CtTerminalApp {
                 config.shortcuts.clone(),
                 theme.clone(),
                 Some(Arc::new(move || {
-                    if let Ok(mut guard) = dirty_flag.lock() {
-                        *guard = true;
+                    if let Ok(mut g) = home_dirty.lock() {
+                        *g = true;
                     }
                 })),
-                Some(Arc::new(move |delta| {
-                    if let Ok(mut guard) = delta_sink.lock() {
-                        *guard = guard.saturating_add(delta);
+                Some(Arc::new(move |d| {
+                    if let Ok(mut g) = home_delta.lock() {
+                        *g = g.saturating_add(d);
                     }
                 })),
                 cx,
             )
         });
+
+        let term_dirty = Arc::clone(&session_dirty);
+        let term_delta = Arc::clone(&pending_font_delta);
+        let terminal_view = cx.new(|cx| {
+            TerminalView::new(
+                font_size,
+                workspace_root.clone(),
+                config.shortcuts.clone(),
+                theme.clone(),
+                Some(Arc::new(move || {
+                    if let Ok(mut g) = term_dirty.lock() {
+                        *g = true;
+                    }
+                })),
+                Some(Arc::new(move |d| {
+                    if let Ok(mut g) = term_delta.lock() {
+                        *g = g.saturating_add(d);
+                    }
+                })),
+                cx,
+            )
+        });
+
+        let files_view = cx.new(|cx| FilesView::new(workspace_root.clone(), theme.clone(), cx));
+        let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
+        let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
+        let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
+
         if let Some(handle) = home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
         }
@@ -117,72 +154,17 @@ impl CtTerminalApp {
             font_size,
             agent_presets: Vec::new(),
             home_view,
+            files_view,
+            git_view,
+            terminal_view,
+            docker_view,
+            ports_view,
             sysstats_handle,
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
             close_confirm_busy: None,
             pending_font_delta,
             session_dirty,
-        }
-    }
-
-    pub fn select_tab(&mut self, tab: NavTabId, window: &mut Window, cx: &mut Context<Self>) {
-        self.active_popover = ActivePopover::None;
-        self.active_tab = tab;
-        if tab == NavTabId::Home
-            && let Some(handle) = self.home_view.read(cx).active_focus_handle(cx)
-        {
-            handle.focus(window, cx);
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_profile_popover(&mut self, cx: &mut Context<Self>) {
-        self.active_popover = if self.active_popover == ActivePopover::Profile {
-            ActivePopover::None
-        } else {
-            ActivePopover::Profile
-        };
-        cx.notify();
-    }
-
-    pub fn toggle_layout_popover(&mut self, cx: &mut Context<Self>) {
-        self.active_popover = if self.active_popover == ActivePopover::Layout {
-            ActivePopover::None
-        } else {
-            ActivePopover::Layout
-        };
-        cx.notify();
-    }
-
-    pub fn handle_add_button(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_popover == ActivePopover::AgentPicker {
-            self.active_popover = ActivePopover::None;
-        } else {
-            self.agent_presets = list_agent_presets();
-            self.active_popover = ActivePopover::AgentPicker;
-        }
-        cx.notify();
-    }
-
-    pub fn active_layout_preset(&self, cx: &gpui::App) -> LayoutPreset {
-        self.home_view.read(cx).layout_preset
-    }
-
-    fn compute_status(&self, cx: &gpui::App) -> (AppStatusLevel, usize) {
-        let home_busy = self.home_view.read(cx).busy_pane_count(cx);
-        let home_err = self.home_view.read(cx).has_error(cx);
-        if self.active_tab == NavTabId::Home {
-            let level = if home_err {
-                AppStatusLevel::Error
-            } else if home_busy > 0 {
-                AppStatusLevel::Busy
-            } else {
-                AppStatusLevel::Ready
-            };
-            (level, 0)
-        } else {
-            (AppStatusLevel::Ready, home_busy)
         }
     }
 }
@@ -195,13 +177,6 @@ impl Render for CtTerminalApp {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| self.sysstats_handle.snapshot());
-
-        let workspace_content = if self.active_tab == NavTabId::Home {
-            self.home_view.clone().into_any_element()
-        } else {
-            let spec = self.active_tab.spec();
-            render_placeholder_view(spec.digit, spec.label, &self.theme).into_any_element()
-        };
 
         let mut frame = div()
             .id("window-frame")
@@ -236,7 +211,7 @@ impl Render for CtTerminalApp {
                     .min_w_0()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(workspace_content),
+                    .child(self.render_workspace_content()),
             )
             .child(render_statusbar(StatusbarProps {
                 level: status_level,

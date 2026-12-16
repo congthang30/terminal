@@ -10,6 +10,22 @@ use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};
 use crate::pane_tile::HomePaneRecord;
 
 impl HomeView {
+    pub fn saved_panes(&self, cx: &gpui::App) -> Vec<SavedPaneState> {
+        let ratios = normalize_ratios(&self.pane_ratios);
+        self.panes
+            .iter()
+            .enumerate()
+            .map(|(idx, p)| p.to_saved(ratios.get(idx).copied().unwrap_or(100.0), cx))
+            .collect()
+    }
+
+    pub fn terminate_all(&mut self, cx: &mut Context<Self>) {
+        for pane in self.panes.drain(..) {
+            pane.terminal.update(cx, |term, _| term.terminate_now());
+        }
+        self.pane_ratios.clear();
+    }
+
     pub fn hydrate_panes(
         &mut self,
         saved: Vec<SavedPaneState>,

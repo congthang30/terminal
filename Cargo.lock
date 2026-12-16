@@ -1035,10 +1035,12 @@ dependencies = [
 name = "ct-app"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "ct-core",
  "ct-terminal-view",
  "gpui",
  "gpui_platform",
+ "tracing",
 ]
 
 [[package]]

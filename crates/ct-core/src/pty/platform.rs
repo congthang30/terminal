@@ -271,8 +271,7 @@ pub fn local_clock_hhmm() -> String {
         .unwrap_or(0);
     let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
     // SAFETY: `now` and `tm` are valid stack pointers; `localtime_r` is thread-safe.
-    let res = unsafe { libc::localtime_r(&now, tm.as_mut_ptr()) };
-    if res.is_null() {
+    if unsafe { libc::localtime_r(&now, tm.as_mut_ptr()) }.is_null() {
         return "--:--".to_string();
     }
     // SAFETY: `localtime_r` returned non-null, confirming `tm` was initialized.
@@ -286,18 +285,12 @@ pub fn local_clock_hhmm() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let hours = (secs / 3600) % 24;
-    let mins = (secs / 60) % 60;
-    format!("{hours:02}:{mins:02}")
+    format!("{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60)
 }
 
 #[cfg(unix)]
 fn is_group_alive(pgid: i32) -> bool {
     // SAFETY: Signal 0 only checks whether any process remains in group `pgid`.
-    let result = unsafe { libc::kill(-pgid, 0) };
-    if result == 0 {
-        return true;
-    }
-    let last_err = std::io::Error::last_os_error();
-    last_err.raw_os_error() == Some(libc::EPERM)
+    let ok = unsafe { libc::kill(-pgid, 0) == 0 };
+    ok || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }

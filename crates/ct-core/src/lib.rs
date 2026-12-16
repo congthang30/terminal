@@ -6,5 +6,6 @@ pub mod logging;
 pub mod opener;
 pub mod pty;
 pub mod shortcuts;
+pub mod syntax;
 pub mod sysstats;
 pub mod views;

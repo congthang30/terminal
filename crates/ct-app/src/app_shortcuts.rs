@@ -18,9 +18,14 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         self.active_popover = ActivePopover::None;
-        self.active_tab = NavTabId::Home;
-        self.home_view
-            .update(cx, |home, cx| home.set_layout_preset(preset, window, cx));
+        if self.active_tab == NavTabId::Terminal {
+            self.terminal_view
+                .update(cx, |t, cx| t.set_layout_preset(preset, window, cx));
+        } else {
+            self.active_tab = NavTabId::Home;
+            self.home_view
+                .update(cx, |home, cx| home.set_layout_preset(preset, window, cx));
+        }
         cx.notify();
     }
 
@@ -74,6 +79,14 @@ impl CtTerminalApp {
             home.hydrate_panes(updated, focused, cx);
             home.focus_active(window, cx);
         });
+        self.files_view.update(cx, |v, cx| {
+            v.set_workspace_root(workspace.root_path.clone(), cx)
+        });
+        self.git_view.update(cx, |v, cx| {
+            v.set_workspace_root(workspace.root_path.clone(), cx)
+        });
+        self.terminal_view
+            .update(cx, |v, _| v.set_workspace_root(workspace.root_path.clone()));
         self.mark_session_dirty();
         cx.notify();
     }
@@ -93,12 +106,15 @@ impl CtTerminalApp {
         self.save_session_now(cx);
         self.sysstats_handle.stop();
         self.home_view.update(cx, |home, cx| home.terminate_all(cx));
+        self.terminal_view
+            .update(cx, |term, cx| term.terminate_all(cx));
         window.remove_window();
         cx.quit();
     }
 
     pub fn total_busy_panes(&self, cx: &gpui::App) -> usize {
         self.home_view.read(cx).busy_pane_count(cx)
+            + self.terminal_view.read(cx).busy_pane_count(cx)
     }
 
     pub(crate) fn adjust_font_size(&mut self, delta: i16, cx: &mut Context<Self>) {
@@ -111,6 +127,8 @@ impl CtTerminalApp {
         self.font_size = next;
         self.home_view
             .update(cx, |home, cx| home.set_font_size(next, cx));
+        self.terminal_view
+            .update(cx, |term, cx| term.set_font_size(next, cx));
         self.mark_session_dirty();
         cx.notify();
     }
@@ -188,17 +206,30 @@ impl CtTerminalApp {
             return;
         };
         cx.stop_propagation();
+        let on_term = self.active_tab == NavTabId::Terminal;
         match action {
             ShortcutAction::NewPane => self.handle_add_button(window, cx),
+            ShortcutAction::ClosePane if on_term => self
+                .terminal_view
+                .update(cx, |t, cx| t.close_focused_group(window, cx)),
             ShortcutAction::ClosePane => self
                 .home_view
                 .update(cx, |h, cx| h.close_focused_pane(window, cx)),
+            ShortcutAction::FocusPrevPane if on_term => self.terminal_view.update(cx, |t, cx| {
+                t.focus_relative(FocusDirection::Prev, window, cx)
+            }),
             ShortcutAction::FocusPrevPane => self.home_view.update(cx, |h, cx| {
                 h.focus_relative(FocusDirection::Prev, window, cx)
+            }),
+            ShortcutAction::FocusNextPane if on_term => self.terminal_view.update(cx, |t, cx| {
+                t.focus_relative(FocusDirection::Next, window, cx)
             }),
             ShortcutAction::FocusNextPane => self.home_view.update(cx, |h, cx| {
                 h.focus_relative(FocusDirection::Next, window, cx)
             }),
+            ShortcutAction::ZoomPane if on_term => self
+                .terminal_view
+                .update(cx, |t, cx| t.toggle_zoom(window, cx)),
             ShortcutAction::ZoomPane => {
                 self.home_view.update(cx, |h, cx| h.toggle_zoom(window, cx))
             }
@@ -207,6 +238,7 @@ impl CtTerminalApp {
             ShortcutAction::ZoomReset => {
                 self.font_size = DEFAULT_TERM_FONT_SIZE;
                 self.home_view.update(cx, |h, cx| h.reset_font_size(cx));
+                self.terminal_view.update(cx, |t, cx| t.reset_font_size(cx));
                 self.mark_session_dirty();
             }
             ShortcutAction::View1 => self.select_tab(NavTabId::Home, window, cx),

@@ -1,4 +1,5 @@
 mod app;
+mod app_nav;
 mod app_shortcuts;
 mod assets;
 mod chrome;
@@ -13,6 +14,7 @@ mod popovers;
 mod statusbar;
 mod theme;
 mod topbar;
+mod views;
 
 use ct_core::config::{load_or_create_config, load_or_create_session};
 use ct_core::logging::init_logging;

@@ -58,6 +58,10 @@ pub const MAX_TERM_FONT_SIZE: u16 = 32;
 
 pub const POPOVER_MIN_WIDTH: f32 = 200.0;
 pub const MODAL_WIDTH: f32 = 420.0;
+pub const FILES_SIDEBAR_DEFAULT: f32 = 290.0;
+pub const FILES_SIDEBAR_MIN: f32 = 200.0;
+pub const FILES_SIDEBAR_MAX: f32 = 560.0;
+pub const GIT_SIDEBAR_WIDTH: f32 = 340.0;
 
 #[derive(Debug, Clone)]
 pub struct ThemeTokens {
@@ -68,6 +72,8 @@ pub struct ThemeTokens {
     pub bg_hover: Hsla,
     pub bg_active_surface: Hsla,
     pub bg_danger_surface: Hsla,
+    pub bg_diff_add: Hsla,
+    pub bg_diff_del: Hsla,
     pub accent_cyan: Hsla,
     pub accent_cyan_bright: Hsla,
     pub border_cyan: Hsla,
@@ -81,6 +87,16 @@ pub struct ThemeTokens {
     pub status_ready: Hsla,
     pub status_busy: Hsla,
     pub status_error: Hsla,
+    pub diff_add_text: Hsla,
+    pub diff_del_text: Hsla,
+    pub syn_keyword: Hsla,
+    pub syn_type: Hsla,
+    pub syn_string: Hsla,
+    pub syn_number: Hsla,
+    pub syn_comment: Hsla,
+    pub syn_function: Hsla,
+    pub syn_property: Hsla,
+    pub syn_tag: Hsla,
     pub glow_focused_color: Hsla,
     pub glow_ready_color: Hsla,
     pub glow_busy_color: Hsla,
@@ -104,6 +120,8 @@ impl ThemeTokens {
             bg_hover: rgba(0x22d3ee1a).into(),
             bg_active_surface: rgba(0x22d3ee2e).into(),
             bg_danger_surface: rgba(0xef444429).into(),
+            bg_diff_add: rgba(0x4ade801f).into(),
+            bg_diff_del: rgba(0xf871711f).into(),
             accent_cyan: rgb(0x22d3ee).into(),
             accent_cyan_bright: rgb(0x5ef2ff).into(),
             border_cyan: rgb(0x1b9bb5).into(),
@@ -117,6 +135,16 @@ impl ThemeTokens {
             status_ready: rgb(0x22d3ee).into(),
             status_busy: rgb(0xf59e0b).into(),
             status_error: rgb(0xef4444).into(),
+            diff_add_text: rgb(0x4ade80).into(),
+            diff_del_text: rgb(0xf87171).into(),
+            syn_keyword: rgb(0xc586c0).into(),
+            syn_type: rgb(0x4ec9b0).into(),
+            syn_string: rgb(0xce9178).into(),
+            syn_number: rgb(0xb5cea8).into(),
+            syn_comment: rgb(0x6a9955).into(),
+            syn_function: rgb(0xdcdcaa).into(),
+            syn_property: rgb(0x9cdcfe).into(),
+            syn_tag: rgb(0x569cd6).into(),
             glow_focused_color: rgba(0x22d3ee38).into(),
             glow_ready_color: rgba(0x22d3ee8c).into(),
             glow_busy_color: rgba(0xf59e0b8c).into(),
