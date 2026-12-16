@@ -6,6 +6,7 @@ mod logging;
 mod pty;
 mod state;
 mod sysstats;
+mod view_commands;
 mod views;
 
 use anyhow::{Context, Result};
@@ -47,21 +48,21 @@ pub fn run() -> Result<()> {
             commands::config_save,
             commands::session_load,
             commands::session_save,
-            commands::ports_list,
-            commands::ports_kill_pid,
-            commands::docker_list,
-            commands::docker_container_action,
-            commands::docker_container_logs,
-            commands::files_list_dir,
-            commands::files_read_preview,
-            commands::agents_list_available,
-            commands::git_overview,
-            commands::git_file_diff,
-            commands::git_commit_diff,
-            commands::git_stage_toggle,
-            commands::git_commit,
-            commands::git_checkout_branch,
-            commands::git_sync,
+            view_commands::ports_list,
+            view_commands::ports_kill_pid,
+            view_commands::docker_list,
+            view_commands::docker_container_action,
+            view_commands::docker_container_logs,
+            view_commands::files_list_dir,
+            view_commands::files_read_preview,
+            view_commands::agents_list_available,
+            view_commands::git_overview,
+            view_commands::git_file_diff,
+            view_commands::git_commit_diff,
+            view_commands::git_stage_toggle,
+            view_commands::git_commit,
+            view_commands::git_checkout_branch,
+            view_commands::git_sync,
         ])
         .build(tauri::generate_context!())
         .context("error while building tauri application")?;
