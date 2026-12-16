@@ -67,11 +67,12 @@ export function buildPaneDom(
   const preeditElement = document.createElement("div");
   preeditElement.className = "pane-ime-preedit";
   preeditElement.hidden = true;
+  viewportElement.appendChild(preeditElement);
   const bannerElement = document.createElement("button");
   bannerElement.type = "button";
   bannerElement.className = "pane-exit-banner";
   bannerElement.hidden = true;
-  bodyElement.append(watermarkElement, viewportElement, preeditElement, bannerElement);
+  bodyElement.append(watermarkElement, viewportElement, bannerElement);
 
   return {
     headerElement,

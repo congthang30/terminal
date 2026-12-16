@@ -199,17 +199,16 @@
 
 .pane-ime-preedit {
   position: absolute;
-  left: var(--space-md);
-  bottom: var(--space-sm);
+  left: 0;
+  top: 0;
   z-index: var(--z-banner);
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-control);
-  border: var(--border-width-thin) solid var(--border-focused);
-  background: var(--bg-overlay);
-  color: var(--accent-cyan-bright);
+  padding: 0;
+  background: var(--bg-window);
+  color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: var(--font-size-small);
   text-decoration: underline;
+  text-underline-offset: var(--space-2xs);
+  white-space: pre;
   pointer-events: none;
 }
 
