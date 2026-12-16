@@ -110,6 +110,9 @@ Pixel verification reference: `docs/reference/target.png` (`1672x941`). All valu
 | `sysstats_snapshot` | `()` | `{ shell, cpuPercent, ramUsedBytes, ramTotalBytes }` |
 | `ports_list` | `()` | `PortEntry[]` (`protocol`, `address`, `port`, `state`, `pid`, `processName`, `commandLine`) |
 | `ports_kill_pid` | `{ pid: u32 }` | `()` |
+| `docker_list` | `()` | `DockerContainer[]` (`id`, `name`, `image`, `state`, `status`, `ports`, `project`) |
+| `docker_container_action` | `{ containerId, action: "start" \| "stop" \| "restart" }` | `()` |
+| `docker_container_logs` | `{ containerId, tail?: u32 }` | `string` |
 | Event `pty:exit` | — | `{ paneId: string, exitCode: number \| null }` |
 | Event `sysstats:update` | — | `{ shell, cpuPercent, ramUsedBytes, ramTotalBytes }` |
 
@@ -314,6 +317,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Implemented live `6 · Docker` view (`src-tauri/src/views/docker.rs`, `src/views/docker.ts`, `docker_list`/`docker_container_action`/`docker_container_logs` IPC) using `docker ps -a --format '{{json .}}'` with Running/All/Stopped filters, Start/Stop/Restart controls, and inline logs drawer (zero new Cargo deps).
 - 2026-12-16: Implemented live `7 · Ports` view (`src-tauri/src/views/ports.rs`, `src/views/ports.ts`, `src/styles/views.css`, `ports_list`/`ports_kill_pid` IPC) listing all listening TCP/UDP ports with PID, process, command, search/protocol filters, Open URL, and Kill actions.
 - 2026-12-16: Added terminal font zoom in/out/reset (`Ctrl+=`/`Ctrl++`, `Ctrl+-`, `Ctrl+0`, and `Ctrl+MouseWheel`) with live `fit()` + `SIGWINCH` resize across all panes (`8..32px`).
 - 2026-12-16: Added `5 · Tasks` tab (replacing former `Monitor` slot) across nav tabs, shortcuts (`view_1..view_9`, `view_0`), config schema, and `PLAN.md` M5+ sequence.

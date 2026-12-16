@@ -170,3 +170,66 @@
   color: var(--text-dim);
   padding: var(--space-2xl);
 }
+
+.docker-project-tag {
+  margin-left: var(--space-sm);
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-control);
+  border: var(--border-width-thin) solid var(--border-subtle);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+  font-size: var(--font-size-small);
+}
+
+.docker-state-tag {
+  display: inline-block;
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-control);
+  border: var(--border-width-thin) solid var(--border-unfocused);
+  color: var(--text-muted);
+}
+
+.docker-state-tag[data-state="running"] {
+  border-color: var(--border-focused);
+  color: var(--status-ready);
+}
+
+.docker-state-tag[data-state="restarting"],
+.docker-state-tag[data-state="paused"] {
+  border-color: var(--status-busy);
+  color: var(--status-busy);
+}
+
+.docker-logs-drawer {
+  display: flex;
+  flex-direction: column;
+  height: var(--pane-min-width);
+  min-height: var(--pane-min-width);
+  border-top: var(--border-width-thin) solid var(--border-cyan);
+  background: var(--bg-overlay);
+}
+
+.docker-logs-drawer[hidden] {
+  display: none;
+}
+
+.docker-logs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-sm) var(--space-lg);
+  border-bottom: var(--border-width-thin) solid var(--border-subtle);
+}
+
+.docker-logs-output {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-sm) var(--space-lg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}

@@ -7,6 +7,7 @@ use crate::error::AppError;
 use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
 use crate::state::AppState;
 use crate::sysstats::SysStatsSnapshot;
+use crate::views::docker::{self, ContainerAction, DockerContainer};
 use crate::views::ports::{self, PortEntry};
 
 const PTY_EXIT_EVENT: &str = "pty:exit";
@@ -213,4 +214,31 @@ pub async fn ports_kill_pid(pid: u32) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || ports::kill_process_by_pid(pid))
         .await
         .map_err(|err| AppError::PtyIo(format!("kill worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn docker_list() -> Result<Vec<DockerContainer>, AppError> {
+    tauri::async_runtime::spawn_blocking(docker::list_containers)
+        .await
+        .map_err(|err| AppError::PtyIo(format!("docker worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn docker_container_action(container_id: String, action: String) -> Result<(), AppError> {
+    let parsed_action = ContainerAction::parse(&action)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        docker::run_container_action(&container_id, parsed_action)
+    })
+    .await
+    .map_err(|err| AppError::PtyIo(format!("docker action worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn docker_container_logs(
+    container_id: String,
+    tail: Option<u32>,
+) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || docker::fetch_container_logs(&container_id, tail))
+        .await
+        .map_err(|err| AppError::PtyIo(format!("docker logs worker failed: {err}")))?
 }

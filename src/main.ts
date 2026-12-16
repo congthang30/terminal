@@ -24,6 +24,7 @@ import {
 import { createDebouncedSessionSaver, hydrateStateFromDisk } from "./persistence";
 import { matchGlobalShortcut, type ShortcutAction } from "./shortcuts";
 import { type AppStateModel, createInitialAppState } from "./state";
+import { createDockerView, type DockerViewHandle } from "./views/docker";
 import { createHomeView, type HomeViewHandle } from "./views/home";
 import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
 import { createPortsView, type PortsViewHandle } from "./views/ports";
@@ -50,6 +51,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const placeholderView: PlaceholderViewHandle = createPlaceholderView();
+  const dockerView: DockerViewHandle = createDockerView();
   const portsView: PortsViewHandle = createPortsView();
 
   const selectView = (viewId: string): void => {
@@ -59,21 +61,24 @@ async function bootstrap(): Promise<void> {
     }
     state.activeViewId = tab.id;
     topbar.setActiveView(tab.id);
+    placeholderView.hide();
+    dockerView.hide();
+    portsView.hide();
     if (tab.id === "home") {
-      placeholderView.hide();
-      portsView.hide();
       homeView.element.hidden = false;
       homeView.fitAll();
       homeView.focusActivePane();
       return;
     }
     homeView.element.hidden = true;
+    if (tab.id === "docker") {
+      dockerView.show();
+      return;
+    }
     if (tab.id === "ports") {
-      placeholderView.hide();
       portsView.show();
       return;
     }
-    portsView.hide();
     placeholderView.show(tab.digit, tab.label);
   };
 
@@ -146,7 +151,12 @@ async function bootstrap(): Promise<void> {
 
   const workspaceHost = document.createElement("main");
   workspaceHost.className = "workspace-host";
-  workspaceHost.append(homeView.element, portsView.element, placeholderView.element);
+  workspaceHost.append(
+    homeView.element,
+    dockerView.element,
+    portsView.element,
+    placeholderView.element,
+  );
 
   frame.append(
     topbar.element,
@@ -166,6 +176,7 @@ async function bootstrap(): Promise<void> {
   wireGlobalShortcuts(state, selectView, homeView);
   wireCloseConfirmation(frame, homeView, async () => {
     window.clearInterval(busyTimer);
+    dockerView.dispose();
     portsView.dispose();
     statusbar.dispose();
     await sessionSaver.flushNow();

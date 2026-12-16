@@ -95,6 +95,18 @@ export interface PortEntryDto {
   readonly commandLine: string | null;
 }
 
+export interface DockerContainerDto {
+  readonly id: string;
+  readonly name: string;
+  readonly image: string;
+  readonly state: string;
+  readonly status: string;
+  readonly ports: string;
+  readonly project: string | null;
+}
+
+export type DockerContainerAction = "start" | "stop" | "restart";
+
 export function normalizeIpcError(error: unknown): IpcError {
   if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
     const record = error as { code: unknown; message: unknown };
@@ -209,6 +221,24 @@ export function portsList(): Promise<PortEntryDto[]> {
 
 export function portsKillPid(pid: number): Promise<void> {
   return invoke<void>("ports_kill_pid", { pid });
+}
+
+export function dockerList(): Promise<DockerContainerDto[]> {
+  return invoke<DockerContainerDto[]>("docker_list");
+}
+
+export function dockerContainerAction(
+  containerId: string,
+  action: DockerContainerAction,
+): Promise<void> {
+  return invoke<void>("docker_container_action", { containerId, action });
+}
+
+export function dockerContainerLogs(containerId: string, tail?: number): Promise<string> {
+  return invoke<string>("docker_container_logs", {
+    containerId,
+    tail: tail ?? null,
+  });
 }
 
 function toUint8Array(payload: ArrayBuffer | Uint8Array | number[]): Uint8Array {
