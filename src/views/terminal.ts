@@ -1,18 +1,17 @@
-import { UI_ICONS } from "../assets/icons";
-import { createTerminalPane, type PaneController } from "../components/pane";
 import { onPtyExit } from "../ipc";
-import { cycleFocusIndex } from "../layout";
+import {
+  appendPaneRatio,
+  computeLayoutPlan,
+  cycleFocusIndex,
+  type LayoutPreset,
+  removePaneRatio,
+} from "../layout";
 import type { AppStateModel } from "../state";
+import { type LayoutStateTarget, mountLayoutTree, updateActiveSplitters } from "./home-layout-dom";
+import { createTerminalPaneGroup, type TerminalPaneGroupHandle } from "./terminal-pane-group";
 
 const MIN_FONT_SIZE = 8;
 const MAX_FONT_SIZE = 32;
-
-interface TerminalTabRecord {
-  readonly id: string;
-  title: string;
-  cwd: string;
-  readonly controller: PaneController;
-}
 
 export interface TerminalViewHandle {
   readonly element: HTMLElement;
@@ -21,6 +20,9 @@ export interface TerminalViewHandle {
   addPane: () => void;
   closeFocusedPane: () => Promise<void>;
   focusRelative: (direction: "prev" | "next") => void;
+  toggleZoom: () => void;
+  setLayoutPreset: (preset: LayoutPreset) => void;
+  getLayoutPreset: () => LayoutPreset;
   setFontSize: (fontSize: number) => void;
   setWorkspaceRoot: (nextRoot: string) => void;
   dispose: () => Promise<void>;
@@ -35,16 +37,24 @@ export function createTerminalView(
   wrapper.className = "workspace-host";
   wrapper.hidden = true;
 
-  const root = document.createElement("section");
-  root.className = "term-tabs-view";
-  const { tabbar, tablist, addButton, stage } = buildTerminalTabShell();
-  root.append(tabbar, stage);
-  wrapper.appendChild(root);
+  const container = document.createElement("section");
+  container.className = "home-view term-workspace";
+  wrapper.appendChild(container);
 
-  const tabs: TerminalTabRecord[] = [];
-  let activeTabId: string | null = null;
-  let nextTabNumber = 1;
+  const groups = new Map<string, TerminalPaneGroupHandle>();
+  const paneList: { id: string }[] = [];
+  const layoutState: LayoutStateTarget = {
+    panes: paneList,
+    paneRatios: [],
+    mainSplitRatio: 55,
+    focusedPaneId: "",
+  };
+  let layoutPreset: LayoutPreset = "columns";
+  let isZoomed = false;
+  let workspaceRoot = appState.workspaceRoot;
   let fontSize = appState.fontSize;
+  let nextGroupNumber = 1;
+  let nextTabNumber = 1;
   let unlistenExit: (() => void) | null = null;
 
   const ensureExitListener = (): void => {
@@ -52,14 +62,59 @@ export function createTerminalView(
       return;
     }
     void onPtyExit((event) => {
-      const target = tabs.find((item) => item.id === event.paneId);
-      if (target !== undefined) {
-        target.controller.handleProcessExit(event.exitCode);
-        onPaneStatusChanged();
+      for (const group of groups.values()) {
+        if (group.handlePtyExit(event.paneId, event.exitCode)) {
+          onPaneStatusChanged();
+          break;
+        }
       }
     }).then((unlisten) => {
       unlistenExit = unlisten;
     });
+  };
+
+  const fitAll = (): void => {
+    requestAnimationFrame(() => {
+      for (const group of groups.values()) {
+        group.fit();
+      }
+    });
+  };
+
+  const setFocusedGroup = (groupId: string): void => {
+    layoutState.focusedPaneId = groupId;
+    for (const [id, group] of groups) {
+      group.setFocused(id === groupId);
+    }
+    groups.get(groupId)?.focus();
+    updateActiveSplitters(container, layoutState);
+  };
+
+  const renderLayout = (): void => {
+    const canCloseLastTab = paneList.length > 1;
+    for (const group of groups.values()) {
+      group.setCanCloseLastTab(canCloseLastTab);
+    }
+    const focusedIdx = Math.max(
+      0,
+      paneList.findIndex((item) => item.id === layoutState.focusedPaneId),
+    );
+    const plan = computeLayoutPlan(
+      layoutPreset,
+      paneList.length,
+      focusedIdx,
+      layoutState.paneRatios,
+      layoutState.mainSplitRatio,
+      isZoomed,
+    );
+    container.replaceChildren();
+    container.dataset.layout = plan.preset;
+    container.dataset.singlePane = String(paneList.length <= 1);
+    mountLayoutTree(container, layoutState, plan, groups, fitAll);
+    for (const [id, group] of groups) {
+      group.setFocused(id === layoutState.focusedPaneId);
+    }
+    fitAll();
   };
 
   const applyFontDelta = (delta: 1 | -1): void => {
@@ -69,221 +124,127 @@ export function createTerminalView(
     }
     fontSize = nextSize;
     appState.fontSize = nextSize;
-    for (const tab of tabs) {
-      tab.controller.setFontSize(nextSize);
+    for (const group of groups.values()) {
+      group.setFontSize(nextSize);
     }
   };
 
-  const renderTabs = (): void => {
-    tabbar.dataset.singleTab = String(tabs.length <= 1);
-    tablist.replaceChildren();
-    for (const tab of tabs) {
-      const isActive = tab.id === activeTabId;
-      tab.controller.element.hidden = !isActive;
-      tab.controller.setFocused(isActive);
-      const pill = createTabPill(
-        tab.title,
-        isActive,
-        () => activateTab(tab.id),
-        () => void closeTabById(tab.id),
-      );
-      tablist.appendChild(pill);
-    }
-  };
-
-  const activateTab = (tabId: string): void => {
-    const target = tabs.find((item) => item.id === tabId);
-    if (target === undefined) {
+  const removeGroupById = async (groupId: string): Promise<void> => {
+    const index = paneList.findIndex((item) => item.id === groupId);
+    if (index < 0 || paneList.length <= 1) {
       return;
     }
-    activeTabId = tabId;
-    renderTabs();
-    requestAnimationFrame(() => {
-      target.controller.fit();
-      target.controller.focus();
-    });
-  };
-
-  const openNewTab = (): void => {
-    ensureExitListener();
-    const id = `term-${nextTabNumber}`;
-    nextTabNumber += 1;
-    const cwd = appState.workspaceRoot;
-    const initialTitle = cwd.length > 0 ? cwd : "bash";
-    const controller = createTerminalPane({
-      paneId: id,
-      title: "",
-      icon: "terminal",
-      watermark: "none",
-      cwd,
-      fontSize,
-      isDomRendererForced: appState.isDomRendererForced,
-      hideHeader: true,
-      copyShortcut: appState.shortcuts.copy,
-      pasteShortcut: appState.shortcuts.paste,
-      newlineSequence: appState.shortcuts.newline_sequence,
-      isGlobalShortcut,
-      onFocusRequest: () => activateTab(id),
-      onTitleChange: (_paneId, nextTitle) => {
-        const cleaned = nextTitle.trim();
-        const record = tabs.find((item) => item.id === id);
-        if (record !== undefined && cleaned.length > 0 && record.title !== cleaned) {
-          record.title = cleaned;
-          renderTabs();
-        }
-      },
-      onFontSizeDelta: applyFontDelta,
-      onSpawnSuccess: () => onPaneStatusChanged(),
-      onStatusError: () => onPaneStatusChanged(),
-    });
-    stage.appendChild(controller.element);
-    tabs.push({ id, title: initialTitle, cwd, controller });
-    activateTab(id);
-  };
-
-  const closeTabById = async (tabId: string): Promise<void> => {
-    const index = tabs.findIndex((item) => item.id === tabId);
-    const target = tabs[index];
-    if (index < 0 || target === undefined) {
-      return;
+    paneList.splice(index, 1);
+    layoutState.paneRatios = removePaneRatio(layoutState.paneRatios, index);
+    const group = groups.get(groupId);
+    groups.delete(groupId);
+    await group?.dispose();
+    if (layoutState.focusedPaneId === groupId) {
+      layoutState.focusedPaneId = paneList[Math.min(index, paneList.length - 1)]?.id ?? "";
     }
-    if (tabs.length <= 1) {
-      await target.controller.restart();
-      return;
-    }
-    tabs.splice(index, 1);
-    target.controller.element.remove();
-    await target.controller.dispose();
-    if (activeTabId === tabId) {
-      const fallback = tabs[Math.min(index, tabs.length - 1)];
-      activeTabId = fallback?.id ?? null;
-    }
-    renderTabs();
-    if (activeTabId !== null) {
-      activateTab(activeTabId);
-    }
+    isZoomed = false;
+    renderLayout();
+    groups.get(layoutState.focusedPaneId)?.focus();
     onPaneStatusChanged();
   };
 
-  addButton.addEventListener("click", () => openNewTab());
+  const addPane = (): void => {
+    ensureExitListener();
+    const groupId = `term-group-${nextGroupNumber}`;
+    nextGroupNumber += 1;
+    const group = createTerminalPaneGroup({
+      groupId,
+      appState,
+      getFontSize: () => fontSize,
+      getCwd: () => workspaceRoot,
+      allocateTabId: () => {
+        const tabId = `term-${nextTabNumber}`;
+        nextTabNumber += 1;
+        return tabId;
+      },
+      isGlobalShortcut,
+      onFocusRequest: setFocusedGroup,
+      onFontSizeDelta: applyFontDelta,
+      onEmptyCloseRequest: removeGroupById,
+      onPaneStatusChanged,
+    });
+    groups.set(groupId, group);
+    paneList.push({ id: groupId });
+    layoutState.paneRatios = appendPaneRatio(layoutState.paneRatios);
+    isZoomed = false;
+    layoutState.focusedPaneId = groupId;
+    renderLayout();
+    group.focus();
+  };
 
   return {
     element: wrapper,
     show: () => {
       wrapper.hidden = false;
-      if (tabs.length === 0) {
-        openNewTab();
+      if (paneList.length === 0) {
+        addPane();
         return;
       }
-      if (activeTabId !== null) {
-        activateTab(activeTabId);
-      }
+      fitAll();
+      groups.get(layoutState.focusedPaneId)?.focus();
     },
     hide: () => {
       wrapper.hidden = true;
     },
-    addPane: () => openNewTab(),
+    addPane,
     closeFocusedPane: async () => {
-      if (activeTabId !== null) {
-        await closeTabById(activeTabId);
+      const focused = groups.get(layoutState.focusedPaneId);
+      if (focused !== undefined) {
+        await focused.closeActiveTab();
       }
     },
     focusRelative: (direction) => {
-      const currentIdx = tabs.findIndex((item) => item.id === activeTabId);
-      const nextIdx = cycleFocusIndex(currentIdx, tabs.length, direction);
-      const target = tabs[nextIdx];
-      if (target !== undefined) {
-        activateTab(target.id);
+      if (paneList.length <= 1) {
+        groups.get(layoutState.focusedPaneId)?.cycleTab(direction);
+        return;
       }
+      const currentIdx = paneList.findIndex((item) => item.id === layoutState.focusedPaneId);
+      const next = paneList[cycleFocusIndex(currentIdx, paneList.length, direction)];
+      if (next === undefined) {
+        return;
+      }
+      layoutState.focusedPaneId = next.id;
+      if (isZoomed || layoutPreset === "single") {
+        renderLayout();
+      }
+      setFocusedGroup(next.id);
     },
+    toggleZoom: () => {
+      isZoomed = !isZoomed;
+      renderLayout();
+      groups.get(layoutState.focusedPaneId)?.focus();
+    },
+    setLayoutPreset: (preset) => {
+      layoutPreset = preset;
+      isZoomed = false;
+      renderLayout();
+      groups.get(layoutState.focusedPaneId)?.focus();
+    },
+    getLayoutPreset: () => layoutPreset,
     setFontSize: (nextSize: number) => {
       fontSize = nextSize;
-      for (const tab of tabs) {
-        tab.controller.setFontSize(nextSize);
+      for (const group of groups.values()) {
+        group.setFontSize(nextSize);
       }
     },
     setWorkspaceRoot: (nextRoot: string) => {
-      for (const tab of tabs) {
-        tab.cwd = nextRoot;
-      }
+      workspaceRoot = nextRoot;
     },
     dispose: async () => {
       unlistenExit?.();
       unlistenExit = null;
-      const tasks = tabs.map((item) => item.controller.dispose());
-      tabs.length = 0;
-      activeTabId = null;
-      stage.replaceChildren();
-      tablist.replaceChildren();
+      const tasks = [...groups.values()].map((group) => group.dispose());
+      groups.clear();
+      paneList.length = 0;
+      layoutState.paneRatios = [];
+      layoutState.focusedPaneId = "";
+      container.replaceChildren();
       await Promise.all(tasks);
     },
   };
-}
-
-function buildTerminalTabShell(): {
-  tabbar: HTMLElement;
-  tablist: HTMLElement;
-  addButton: HTMLButtonElement;
-  stage: HTMLElement;
-} {
-  const tabbar = document.createElement("div");
-  tabbar.className = "term-tabbar";
-  tabbar.setAttribute("role", "tablist");
-  tabbar.dataset.singleTab = "true";
-
-  const tablist = document.createElement("div");
-  tablist.className = "term-tablist";
-
-  const addButton = document.createElement("button");
-  addButton.type = "button";
-  addButton.className = "term-tab-add";
-  addButton.title = "New terminal tab (Ctrl+Shift+T)";
-  addButton.setAttribute("aria-label", "New terminal tab");
-  addButton.innerHTML = UI_ICONS.plus;
-
-  tabbar.append(tablist, addButton);
-
-  const stage = document.createElement("div");
-  stage.className = "term-stage";
-  return { tabbar, tablist, addButton, stage };
-}
-
-function createTabPill(
-  title: string,
-  isActive: boolean,
-  onSelect: () => void,
-  onClose: () => void,
-): HTMLElement {
-  const pill = document.createElement("div");
-  pill.className = "term-tab";
-  pill.setAttribute("role", "tab");
-  pill.setAttribute("aria-selected", String(isActive));
-  pill.dataset.active = String(isActive);
-  pill.title = title;
-
-  const titleEl = document.createElement("span");
-  titleEl.className = "term-tab-title";
-  titleEl.textContent = title;
-
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "term-tab-close";
-  closeBtn.title = "Close tab (Ctrl+Shift+W)";
-  closeBtn.setAttribute("aria-label", "Close tab");
-  closeBtn.innerHTML = UI_ICONS.close;
-  closeBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    onClose();
-  });
-
-  pill.addEventListener("click", () => onSelect());
-  pill.addEventListener("auxclick", (event) => {
-    if (event.button === 1) {
-      event.preventDefault();
-      onClose();
-    }
-  });
-
-  pill.append(titleEl, closeBtn);
-  return pill;
 }

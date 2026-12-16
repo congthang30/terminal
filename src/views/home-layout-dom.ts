@@ -1,17 +1,26 @@
-import type { PaneController } from "../components/pane";
 import {
   applySplitterDelta,
   clampSingleSplitRatio,
   type computeLayoutPlan,
   DEFAULT_MIN_PANE_WIDTH_PX,
 } from "../layout";
-import type { AppStateModel } from "../state";
+
+export interface LayoutSlotElement {
+  readonly element: HTMLElement;
+}
+
+export interface LayoutStateTarget {
+  readonly panes: readonly { readonly id: string }[];
+  paneRatios: number[];
+  mainSplitRatio: number;
+  focusedPaneId: string;
+}
 
 export function mountLayoutTree(
   container: HTMLElement,
-  state: AppStateModel,
+  state: LayoutStateTarget,
   plan: ReturnType<typeof computeLayoutPlan>,
-  controllers: Map<string, PaneController>,
+  controllers: Map<string, LayoutSlotElement>,
   onResized: () => void,
 ): void {
   if (plan.preset === "single") {
@@ -47,7 +56,7 @@ export function mountLayoutTree(
   mountColumns(container, state, plan.ratios, controllers, onResized);
 }
 
-export function updateActiveSplitters(container: HTMLElement, state: AppStateModel): void {
+export function updateActiveSplitters(container: HTMLElement, state: LayoutStateTarget): void {
   const splitters = container.querySelectorAll<HTMLElement>(".pane-splitter");
   for (const splitter of splitters) {
     const isAdjacent =
@@ -59,9 +68,9 @@ export function updateActiveSplitters(container: HTMLElement, state: AppStateMod
 
 function mountColumns(
   container: HTMLElement,
-  state: AppStateModel,
+  state: LayoutStateTarget,
   ratios: readonly number[],
-  controllers: Map<string, PaneController>,
+  controllers: Map<string, LayoutSlotElement>,
   onResized: () => void,
 ): void {
   state.panes.forEach((meta, index) => {
@@ -96,7 +105,10 @@ function mountColumns(
   });
 }
 
-function applyColumnFlex(state: AppStateModel, controllers: Map<string, PaneController>): void {
+function applyColumnFlex(
+  state: LayoutStateTarget,
+  controllers: Map<string, LayoutSlotElement>,
+): void {
   state.panes.forEach((item, idx) => {
     const itemCtrl = controllers.get(item.id);
     if (itemCtrl !== undefined) {
@@ -107,9 +119,9 @@ function applyColumnFlex(state: AppStateModel, controllers: Map<string, PaneCont
 
 function mountMainStack(
   container: HTMLElement,
-  state: AppStateModel,
+  state: LayoutStateTarget,
   mainRatio: number,
-  controllers: Map<string, PaneController>,
+  controllers: Map<string, LayoutSlotElement>,
   onResized: () => void,
 ): void {
   const firstMeta = state.panes[0];

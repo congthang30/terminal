@@ -63,9 +63,7 @@ function dispatchShortcut(
     return;
   }
   if (action === "zoom_pane") {
-    if (!isTerminalTab) {
-      targets.homeView.toggleZoom();
-    }
+    (isTerminalTab ? targets.terminalView : targets.homeView).toggleZoom();
     return;
   }
   if (action === "zoom_in") {

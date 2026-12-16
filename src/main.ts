@@ -56,6 +56,10 @@ async function bootstrap(): Promise<void> {
     matchGlobalShortcut(event, state.shortcuts) !== null;
 
   const layoutPicker = createLayoutPicker((preset) => {
+    if (state.activeViewId === "terminal") {
+      terminalView.setLayoutPreset(preset);
+      return;
+    }
     selectView("home");
     homeView.setLayoutPreset(preset);
   });
@@ -150,7 +154,9 @@ async function bootstrap(): Promise<void> {
     onToggleLayoutPicker: () => {
       profileSwitcher.close();
       agentPicker.close();
-      layoutPicker.toggle(state.layoutPreset);
+      const activePreset =
+        state.activeViewId === "terminal" ? terminalView.getLayoutPreset() : state.layoutPreset;
+      layoutPicker.toggle(activePreset);
     },
     onToggleProfileMenu: () => {
       layoutPicker.close();
