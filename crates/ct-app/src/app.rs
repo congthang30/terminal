@@ -8,7 +8,7 @@ use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 
-use crate::app_agents::build_agents_view;
+use crate::app_agents::{build_agents_view, build_review_view};
 use crate::app_nav::build_menu_view;
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
 use crate::home_view::HomeView;
@@ -24,6 +24,7 @@ use crate::views::files_view::FilesView;
 use crate::views::git_view::GitView;
 use crate::views::menu_view::MenuView;
 use crate::views::ports_view::PortsView;
+use crate::views::review_view::ReviewView;
 use crate::views::terminal_view::TerminalView;
 
 const STATUS_POLL_TICK: Duration = Duration::from_secs(1);
@@ -45,6 +46,7 @@ pub struct CtTerminalApp {
     pub terminal_view: Entity<TerminalView>,
     pub docker_view: Entity<DockerView>,
     pub ports_view: Entity<PortsView>,
+    pub review_view: Entity<ReviewView>,
     pub agents_view: Entity<AgentsView>,
     pub menu_view: Entity<MenuView>,
     pub(crate) sysstats_handle: SysStatsHandle,
@@ -128,6 +130,15 @@ impl CtTerminalApp {
         let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
+        let review_view = build_review_view(
+            profile_name.clone(),
+            workspace_root.clone(),
+            config.workspaces.clone(),
+            session.review,
+            theme.clone(),
+            Arc::clone(&session_dirty),
+            cx,
+        );
         let agents_view = build_agents_view(&theme, cx);
         let menu_view = build_menu_view(&config, &theme_id, &theme, cx);
 
@@ -193,6 +204,7 @@ impl CtTerminalApp {
             terminal_view,
             docker_view,
             ports_view,
+            review_view,
             agents_view,
             menu_view,
             sysstats_handle,

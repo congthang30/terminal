@@ -92,6 +92,10 @@ impl CtTerminalApp {
         self.git_view.update(cx, |v, cx| {
             v.set_workspace_root(workspace.root_path.clone(), cx)
         });
+        let rev_name = self.profile_name.clone();
+        self.review_view.update(cx, |v, cx| {
+            v.set_workspace(rev_name, workspace.root_path.clone(), target.review, cx)
+        });
         if let Some(saved_theme) = target.theme.as_deref() {
             self.apply_theme(saved_theme, cx);
         }
@@ -186,6 +190,7 @@ impl CtTerminalApp {
             theme: Some(self.theme_id.clone()),
             panes: home.saved_panes(cx),
             terminal: Some(term),
+            review: Some(self.review_view.read(cx).export_marks()),
         };
         if let Err(err) = save_session(&session) {
             tracing::warn!(error = %err, "failed to save session");

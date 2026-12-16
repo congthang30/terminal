@@ -64,6 +64,8 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_visible(tab == NavTabId::Ports, cx));
         if tab == NavTabId::Git {
             self.git_view.update(cx, |v, cx| v.refresh(cx));
+        } else if tab == NavTabId::Review {
+            self.review_view.update(cx, |v, cx| v.refresh(cx));
         } else if tab == NavTabId::Agents {
             self.poll_agents_now(cx);
         }
@@ -146,6 +148,8 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.ports_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.review_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.agents_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.menu_view
@@ -171,6 +175,8 @@ impl CtTerminalApp {
         self.git_view.update(cx, |v, cx| {
             v.set_workspace_root(next.workspace_root.clone(), cx)
         });
+        self.review_view
+            .update(cx, |v, cx| v.set_workspaces(next.workspaces.clone(), cx));
         self.config = next;
         if font_changed {
             self.font_size = next_font;
@@ -195,6 +201,7 @@ impl CtTerminalApp {
             NavTabId::Terminal => self.terminal_view.clone().into_any_element(),
             NavTabId::Docker => self.docker_view.clone().into_any_element(),
             NavTabId::Ports => self.ports_view.clone().into_any_element(),
+            NavTabId::Review => self.review_view.clone().into_any_element(),
             NavTabId::Agents => self.agents_view.clone().into_any_element(),
             NavTabId::Menu => self.menu_view.clone().into_any_element(),
             other => {

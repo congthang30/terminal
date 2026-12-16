@@ -80,6 +80,39 @@ pub fn load_file_diff(
     Ok(truncate_diff(run_git(root, &args)?))
 }
 
+pub fn load_working_tree_diff(
+    workspace_root: &str,
+    file_path: &str,
+    is_untracked: bool,
+) -> Result<String, AppError> {
+    let root = validate_workspace(workspace_root)?;
+    validate_rel_path(file_path)?;
+    if is_untracked {
+        let raw = fs::read(root.join(file_path))
+            .map_err(|err| AppError::PtyIo(format!("failed to read {file_path}: {err}")))?;
+        let text = String::from_utf8_lossy(&raw[..raw.len().min(MAX_DIFF_BYTES)]);
+        let line_count = text.lines().count();
+        let mut out = format!(
+            "diff --git a/{file_path} b/{file_path}\nnew file\n--- /dev/null\n+++ b/{file_path}\n@@ -0,0 +1,{line_count} @@\n"
+        );
+        for line in text.lines() {
+            out.push('+');
+            out.push_str(line);
+            out.push('\n');
+        }
+        return Ok(out);
+    }
+    if let Ok(diff) = run_git(root, &["diff", "HEAD", "--no-color", "--", file_path])
+        && !diff.is_empty()
+    {
+        return Ok(truncate_diff(diff));
+    }
+    let staged =
+        run_git(root, &["diff", "--cached", "--no-color", "--", file_path]).unwrap_or_default();
+    let unstaged = run_git(root, &["diff", "--no-color", "--", file_path]).unwrap_or_default();
+    Ok(truncate_diff(format!("{staged}{unstaged}")))
+}
+
 pub fn load_commit_diff(workspace_root: &str, commit_hash: &str) -> Result<String, AppError> {
     let root = validate_workspace(workspace_root)?;
     validate_commit_hash(commit_hash)?;

@@ -1,5 +1,6 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use ct_core::config_types::{SavedReviewState, WorkspaceProfileConfig};
 use ct_core::pty::PaneId;
 use ct_core::views::agents_monitor::{PaneProbeInput, PaneSurface, inspect_agent_panes};
 use gpui::{Context, Entity, Window, prelude::*};
@@ -8,6 +9,33 @@ use crate::app::CtTerminalApp;
 use crate::nav::NavTabId;
 use crate::theme::ThemeTokens;
 use crate::views::agents_view::AgentsView;
+use crate::views::review_view::ReviewView;
+
+pub(crate) fn build_review_view(
+    profile_name: String,
+    workspace_root: String,
+    workspaces: Vec<WorkspaceProfileConfig>,
+    initial_marks: Option<SavedReviewState>,
+    theme: ThemeTokens,
+    session_dirty: Arc<Mutex<bool>>,
+    cx: &mut Context<CtTerminalApp>,
+) -> Entity<ReviewView> {
+    cx.new(|cx| {
+        ReviewView::new(
+            profile_name,
+            workspace_root,
+            workspaces,
+            initial_marks,
+            theme,
+            Some(Arc::new(move || {
+                if let Ok(mut g) = session_dirty.lock() {
+                    *g = true;
+                }
+            })),
+            cx,
+        )
+    })
+}
 
 pub(crate) fn build_agents_view(
     theme: &ThemeTokens,

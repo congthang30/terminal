@@ -99,6 +99,23 @@ pub struct SavedTerminalViewState {
     pub groups: Vec<SavedTerminalGroupState>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedReviewFileMark {
+    pub path: String,
+    pub content_hash: String,
+    pub is_reviewed: bool,
+    #[serde(default)]
+    pub reviewed_hunks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedReviewState {
+    #[serde(default)]
+    pub files: Vec<SavedReviewFileMark>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionState {
@@ -114,6 +131,8 @@ pub struct SessionState {
     pub panes: Vec<SavedPaneState>,
     #[serde(default)]
     pub terminal: Option<SavedTerminalViewState>,
+    #[serde(default)]
+    pub review: Option<SavedReviewState>,
 }
 
 impl Default for ShortcutsConfig {
@@ -213,6 +232,7 @@ impl SessionState {
             theme: Some(config.theme.clone()),
             panes,
             terminal: None,
+            review: None,
         }
     }
 }

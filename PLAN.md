@@ -68,14 +68,14 @@
     ├── ct-core/                        # UI-agnostic backend & domain logic
     │   └── src/{lib,config,config_types,config_tests,error,layout,layout_tests,logging,opener,shortcuts,shortcuts_edit,syntax,syntax_extra,sysstats}.rs
     │       ├── pty/{mod,platform,session,workers,tests}.rs
-    │       └── views/{mod,agents,agents_monitor,agents_proc,agents_records,docker,files,git,git_parse,ports}.rs
+    │       └── views/{mod,agents,agents_monitor,agents_proc,agents_records,docker,files,git,git_parse,ports,review,review_tests}.rs
     ├── ct-terminal-view/               # alacritty_terminal wrapper + GPUI canvas & IME
     │   └── src/{lib,canvas,input_encode,palette,session,session_sink,snapshot,view,view_input,tests}.rs
     └── ct-app/                         # Thin GPUI desktop application
         └── src/
             ├── {main,app,app_agents,app_nav,app_shortcuts,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
             ├── {home_view,home_actions,home_layout,pane_tile,pane_picker,placeholder_view}.rs
-            └── views/{mod,text_field,agents_view,agents_render,agents_rows,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,menu_view,menu_actions,menu_general,menu_lists,menu_palette,menu_shortcuts}.rs
+            └── views/{mod,text_field,agents_view,agents_render,agents_rows,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,review_view,review_render,review_diff,menu_view,menu_actions,menu_general,menu_lists,menu_palette,menu_shortcuts}.rs
 ```
 
 ## Risks & Mitigations
@@ -123,7 +123,7 @@
 - [x] **R2:** Per-workspace `sessions/<slug>.toml`, legacy `session.toml` migration, and `4 · Terminal` persistence verified
 - [x] **R3:** `0 · Menu` full settings editor wired to atomic `save_config`
 - [x] **R4:** `9 · Agents` live agent monitor + jump-to-pane + next-waiting shortcut + hidden-pane alert
-- [ ] **R5:** `8 · Review` read-only uncommitted diff review + hash-invalidated reviewed marks + summary export
+- [x] **R5:** `8 · Review` read-only uncommitted diff review + hash-invalidated reviewed marks + summary export
 - [ ] **R6:** `5 · Tasks` project task auto-detector + 1-click runner + send-to-pane (per commit `8dd9b0e`)
 
 ## Acceptance Tests (for Human Verification on Wayland/X11)
@@ -142,6 +142,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-16: **R5** — Implemented `8 · Review` read-only agent diff reviewer (`review.rs`, `review_tests.rs`, `review_view.rs`, `review_render.rs`, `review_diff.rs`): reuses `git` CLI layer for combined uncommitted diffs (staged/unstaged/untracked), parses unified hunks with FNV-1a content hashes, persists per-file & per-hunk reviewed marks per workspace in `SessionState.review` with automatic hash-change invalidation, filters `All`/`Unreviewed`, and exports Markdown review summaries to clipboard (`55` workspace tests green).
 
 - 2026-12-16: **R4** — Implemented `9 · Agents` live monitor (`agents_monitor.rs`, `agents_proc.rs`, `agents_records.rs`, `agents_view.rs`, `agents_render.rs`, `agents_rows.rs`, `app_agents.rs`): PATH catalog quick-launch, Linux `/proc` + `tcgetpgrp` + exit-code inspection, defensive read-only Claude Code & Codex JSONL session readers with `"limited"` / `"process-level only"` fidelity labels, grouped `1 · Home`/`4 · Terminal` pane jump, `"Next Waiting"` shortcut (`Ctrl+Shift+A`), and opt-in hidden-pane alert + local `notify-send` (`53` workspace tests green).
 
