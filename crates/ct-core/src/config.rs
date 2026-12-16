@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-pub use crate::config_types::{AppConfig, SessionState};
+pub use crate::config_types::{AppConfig, SessionState, WorkspaceProfileConfig};
 use crate::error::AppError;
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
 const CONFIG_FILE_NAME: &str = "config.toml";
 const SESSION_FILE_NAME: &str = "session.toml";
+const SESSIONS_DIR_NAME: &str = "sessions";
 const MIN_FONT_SIZE: u16 = 8;
 const MAX_FONT_SIZE: u16 = 48;
 
@@ -29,10 +30,71 @@ pub fn load_or_create_session(config: &AppConfig) -> Result<SessionState, AppErr
     load_or_create_session_in(&dir, config)
 }
 
+pub fn load_workspace_session(
+    config: &AppConfig,
+    workspace: &WorkspaceProfileConfig,
+) -> Result<SessionState, AppError> {
+    let dir = resolve_config_dir()?;
+    load_workspace_session_in(&dir, config, workspace)
+}
+
 pub fn save_session(session: &SessionState) -> Result<(), AppError> {
     validate_session(session)?;
     let dir = resolve_config_dir()?;
-    write_toml_atomic(&dir.join(SESSION_FILE_NAME), session)
+    save_session_in(&dir, session)
+}
+
+pub fn resolve_avatar_path(raw: Option<&str>) -> Option<PathBuf> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let expanded = if let Some(rest) = trimmed.strip_prefix("~/") {
+        dirs::home_dir()?.join(rest)
+    } else {
+        PathBuf::from(trimmed)
+    };
+    expanded.is_file().then_some(expanded)
+}
+
+pub fn workspace_session_slug(name: &str, root_path: &str) -> String {
+    let mut prefix: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while prefix.contains("--") {
+        prefix = prefix.replace("--", "-");
+    }
+    let trimmed = prefix.trim_matches('-');
+    let short = if trimmed.is_empty() {
+        "workspace"
+    } else if trimmed.len() > 36 {
+        &trimmed[..36]
+    } else {
+        trimmed
+    };
+    let hash = fnv1a_32(root_path.as_bytes());
+    format!("{short}-{hash:08x}")
+}
+
+fn fnv1a_32(bytes: &[u8]) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for &b in bytes {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+fn workspace_session_path(dir: &Path, name: &str, root_path: &str) -> PathBuf {
+    let slug = workspace_session_slug(name, root_path);
+    dir.join(SESSIONS_DIR_NAME).join(format!("{slug}.toml"))
 }
 
 pub(crate) fn load_or_create_config_in(dir: &Path) -> Result<AppConfig, AppError> {
@@ -54,13 +116,54 @@ pub(crate) fn load_or_create_session_in(
     dir: &Path,
     config: &AppConfig,
 ) -> Result<SessionState, AppError> {
-    let path = dir.join(SESSION_FILE_NAME);
-    if !path.exists() {
+    let legacy_path = dir.join(SESSION_FILE_NAME);
+    if !legacy_path.exists() {
         let initial = SessionState::from_config(config);
-        write_toml_atomic(&path, &initial)?;
+        save_session_in(dir, &initial)?;
         return Ok(initial);
     }
-    let raw = fs::read_to_string(&path)
+    let legacy = read_session_file(&legacy_path)?;
+    let ws_path = workspace_session_path(dir, &legacy.active_workspace, &legacy.workspace_root);
+    if ws_path.exists() {
+        return read_session_file(&ws_path);
+    }
+    // Auto-migrate legacy global session.toml into per-workspace session storage.
+    write_toml_atomic(&ws_path, &legacy)?;
+    Ok(legacy)
+}
+
+pub(crate) fn load_workspace_session_in(
+    dir: &Path,
+    config: &AppConfig,
+    workspace: &WorkspaceProfileConfig,
+) -> Result<SessionState, AppError> {
+    let ws_path = workspace_session_path(dir, &workspace.name, &workspace.root_path);
+    if ws_path.exists() {
+        return read_session_file(&ws_path);
+    }
+    let legacy_path = dir.join(SESSION_FILE_NAME);
+    if legacy_path.exists()
+        && let Ok(legacy) = read_session_file(&legacy_path)
+        && legacy.active_workspace == workspace.name
+        && legacy.workspace_root == workspace.root_path
+    {
+        write_toml_atomic(&ws_path, &legacy)?;
+        return Ok(legacy);
+    }
+    let fresh = SessionState::for_workspace(config, workspace);
+    write_toml_atomic(&ws_path, &fresh)?;
+    Ok(fresh)
+}
+
+pub(crate) fn save_session_in(dir: &Path, session: &SessionState) -> Result<(), AppError> {
+    validate_session(session)?;
+    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
+    write_toml_atomic(&ws_path, session)?;
+    write_toml_atomic(&dir.join(SESSION_FILE_NAME), session)
+}
+
+fn read_session_file(path: &Path) -> Result<SessionState, AppError> {
+    let raw = fs::read_to_string(path)
         .map_err(|err| AppError::Config(format!("failed to read {}: {err}", path.display())))?;
     let session: SessionState = toml::from_str(&raw)
         .map_err(|err| AppError::Config(format!("invalid TOML in {}: {err}", path.display())))?;
@@ -112,6 +215,14 @@ fn validate_session(session: &SessionState) -> Result<(), AppError> {
             session.layout_preset
         )));
     }
+    if let Some(term) = &session.terminal
+        && !valid_presets.contains(&term.layout_preset.as_str())
+    {
+        return Err(AppError::Validation(format!(
+            "unsupported terminal layout preset: {}",
+            term.layout_preset
+        )));
+    }
     Ok(())
 }
 
@@ -122,51 +233,5 @@ pub(crate) fn resolve_config_dir() -> Result<PathBuf, AppError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn unique_temp_dir(label: &str) -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("ct-terminal-{label}-{nanos}"));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn config_and_session_roundtrip_atomically() {
-        let dir = unique_temp_dir("roundtrip");
-        let mut config = load_or_create_config_in(&dir).unwrap();
-        assert_eq!(config.default_panes.len(), 1);
-        assert_eq!(config.shortcuts.focus_prev_pane, "Ctrl+Shift+Left");
-
-        config.font_size = 15;
-        config.shortcuts.new_pane = "Ctrl+Shift+N".to_string();
-        write_toml_atomic(&dir.join(CONFIG_FILE_NAME), &config).unwrap();
-        let reloaded_cfg = load_or_create_config_in(&dir).unwrap();
-        assert_eq!(reloaded_cfg, config);
-
-        let mut session = load_or_create_session_in(&dir, &reloaded_cfg).unwrap();
-        session.layout_preset = "main-stack".to_string();
-        session.panes[0].title = "Agent A".to_string();
-        session.panes[0].ratio = 31.5;
-        write_toml_atomic(&dir.join(SESSION_FILE_NAME), &session).unwrap();
-        let reloaded_sess = load_or_create_session_in(&dir, &reloaded_cfg).unwrap();
-        assert_eq!(reloaded_sess, session);
-
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn corrupt_config_returns_error_without_overwriting() {
-        let dir = unique_temp_dir("corrupt");
-        let path = dir.join(CONFIG_FILE_NAME);
-        fs::write(&path, "not valid = [ toml").unwrap();
-        let err = load_or_create_config_in(&dir).unwrap_err();
-        assert!(matches!(err, AppError::Config(_)));
-        assert_eq!(fs::read_to_string(&path).unwrap(), "not valid = [ toml");
-        fs::remove_dir_all(&dir).unwrap();
-    }
-}
+#[path = "config_tests.rs"]
+mod tests;

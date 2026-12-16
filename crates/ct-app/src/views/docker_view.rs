@@ -140,20 +140,13 @@ impl DockerView {
                     fetch_container_logs(&id, Some(LOG_TAIL_LINES)).map(|out| (id, out))
                 })
                 .await;
-            if let Err(err) = this.update(cx, |view, cx| match res {
-                Ok((cid, output)) => {
-                    let text = if output.is_empty() {
-                        "(no logs)".to_string()
-                    } else {
-                        output
-                    };
-                    view.active_logs = Some((cid, name, text));
-                    cx.notify();
-                }
-                Err(err) => {
-                    view.active_logs = Some((String::new(), name, err.to_string()));
-                    cx.notify();
-                }
+            if let Err(err) = this.update(cx, |view, cx| {
+                view.active_logs = Some(match res {
+                    Ok((cid, output)) if output.is_empty() => (cid, name, "(no logs)".to_string()),
+                    Ok((cid, output)) => (cid, name, output),
+                    Err(err) => (String::new(), name, err.to_string()),
+                });
+                cx.notify();
             }) {
                 tracing::debug!(error = %err, "docker logs update dropped");
             }

@@ -1,4 +1,4 @@
-use ct_core::config::save_session;
+use ct_core::config::{load_workspace_session, save_session};
 use ct_core::config_types::{SessionState, WorkspaceProfileConfig};
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
@@ -60,24 +60,31 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         self.active_popover = ActivePopover::None;
+        // Persist outgoing workspace session before switching so it is never overwritten.
+        self.save_session_now(cx);
+
+        let target = load_workspace_session(&self.config, &workspace)
+            .unwrap_or_else(|_| SessionState::for_workspace(&self.config, &workspace));
         self.profile_name = workspace.name;
         self.workspace_root = workspace.root_path.clone();
+        if let Some(sz) = target.font_size {
+            self.font_size = sz.clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
+        }
+        let next_font = self.font_size;
+        let next_preset = LayoutPreset::parse(&target.layout_preset);
+
         self.home_view.update(cx, |home, cx| {
             home.set_workspace_root(workspace.root_path.clone());
-            let updated: Vec<_> = home
-                .saved_panes(cx)
-                .into_iter()
-                .map(|mut pane| {
-                    pane.cwd = workspace.root_path.clone();
-                    pane
-                })
-                .collect();
-            let focused = home
-                .focused_pane_id
-                .as_ref()
-                .map(|p| p.as_str().to_string());
-            home.hydrate_panes(updated, focused, cx);
+            home.layout_preset = next_preset;
+            home.main_split_ratio = target.main_split_ratio;
+            home.hydrate_panes(target.panes, Some(target.focused_pane_id), cx);
+            home.set_font_size(next_font, cx);
             home.focus_active(window, cx);
+        });
+        self.terminal_view.update(cx, |term, cx| {
+            term.set_workspace_root(workspace.root_path.clone());
+            term.hydrate_saved(target.terminal, cx);
+            term.set_font_size(next_font, cx);
         });
         self.files_view.update(cx, |v, cx| {
             v.set_workspace_root(workspace.root_path.clone(), cx)
@@ -85,9 +92,7 @@ impl CtTerminalApp {
         self.git_view.update(cx, |v, cx| {
             v.set_workspace_root(workspace.root_path.clone(), cx)
         });
-        self.terminal_view
-            .update(cx, |v, _| v.set_workspace_root(workspace.root_path.clone()));
-        self.mark_session_dirty();
+        self.save_session_now(cx);
         cx.notify();
     }
 
@@ -163,6 +168,7 @@ impl CtTerminalApp {
 
     pub(crate) fn save_session_now(&self, cx: &gpui::App) {
         let home = self.home_view.read(cx);
+        let term = self.terminal_view.read(cx).export_saved(cx);
         let session = SessionState {
             active_workspace: self.profile_name.clone(),
             workspace_root: self.workspace_root.clone(),
@@ -176,6 +182,7 @@ impl CtTerminalApp {
             font_size: Some(self.font_size),
             theme: Some("cyan-neon".to_string()),
             panes: home.saved_panes(cx),
+            terminal: Some(term),
         };
         if let Err(err) = save_session(&session) {
             tracing::warn!(error = %err, "failed to save session");

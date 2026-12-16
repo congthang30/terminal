@@ -1,5 +1,4 @@
-use std::path::PathBuf;
-
+use ct_core::config::resolve_avatar_path;
 use gpui::{
     Context, FontWeight, MouseButton, MouseDownEvent, SharedString, div, img, prelude::*, px, svg,
 };
@@ -166,9 +165,9 @@ pub fn render_topbar(app: &CtTerminalApp, cx: &mut Context<CtTerminalApp>) -> im
 }
 
 fn build_avatar_image(custom_path: Option<&str>) -> gpui::Img {
-    let base = match custom_path.map(str::trim).filter(|p| !p.is_empty()) {
-        Some(path) if PathBuf::from(path).is_file() => img(PathBuf::from(path)),
-        _ => img(AVATAR_PLACEHOLDER_PATH),
+    let base = match resolve_avatar_path(custom_path) {
+        Some(path) => img(path),
+        None => img(AVATAR_PLACEHOLDER_PATH),
     };
     base.w(px(AVATAR_SIZE))
         .h(px(AVATAR_SIZE))

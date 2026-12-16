@@ -22,6 +22,7 @@ use crate::views::ports_view::PortsView;
 use crate::views::terminal_view::TerminalView;
 
 const STATUS_POLL_TICK: Duration = Duration::from_secs(1);
+const SESSION_DEBOUNCE_TICK: Duration = Duration::from_millis(350);
 
 pub struct CtTerminalApp {
     pub config: AppConfig,
@@ -90,8 +91,10 @@ impl CtTerminalApp {
 
         let term_dirty = Arc::clone(&session_dirty);
         let term_delta = Arc::clone(&pending_font_delta);
+        let saved_terminal = session.terminal;
         let terminal_view = cx.new(|cx| {
             TerminalView::new(
+                saved_terminal,
                 font_size,
                 workspace_root.clone(),
                 config.shortcuts.clone(),
@@ -133,9 +136,21 @@ impl CtTerminalApp {
                 cx.background_executor().timer(STATUS_POLL_TICK).await;
                 let keep_going = this.update(cx, |app, cx| {
                     app.clock_hhmm = local_clock_hhmm();
+                    cx.notify();
+                });
+                if keep_going.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SESSION_DEBOUNCE_TICK).await;
+                let keep_going = this.update(cx, |app, cx| {
                     app.drain_pending_font_delta(cx);
                     app.flush_session_if_dirty(cx);
-                    cx.notify();
                 });
                 if keep_going.is_err() {
                     break;

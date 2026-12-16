@@ -12,5 +12,6 @@ pub mod ports_view;
 pub mod terminal_actions;
 pub mod terminal_group;
 pub mod terminal_layout;
+pub mod terminal_persist;
 pub mod terminal_view;
 pub mod text_field;

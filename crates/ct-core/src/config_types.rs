@@ -71,6 +71,32 @@ pub struct SavedPaneState {
     pub ratio: f64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTerminalTabState {
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTerminalGroupState {
+    pub id: String,
+    pub active_tab_id: String,
+    pub ratio: f64,
+    pub tabs: Vec<SavedTerminalTabState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTerminalViewState {
+    pub layout_preset: String,
+    pub main_split_ratio: f64,
+    pub focused_group_id: String,
+    pub groups: Vec<SavedTerminalGroupState>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionState {
@@ -84,6 +110,8 @@ pub struct SessionState {
     #[serde(default)]
     pub theme: Option<String>,
     pub panes: Vec<SavedPaneState>,
+    #[serde(default)]
+    pub terminal: Option<SavedTerminalViewState>,
 }
 
 impl Default for ShortcutsConfig {
@@ -137,6 +165,14 @@ impl Default for AppConfig {
 
 impl SessionState {
     pub fn from_config(config: &AppConfig) -> Self {
+        let ws = WorkspaceProfileConfig {
+            name: config.profile_name.clone(),
+            root_path: config.workspace_root.clone(),
+        };
+        Self::for_workspace(config, &ws)
+    }
+
+    pub fn for_workspace(config: &AppConfig, workspace: &WorkspaceProfileConfig) -> Self {
         let templates = if config.default_panes.is_empty() {
             default_initial_panes()
         } else {
@@ -150,7 +186,7 @@ impl SessionState {
                 title: tpl.title,
                 icon: tpl.icon,
                 watermark: tpl.watermark,
-                cwd: tpl.cwd.unwrap_or_else(|| config.workspace_root.clone()),
+                cwd: tpl.cwd.unwrap_or_else(|| workspace.root_path.clone()),
                 startup_cmd: tpl.startup_cmd,
                 ratio: tpl.ratio,
             })
@@ -161,14 +197,15 @@ impl SessionState {
             .map(|pane| pane.id.clone())
             .unwrap_or_else(|| "pane-1".to_string());
         Self {
-            active_workspace: config.profile_name.clone(),
-            workspace_root: config.workspace_root.clone(),
+            active_workspace: workspace.name.clone(),
+            workspace_root: workspace.root_path.clone(),
             layout_preset: "columns".to_string(),
             main_split_ratio: 55.0,
             focused_pane_id: focused,
             font_size: Some(config.font_size),
             theme: Some(config.theme.clone()),
             panes,
+            terminal: None,
         }
     }
 }

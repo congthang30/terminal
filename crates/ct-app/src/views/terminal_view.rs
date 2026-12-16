@@ -1,19 +1,18 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ct_core::config_types::ShortcutsConfig;
+use ct_core::config_types::{SavedTerminalViewState, ShortcutsConfig};
 use ct_core::layout::{
     FocusDirection, LayoutPreset, compute_layout_plan, cycle_focus_index, normalize_ratios,
 };
 use ct_core::pty::PaneId;
-use ct_terminal_view::{TerminalLaunchConfig, TerminalPaneCallbacks, TerminalPaneView};
 use gpui::{Context, FocusHandle, Focusable, MouseButton, Window, div, prelude::*, px};
 
 use crate::home_view::StateChangedCallback;
 use crate::theme::{
     DEFAULT_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, RADIUS_PANEL, ThemeTokens,
 };
-use crate::views::terminal_group::{TerminalPaneGroup, TerminalSubTab};
+use crate::views::terminal_group::TerminalPaneGroup;
 use crate::views::terminal_layout::render_terminal_layout_body;
 
 const TITLE_DRAIN_TICK: Duration = Duration::from_millis(200);
@@ -33,13 +32,13 @@ pub struct TerminalView {
     pub is_zoomed: bool,
     pub font_size: u16,
     pub workspace_root: String,
-    shortcuts: ShortcutsConfig,
+    pub(crate) shortcuts: ShortcutsConfig,
     pub(crate) theme: ThemeTokens,
-    next_seq: u64,
+    pub(crate) next_seq: u64,
     pub(crate) active_drag: Option<TermDrag>,
-    pending_titles: Arc<Mutex<Vec<(PaneId, String)>>>,
+    pub(crate) pending_titles: Arc<Mutex<Vec<(PaneId, String)>>>,
     on_state_changed: Option<StateChangedCallback>,
-    on_font_delta: Option<Arc<dyn Fn(i8) + Send + Sync>>,
+    pub(crate) on_font_delta: Option<Arc<dyn Fn(i8) + Send + Sync>>,
 }
 
 impl TerminalView {
@@ -48,6 +47,7 @@ impl TerminalView {
         reason = "initial wiring from CtTerminalApp"
     )]
     pub fn new(
+        initial: Option<SavedTerminalViewState>,
         font_size: u16,
         workspace_root: String,
         shortcuts: ShortcutsConfig,
@@ -74,7 +74,7 @@ impl TerminalView {
             on_state_changed,
             on_font_delta,
         };
-        view.spawn_initial_group(cx);
+        view.hydrate_saved(initial, cx);
 
         cx.spawn(async move |this, cx| {
             loop {
@@ -116,47 +116,6 @@ impl TerminalView {
         let n = self.next_seq;
         self.next_seq += 1;
         PaneId::generated("term-tab", n)
-    }
-
-    pub(crate) fn create_subtab(
-        &mut self,
-        title: Option<String>,
-        cwd: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> TerminalSubTab {
-        let id = self.next_tab_id();
-        let tab_num = self.next_seq.saturating_sub(1);
-        let label = title.unwrap_or_else(|| format!("Shell {tab_num}"));
-        let resolved_cwd = cwd.unwrap_or_else(|| self.workspace_root.clone());
-        let launch = TerminalLaunchConfig {
-            pane_id: id.clone(),
-            shell: None,
-            cwd: Some(resolved_cwd.clone()),
-            startup_cmd: None,
-        };
-        let titles_sink = Arc::clone(&self.pending_titles);
-        let callbacks = TerminalPaneCallbacks {
-            on_title: Some(Arc::new(move |pid, new_title| {
-                if let Ok(mut guard) = titles_sink.lock() {
-                    guard.push((pid.clone(), new_title));
-                }
-            })),
-            on_font_delta: self.on_font_delta.clone(),
-            ..Default::default()
-        };
-        let (palette, font_size, shortcuts) = (
-            self.theme.to_terminal_palette(),
-            f32::from(self.font_size),
-            self.shortcuts.clone(),
-        );
-        let terminal = cx
-            .new(|cx| TerminalPaneView::new(launch, font_size, palette, shortcuts, callbacks, cx));
-        TerminalSubTab {
-            id,
-            title: label,
-            cwd: resolved_cwd,
-            terminal,
-        }
     }
 
     fn drain_pending_titles(&mut self) -> bool {
