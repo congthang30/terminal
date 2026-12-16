@@ -222,15 +222,15 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Milestones
 
-### M0: Scaffold + static UI — Status: `Not started`
+### M0: Scaffold + static UI — Status: `Done (visual check: NEEDS HUMAN VERIFICATION)`
 - **Goal**: Bootable Tauri 2 frameless window pixel-matching `docs/reference/target.png` with static dummy content.
 - **Deliverables**: Repo scaffold, `.cargo/config.toml` (`btrfs` target dir), `theme.css` tokens, bundled fonts, topbar, 4 static dummy panes (`23/24/28/25%`), static status bar, frameless drag + 8-edge resize.
 - **Tasks**:
-  - [ ] Configure `.cargo/config.toml` (`target-dir = "/home/congthang/.cache/ct-terminal/target"`) and verify `npm install --no-bin-links` on `exfat`
-  - [ ] Scaffold Tauri 2 + Vite + TypeScript + strict CSP + minimal capabilities (`1672x941`, min `1100x650`, frameless, transparent)
-  - [ ] Bundle JetBrains Mono + Symbols Nerd Font Mono WOFF2 and create `src/styles/theme.css` with all sampled tokens
-  - [ ] Build static topbar (pixelated avatar, profile name, title, `1..0` tabs, 3 right icons), 4 dummy panes with headers/dividers, and static bottom statusbar
-  - [ ] Implement frameless drag region + 8-edge resize strips; verify window renders cleanly (test `WEBKIT_DISABLE_DMABUF_RENDERER=1` if blank)
+  - [x] Configure `.cargo/config.toml` (`target-dir = "/home/congthang/.cache/ct-terminal/target"`) and verify `npm install --no-bin-links` on `exfat`
+  - [x] Scaffold Tauri 2 + Vite + TypeScript + strict CSP + minimal capabilities (`1672x941`, min `1100x650`, frameless, transparent)
+  - [x] Bundle JetBrains Mono + Symbols Nerd Font Mono WOFF2 and create `src/styles/theme.css` with all sampled tokens
+  - [x] Build static topbar (pixelated avatar, profile name, title, `1..0` tabs, 3 right icons), 4 dummy panes with headers/dividers, and static bottom statusbar
+  - [ ] Implement frameless drag region + 8-edge resize strips; verify window renders cleanly (code implemented & binary launches cleanly on Wayland; visual pixel-match & drag/resize/DMABUF check: NEEDS HUMAN VERIFICATION)
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, window launches and matches `docs/reference/target.png` visually.
 - **Verify**: Run `npm run tauri:dev` (or with `WEBKIT_DISABLE_DMABUF_RENDERER=1`); capture window screenshot and compare side-by-side against `docs/reference/target.png`; drag topbar and resize all 8 edges.
 
@@ -304,12 +304,11 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 ## Open questions
 
 1. **Optional CLI tools for Acceptance Test #3**: `vim`, `btop`, and `fzf` are not currently installed in `$PATH` (`claude` and `codex` are present). Proposed default: verify with `less` + `vi`/`nano` + `claude` + `codex` + `agy`, and test `vim`/`btop`/`fzf` if you install them.
-2. **Exact `npm install --no-bin-links` behavior with `@tauri-apps/cli` on `exfat`**: Not yet executed (no code/packages installed yet). Proposed default: verify at the start of M0; if any package fails on `exfat`, move `node_modules` to `/home/congthang/.cache/ct-terminal/node_modules` or stop and confirm before proceeding.
-3. **WebKitGTK DMABUF behavior on this host's GPU + Wayland compositor**: Not yet runtime-tested. Proposed default: launch normally in M0; if window is blank/white, verify with `WEBKIT_DISABLE_DMABUF_RENDERER=1` and report immediately.
-4. **DEC 2026 scroll-yank (xterm.js issue #5801)**: `@xterm/xterm 6.0.0` supports DEC 2026 natively, but upstream noted scroll-yank when `ESC[2J` occurs inside BSU/ESU blocks. Proposed default: verify live with `claude`/`codex` in M1 and only add a lightweight workaround if scroll-yank reproduces.
-5. **Bundled font acquisition**: Neither JetBrains Mono nor Symbols Nerd Font Mono is installed locally. Proposed default: download official OFL WOFF2 releases into `src/assets/fonts/` during M0 (or copy from local path if you prefer offline).
+2. **WebKitGTK DMABUF behavior on this host's GPU + Wayland compositor**: Binary launches without GTK/WebKitGTK stderr errors, but visual output (non-blank window, transparent rounded corners, WebGL2 rendering) requires human visual inspection (`WEBKIT_DISABLE_DMABUF_RENDERER=1` fallback ready if blank).
+3. **DEC 2026 scroll-yank (xterm.js issue #5801)**: `@xterm/xterm 6.0.0` supports DEC 2026 natively, but upstream noted scroll-yank when `ESC[2J` occurs inside BSU/ESU blocks. Proposed default: verify live with `claude`/`codex` in M1 and only add a lightweight workaround if scroll-yank reproduces.
 
 ## Changelog
 
+- 2026-12-16: Completed M0 scaffold & static UI (`scripts/check.sh` passed, `npm install --no-bin-links` verified on `exfat`, JetBrains Mono Latin+Vietnamese + Symbols Nerd Font Mono bundled, binary launches cleanly on Wayland; visual pixel-match marked NEEDS HUMAN VERIFICATION).
 - 2026-12-16: Added `docs/CODING_RULES.md` and executable lint/format/check configs (`src-tauri/Cargo.toml`, `rustfmt.toml`, `tsconfig.json`, `biome.json`, `scripts/check.sh`); locked Biome `2.6.11` in Decisions; updated `AGENTS.md`/`CLAUDE.md`.
 - 2026-12-16: Plan created (verified `exfat`/`btrfs` mounts, latest crate/npm versions, `@xterm/xterm 6.0.0` WebGL2->DOM renderer & native DEC 2026, sampled `docs/reference/target.png` tokens).
