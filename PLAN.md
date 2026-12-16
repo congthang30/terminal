@@ -101,7 +101,7 @@ Pixel verification reference: `docs/reference/target.png` (`1672x941`). All valu
 | Command / Channel | Request Payload | Response / Stream |
 | --- | --- | --- |
 | `pty_spawn` | `{ paneId, cols, rows, cwd?, shell?, startupCmd?, onOutput: Channel<InvokeResponseBody> }` | `{ pid: u32 }` |
-| `pty_write` | `{ paneId, data: Vec<u8> }` (raw binary body via `ArrayBuffer` / `Uint8Array`) | `()` |
+| `pty_write` | Raw binary body (`Uint8Array` / `InvokeBody::Raw`) + header `x-pane-id` | `()` |
 | `pty_resize` | `{ paneId, cols: u16, rows: u16 }` | `()` |
 | `pty_kill` | `{ paneId }` | `()` |
 | `pty_has_foreground_jobs` | `{ paneIds?: string[] }` | `{ busyPaneIds: string[] }` |
@@ -234,14 +234,14 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, window launches and matches `docs/reference/target.png` visually.
 - **Verify**: Run `npm run tauri:dev` (or with `WEBKIT_DISABLE_DMABUF_RENDERER=1`); capture window screenshot and compare side-by-side against `docs/reference/target.png`; drag topbar and resize all 8 edges.
 
-### M1: One real PTY pane — Status: `Not started`
+### M1: One real PTY pane — Status: `Done (IME/Shift+Enter/WebGL live checks: NEEDS HUMAN VERIFICATION)`
 - **Goal**: Full-fidelity single PTY pane (`xterm.js 6.0.0` <-> `portable-pty` over binary Tauri `Channel`).
 - **Deliverables**: `pty/{mod,session,platform}.rs`, `commands.rs`, `error.rs`, `logging.rs`, `ipc.ts`, `components/pane.ts` with WebGL2 -> DOM fallback, resize, IME, `Shift+Enter`, copy/paste, links, exit/restart banner.
 - **Tasks**:
-  - [ ] Implement `pty/platform.rs` (Unix PGID kill/reap, `tcgetpgrp`), `pty/session.rs` (reader thread + batched binary `Channel`), and `pty/mod.rs`
-  - [ ] Wire `pty_spawn`, `pty_write`, `pty_resize`, `pty_kill`, `pty_has_foreground_jobs` in `commands.rs`
-  - [ ] Mount `xterm.js` in `pane.ts` with `@xterm/addon-webgl` (fallback to DOM), `fit`, `web-links`, `10_000` scrollback, `allowTransparency: true`
-  - [ ] Implement `Shift+Enter` (`\x1b\r`), `Ctrl+Shift+C/V`, middle-click paste, IME composition passthrough, debounced `ResizeObserver` -> `SIGWINCH`, and inline exit/restart banner
+  - [x] Implement `pty/platform.rs` (Unix PGID kill/reap, `tcgetpgrp`), `pty/session.rs` (reader thread + batched binary `Channel`), and `pty/mod.rs`
+  - [x] Wire `pty_spawn`, `pty_write`, `pty_resize`, `pty_kill`, `pty_has_foreground_jobs` in `commands.rs`
+  - [x] Mount `xterm.js` in `pane.ts` with `@xterm/addon-webgl` (fallback to DOM), `fit`, `web-links`, `10_000` scrollback, `allowTransparency: true`
+  - [ ] Implement `Shift+Enter` (`\x1b\r`), `Ctrl+Shift+C/V`, middle-click paste, IME composition passthrough, debounced `ResizeObserver` -> `SIGWINCH`, and inline exit/restart banner (code implemented; PTY resize/exit/orphan/flood verified by Rust integration tests & 463ms live WebView spawn; live Telex IME & `Shift+Enter` inside `claude`/`codex`: NEEDS HUMAN VERIFICATION)
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, zero orphans on close, verified live with `claude`, `codex`, `stty size`, truecolor, `yes`, and `"Tiếng Việt"`.
 - **Verify**: Launch app, run `stty size` before/after window resize, type `"Tiếng Việt"` via Telex, run `claude` and `codex` (test `Shift+Enter` newline), run `printf` 24-bit gradient, test `exit 42` -> press Enter to restart, check `pgrep` after close.
 
@@ -309,6 +309,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Completed M1 real PTY pane (`pty/{mod,session,platform}.rs`, `commands.rs`, `error.rs`, `state.rs`, `ipc.ts`, `pane.ts`, `pane-terminal.ts`); updated IPC `pty_write` to raw binary + `x-pane-id`; 3 live PTY tests pass (`stty size`, `exit 42`, zero-orphan PGID kill, `yes` burst batching) and WebView spawned PTY in 463ms.
 - 2026-12-16: Completed M0 scaffold & static UI (`scripts/check.sh` passed, `npm install --no-bin-links` verified on `exfat`, JetBrains Mono Latin+Vietnamese + Symbols Nerd Font Mono bundled, binary launches cleanly on Wayland; visual pixel-match marked NEEDS HUMAN VERIFICATION).
 - 2026-12-16: Added `docs/CODING_RULES.md` and executable lint/format/check configs (`src-tauri/Cargo.toml`, `rustfmt.toml`, `tsconfig.json`, `biome.json`, `scripts/check.sh`); locked Biome `2.6.11` in Decisions; updated `AGENTS.md`/`CLAUDE.md`.
 - 2026-12-16: Plan created (verified `exfat`/`btrfs` mounts, latest crate/npm versions, `@xterm/xterm 6.0.0` WebGL2->DOM renderer & native DEC 2026, sampled `docs/reference/target.png` tokens).

@@ -1,0 +1,157 @@
+use serde::Serialize;
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::error::AppError;
+use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
+use crate::state::AppState;
+
+const PTY_EXIT_EVENT: &str = "pty:exit";
+const PANE_ID_HEADER: &str = "x-pane-id";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpawnResponse {
+    pub pid: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForegroundJobsResponse {
+    pub busy_pane_ids: Vec<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PtyExitPayload {
+    pane_id: String,
+    exit_code: Option<u32>,
+}
+
+struct TauriPtySink {
+    app_handle: AppHandle,
+    channel: Channel<InvokeResponseBody>,
+}
+
+impl PtyEventSink for TauriPtySink {
+    fn send_output(&self, bytes: Vec<u8>) -> bool {
+        self.channel.send(InvokeResponseBody::Raw(bytes)).is_ok()
+    }
+
+    fn send_exit(&self, pane_id: &PaneId, exit_code: Option<u32>) {
+        let payload = PtyExitPayload {
+            pane_id: pane_id.as_str().to_string(),
+            exit_code,
+        };
+        if let Err(err) = self.app_handle.emit(PTY_EXIT_EVENT, payload) {
+            tracing::warn!(pane_id = %pane_id.as_str(), error = %err, "failed to emit pty:exit");
+        }
+    }
+}
+
+#[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "WHY: Tauri command arguments map 1:1 to IPC contract in PLAN.md section 4"
+)]
+pub fn pty_spawn(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+    pane_id: String,
+    cols: u16,
+    rows: u16,
+    cwd: Option<String>,
+    shell: Option<String>,
+    startup_cmd: Option<String>,
+    on_output: Channel<InvokeResponseBody>,
+) -> Result<SpawnResponse, AppError> {
+    let parsed_id = PaneId::parse(pane_id)?;
+    let sink = TauriPtySink {
+        app_handle,
+        channel: on_output,
+    };
+    let params = PtySpawnParams {
+        pane_id: parsed_id,
+        cols,
+        rows,
+        cwd,
+        shell,
+        startup_cmd,
+    };
+    let mut manager = state
+        .pty_manager
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
+    let pid = manager.spawn(params, sink)?;
+    Ok(SpawnResponse { pid })
+}
+
+#[tauri::command]
+pub fn pty_write(request: Request<'_>, state: State<'_, AppState>) -> Result<(), AppError> {
+    let raw_id = request
+        .headers()
+        .get(PANE_ID_HEADER)
+        .and_then(|val| val.to_str().ok())
+        .ok_or_else(|| AppError::Validation("missing x-pane-id header".to_string()))?;
+    let pane_id = PaneId::parse(raw_id.to_string())?;
+    let bytes = match request.body() {
+        InvokeBody::Raw(raw) => raw.as_slice(),
+        InvokeBody::Json(_) => {
+            return Err(AppError::Validation(
+                "pty_write expects raw binary body".to_string(),
+            ));
+        }
+    };
+    let mut manager = state
+        .pty_manager
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
+    manager.write(&pane_id, bytes)
+}
+
+#[tauri::command]
+pub fn pty_resize(
+    state: State<'_, AppState>,
+    pane_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), AppError> {
+    let parsed_id = PaneId::parse(pane_id)?;
+    let mut manager = state
+        .pty_manager
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
+    manager.resize(&parsed_id, cols, rows)
+}
+
+#[tauri::command]
+pub fn pty_kill(state: State<'_, AppState>, pane_id: String) -> Result<(), AppError> {
+    let parsed_id = PaneId::parse(pane_id)?;
+    let mut manager = state
+        .pty_manager
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
+    manager.kill(&parsed_id)
+}
+
+#[tauri::command]
+pub fn pty_has_foreground_jobs(
+    state: State<'_, AppState>,
+    pane_ids: Option<Vec<String>>,
+) -> Result<ForegroundJobsResponse, AppError> {
+    let filter = match pane_ids {
+        Some(raw_ids) => Some(
+            raw_ids
+                .into_iter()
+                .map(PaneId::parse)
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        None => None,
+    };
+    let manager = state
+        .pty_manager
+        .lock()
+        .map_err(|err| AppError::PtyIo(format!("pty lock poisoned: {err}")))?;
+    let busy_pane_ids = manager.busy_pane_ids(filter.as_deref());
+    Ok(ForegroundJobsResponse { busy_pane_ids })
+}

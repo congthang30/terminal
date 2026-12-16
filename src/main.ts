@@ -1,11 +1,12 @@
 import "./styles/fonts.css";
 import "./styles/theme.css";
+import "./styles/chrome.css";
 import "./styles/app.css";
 
 import { createStatusbar } from "./components/statusbar";
 import { createTopbar } from "./components/topbar";
 import { closeApplicationWindow, mountWindowChrome } from "./components/window-chrome";
-import { createStaticHomeView } from "./views/home";
+import { createHomeView } from "./views/home";
 
 const DEFAULT_PROFILE_NAME = "Cong Thang IT";
 const DEFAULT_APP_TITLE = "CONG THANG IT";
@@ -34,7 +35,8 @@ function bootstrap(): void {
 
   const workspaceHost = document.createElement("main");
   workspaceHost.className = "workspace-host";
-  workspaceHost.appendChild(createStaticHomeView());
+  const homeView = createHomeView(DEFAULT_WORKSPACE_ROOT);
+  workspaceHost.appendChild(homeView.element);
 
   const statusbar = createStatusbar({
     status: "ready",

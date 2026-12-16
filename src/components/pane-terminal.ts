@@ -1,0 +1,214 @@
+import "@xterm/xterm/css/xterm.css";
+
+import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { type ITheme, Terminal } from "@xterm/xterm";
+
+import {
+  normalizeIpcError,
+  openExternalUrl,
+  ptyWrite,
+  readClipboardText,
+  writeClipboardText,
+} from "../ipc";
+
+const SCROLLBACK_LINES = 10_000;
+const MAX_FRAME_BYTES = 131_072;
+const IME_KEY_CODE = 229;
+const DEFAULT_COLS = 80;
+const DEFAULT_ROWS = 24;
+const DEFAULT_NEWLINE_SEQUENCE = "\x1b\r";
+const ENCODER = new TextEncoder();
+
+export interface TerminalKeyContext {
+  readonly paneId: string;
+  readonly newlineSequence?: string;
+  readonly isGlobalShortcut?: (event: KeyboardEvent) => boolean;
+  readonly getIsExited: () => boolean;
+  readonly onRestart: () => void;
+  readonly onError: (message: string) => void;
+}
+
+export function createXtermInstance(fontSize?: number): Terminal {
+  const computed = getComputedStyle(document.documentElement);
+  const readVar = (name: string, fallback: string): string => {
+    const value = computed.getPropertyValue(name).trim();
+    return value.length > 0 ? value : fallback;
+  };
+  const theme: ITheme = {
+    background: "rgba(0, 0, 0, 0)",
+    foreground: readVar("--text-primary", "#f4f8fa"),
+    cursor: readVar("--accent-cyan", "#22d3ee"),
+    cursorAccent: readVar("--bg-window", "#0c0d11"),
+    selectionBackground: readVar("--bg-active-surface", "rgba(34, 211, 238, 0.25)"),
+  };
+  return new Terminal({
+    allowTransparency: true,
+    cursorBlink: true,
+    scrollback: SCROLLBACK_LINES,
+    fontFamily: readVar("--font-mono", "monospace"),
+    fontSize: fontSize ?? Number.parseInt(readVar("--font-size-term", "13"), 10),
+    theme,
+  });
+}
+
+export function loadTerminalAddons(
+  terminal: Terminal,
+  paneId: string,
+  isDomRendererForced: boolean,
+  onError: (message: string) => void,
+): { fitAddon: FitAddon; webglAddon: WebglAddon | null } {
+  const fitAddon = new FitAddon();
+  const webLinksAddon = new WebLinksAddon((_event, uri) => {
+    void openExternalUrl(uri).catch((error) => {
+      onError(`Failed to open link: ${normalizeIpcError(error).message}`);
+    });
+  });
+  terminal.loadAddon(fitAddon);
+  terminal.loadAddon(webLinksAddon);
+  const webglAddon = isDomRendererForced ? null : attachWebglWithFallback(terminal, paneId);
+  return { fitAddon, webglAddon };
+}
+
+function attachWebglWithFallback(terminal: Terminal, paneId: string): WebglAddon | null {
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => {
+      console.warn(`[ct-terminal] WebGL context lost on ${paneId}; falling back to DOM renderer`);
+      webgl.dispose();
+    });
+    terminal.loadAddon(webgl);
+    return webgl;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`[ct-terminal] WebGL init failed on ${paneId} (${reason}); using DOM renderer`);
+    return null;
+  }
+}
+
+export function attachTerminalKeyHandler(terminal: Terminal, ctx: TerminalKeyContext): void {
+  const newlineSeq = ctx.newlineSequence ?? DEFAULT_NEWLINE_SEQUENCE;
+  terminal.attachCustomKeyEventHandler((event) => {
+    if (event.isComposing || event.keyCode === IME_KEY_CODE) {
+      return true;
+    }
+    if (ctx.getIsExited() && event.type === "keydown" && event.key === "Enter") {
+      event.preventDefault();
+      ctx.onRestart();
+      return false;
+    }
+    if (ctx.isGlobalShortcut?.(event)) {
+      return false;
+    }
+    if (isShiftEnter(event)) {
+      return handleShiftEnter(event, ctx.paneId, newlineSeq, ctx.onError);
+    }
+    return handleClipboardShortcut(event, terminal, ctx.onError);
+  });
+}
+
+function isShiftEnter(event: KeyboardEvent): boolean {
+  return (
+    event.key === "Enter" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+  );
+}
+
+function handleShiftEnter(
+  event: KeyboardEvent,
+  paneId: string,
+  newlineSeq: string,
+  onError: (message: string) => void,
+): boolean {
+  if (event.type === "keydown") {
+    event.preventDefault();
+    void ptyWrite(paneId, ENCODER.encode(newlineSeq)).catch((error) => {
+      onError(normalizeIpcError(error).message);
+    });
+  }
+  return false;
+}
+
+function handleClipboardShortcut(
+  event: KeyboardEvent,
+  terminal: Terminal,
+  onError: (message: string) => void,
+): boolean {
+  if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) {
+    return true;
+  }
+  const upperKey = event.key.toUpperCase();
+  if (upperKey === "C" && terminal.hasSelection()) {
+    if (event.type === "keydown") {
+      void writeClipboardText(terminal.getSelection()).catch((error) => {
+        onError(normalizeIpcError(error).message);
+      });
+    }
+    return false;
+  }
+  if (upperKey === "V") {
+    if (event.type === "keydown") {
+      void pasteClipboardIntoTerminal(terminal, onError);
+    }
+    return false;
+  }
+  return true;
+}
+
+export async function pasteClipboardIntoTerminal(
+  terminal: Terminal,
+  onError: (message: string) => void,
+): Promise<void> {
+  try {
+    const text = await readClipboardText();
+    if (text.length > 0) {
+      terminal.paste(text);
+    }
+  } catch (error) {
+    onError(normalizeIpcError(error).message);
+  }
+}
+
+export function drainOutputFrame(
+  terminal: Terminal,
+  queue: Uint8Array[],
+  reschedule: () => void,
+): void {
+  let bytesWritten = 0;
+  while (queue.length > 0 && bytesWritten < MAX_FRAME_BYTES) {
+    const chunk = queue.shift();
+    if (chunk === undefined) {
+      break;
+    }
+    terminal.write(chunk);
+    bytesWritten += chunk.byteLength;
+  }
+  if (queue.length > 0) {
+    reschedule();
+  }
+}
+
+export function fitAndReadDims(
+  fitAddon: FitAddon,
+  terminal: Terminal,
+): { cols: number; rows: number } {
+  try {
+    fitAddon.fit();
+  } catch (error) {
+    if (terminal.cols <= 0 || terminal.rows <= 0) {
+      console.warn(`[ct-terminal] fit deferred: ${String(error)}`);
+    }
+  }
+  return {
+    cols: Math.max(1, terminal.cols || DEFAULT_COLS),
+    rows: Math.max(1, terminal.rows || DEFAULT_ROWS),
+  };
+}
+
+export function encodeBinaryString(data: string): Uint8Array {
+  const bytes = new Uint8Array(data.length);
+  for (let index = 0; index < data.length; index += 1) {
+    bytes[index] = data.charCodeAt(index) & 0xff;
+  }
+  return bytes;
+}
