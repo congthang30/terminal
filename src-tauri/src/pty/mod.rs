@@ -247,6 +247,11 @@ mod tests {
         assert_eq!(manager.busy_pane_ids(None), vec!["pane-test-kill"]);
 
         manager.kill(&pane_id).unwrap();
+        assert_eq!(
+            *state.exit_code.lock().unwrap(),
+            None,
+            "intentional kill must not emit stale pty:exit event"
+        );
 
         let pgrep = Command::new("pgrep")
             .args(["-f", &format!("sleep {marker}")])

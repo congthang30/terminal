@@ -29,6 +29,7 @@ pub struct PtySession {
     writer: Box<dyn Write + Send>,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     is_exited: Arc<AtomicBool>,
+    is_terminating: Arc<AtomicBool>,
     reader_handle: Option<JoinHandle<()>>,
     batcher_handle: Option<JoinHandle<()>>,
     last_size: (u16, u16),
@@ -57,6 +58,7 @@ impl PtySession {
 
         let child_arc = Arc::new(Mutex::new(child));
         let is_exited = Arc::new(AtomicBool::new(false));
+        let is_terminating = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(CHANNEL_QUEUE_CAPACITY);
         let sink_arc = Arc::new(sink);
         let batcher_handle = spawn_batcher_thread(rx, Arc::clone(&sink_arc));
@@ -66,6 +68,7 @@ impl PtySession {
             tx,
             Arc::clone(&child_arc),
             Arc::clone(&is_exited),
+            Arc::clone(&is_terminating),
             sink_arc,
         );
         tracing::info!(pane_id = %params.pane_id.as_str(), pid = shell_pid, "spawned PTY");
@@ -76,6 +79,7 @@ impl PtySession {
             writer,
             child: child_arc,
             is_exited,
+            is_terminating,
             reader_handle: Some(reader_handle),
             batcher_handle: Some(batcher_handle),
             last_size: (params.cols, params.rows),
@@ -125,6 +129,7 @@ impl PtySession {
     }
 
     pub fn terminate(mut self) {
+        self.is_terminating.store(true, Ordering::Release);
         let fg_pgid = self.master.process_group_leader();
         if self.shell_pid > 0 && !self.is_exited.load(Ordering::Acquire) {
             platform::terminate_process_groups(self.shell_pid, fg_pgid);
@@ -259,6 +264,7 @@ fn spawn_reader_thread<S: PtyEventSink>(
     tx: SyncSender<Vec<u8>>,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     is_exited: Arc<AtomicBool>,
+    is_terminating: Arc<AtomicBool>,
     sink: Arc<S>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
@@ -275,6 +281,9 @@ fn spawn_reader_thread<S: PtyEventSink>(
             .and_then(|mut guard| guard.wait().ok())
             .map(|status| status.exit_code());
         is_exited.store(true, Ordering::Release);
+        if is_terminating.load(Ordering::Acquire) {
+            return;
+        }
         tracing::info!(pane_id = %pane_id.as_str(), ?exit_code, "PTY exited");
         sink.send_exit(&pane_id, exit_code);
     })

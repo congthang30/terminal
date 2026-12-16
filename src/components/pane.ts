@@ -29,6 +29,7 @@ export interface PaneMountOptions {
   readonly newlineSequence?: string;
   readonly isGlobalShortcut?: (event: KeyboardEvent) => boolean;
   readonly onFocusRequest: (paneId: string) => void;
+  readonly onSpawnSuccess?: (paneId: string) => void;
   readonly onStatusError?: (paneId: string, message: string) => void;
 }
 
@@ -109,6 +110,7 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
           scheduleDrain();
         },
       });
+      options.onSpawnSuccess?.(options.paneId);
     } catch (error) {
       const ipcError = normalizeIpcError(error);
       showExitBanner(bannerElement, `spawn failed: ${ipcError.message}`);
