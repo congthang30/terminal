@@ -10,6 +10,7 @@ import {
 import {
   attachTerminalKeyHandler,
   attachZoomWheelListener,
+  buildXtermThemeFromCss,
   createXtermInstance,
   drainOutputFrame,
   encodeBinaryString,
@@ -56,6 +57,7 @@ export interface PaneController {
   setIcon: (icon: PaneIconId) => void;
   setWatermark: (watermark: WatermarkId) => void;
   setFontSize: (fontSize: number) => void;
+  refreshTheme: () => void;
   fit: () => void;
   handleProcessExit: (exitCode: number | null) => void;
   restart: () => Promise<void>;
@@ -246,6 +248,9 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
     setFontSize: (fontSize: number) => {
       terminal.options.fontSize = fontSize;
       triggerFit();
+    },
+    refreshTheme: () => {
+      terminal.options.theme = buildXtermThemeFromCss();
     },
     fit: triggerFit,
     handleProcessExit: (exitCode: number | null) => {

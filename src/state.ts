@@ -1,6 +1,7 @@
 import type { PaneIconId, WatermarkId } from "./assets/icons";
 import type { LayoutPreset } from "./layout";
 import { DEFAULT_SHORTCUTS, type ShortcutMap } from "./shortcuts";
+import { DEFAULT_THEME_ID } from "./themes";
 
 export interface PaneMetadata {
   readonly id: string;
@@ -31,6 +32,7 @@ export interface AppStateModel {
   isZoomed: boolean;
   isDomRendererForced: boolean;
   fontSize: number;
+  themeId: string;
   shortcuts: ShortcutMap;
   panes: PaneMetadata[];
 }
@@ -64,6 +66,7 @@ export function createInitialAppState(): AppStateModel {
     isZoomed: false,
     isDomRendererForced: false,
     fontSize: 13,
+    themeId: DEFAULT_THEME_ID,
     shortcuts: { ...DEFAULT_SHORTCUTS },
     panes,
   };

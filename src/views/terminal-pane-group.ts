@@ -32,6 +32,7 @@ export interface TerminalPaneGroupHandle {
   setFocused: (isFocused: boolean) => void;
   setCanCloseLastTab: (canClose: boolean) => void;
   setFontSize: (fontSize: number) => void;
+  refreshTheme: () => void;
   fit: () => void;
   focus: () => void;
   handlePtyExit: (paneId: string, exitCode: number | null) => boolean;
@@ -195,6 +196,11 @@ export function createTerminalPaneGroup(
         tab.controller.setFontSize(nextSize);
       }
     },
+    refreshTheme: () => {
+      for (const tab of tabs) {
+        tab.controller.refreshTheme();
+      }
+    },
     fit: () => {
       const active = tabs.find((item) => item.id === activeTabId);
       active?.controller.fit();
@@ -242,17 +248,14 @@ function buildGroupShell(): {
   tabbar.className = "term-tabbar";
   tabbar.setAttribute("role", "tablist");
   tabbar.dataset.canClose = "false";
-
   const tablist = document.createElement("div");
   tablist.className = "term-tablist";
-
   const addButton = document.createElement("button");
   addButton.type = "button";
   addButton.className = "term-tab-add";
   addButton.title = "New tab in this terminal";
   addButton.setAttribute("aria-label", "New tab in this terminal");
   addButton.innerHTML = UI_ICONS.plus;
-
   tabbar.append(tablist, addButton);
   const stage = document.createElement("div");
   stage.className = "term-stage";
@@ -271,11 +274,9 @@ function createTabPill(
   pill.setAttribute("aria-selected", String(isActive));
   pill.dataset.active = String(isActive);
   pill.title = title;
-
   const titleEl = document.createElement("span");
   titleEl.className = "term-tab-title";
   titleEl.textContent = title;
-
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "term-tab-close";
@@ -286,7 +287,6 @@ function createTabPill(
     event.stopPropagation();
     onClose();
   });
-
   pill.addEventListener("click", () => onSelect());
   pill.addEventListener("auxclick", (event) => {
     if (event.button === 1) {

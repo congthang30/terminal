@@ -24,6 +24,7 @@ export interface TerminalViewHandle {
   setLayoutPreset: (preset: LayoutPreset) => void;
   getLayoutPreset: () => LayoutPreset;
   setFontSize: (fontSize: number) => void;
+  refreshTheme: () => void;
   setWorkspaceRoot: (nextRoot: string) => void;
   dispose: () => Promise<void>;
 }
@@ -230,6 +231,11 @@ export function createTerminalView(
       fontSize = nextSize;
       for (const group of groups.values()) {
         group.setFontSize(nextSize);
+      }
+    },
+    refreshTheme: () => {
+      for (const group of groups.values()) {
+        group.refreshTheme();
       }
     },
     setWorkspaceRoot: (nextRoot: string) => {

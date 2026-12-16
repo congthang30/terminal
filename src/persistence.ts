@@ -38,6 +38,9 @@ export function applyConfigToState(state: AppStateModel, config: AppConfigDto): 
   state.avatarPath = config.avatarPath;
   state.workspaceRoot = config.workspaceRoot;
   state.fontSize = config.fontSize;
+  if (typeof config.theme === "string" && config.theme.trim().length > 0) {
+    state.themeId = config.theme.trim();
+  }
   state.isDomRendererForced = config.forceDomRenderer;
   state.shortcuts = { ...config.shortcuts };
   state.workspaces =
@@ -61,6 +64,9 @@ export function applySessionToState(state: AppStateModel, session: SessionStateD
   state.mainSplitRatio = session.mainSplitRatio;
   if (typeof session.fontSize === "number" && session.fontSize >= 8 && session.fontSize <= 48) {
     state.fontSize = session.fontSize;
+  }
+  if (typeof session.theme === "string" && session.theme.trim().length > 0) {
+    state.themeId = session.theme.trim();
   }
   state.panes = session.panes.map(
     (saved): PaneMetadata => ({
@@ -88,6 +94,7 @@ export function buildSessionPayload(state: AppStateModel): SessionStateDto {
     mainSplitRatio: state.mainSplitRatio,
     focusedPaneId: state.focusedPaneId,
     fontSize: state.fontSize,
+    theme: state.themeId,
     panes: state.panes.map((pane, index) => ({
       id: pane.id,
       title: pane.title,

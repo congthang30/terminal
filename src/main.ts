@@ -7,6 +7,7 @@ import "./styles/views.css";
 import "./styles/files.css";
 import "./styles/git.css";
 import "./styles/terminal-tabs.css";
+import "./styles/menu.css";
 
 import { createAgentPicker } from "./components/agent-picker";
 import { showCloseConfirmationDialog } from "./components/confirm-close";
@@ -29,10 +30,12 @@ import { createDebouncedSessionSaver, hydrateStateFromDisk } from "./persistence
 import { wireGlobalShortcuts } from "./shortcut-router";
 import { matchGlobalShortcut } from "./shortcuts";
 import { createInitialAppState } from "./state";
+import { applyThemeById } from "./themes";
 import { createDockerView, type DockerViewHandle } from "./views/docker";
 import { createFilesView, type FilesViewHandle } from "./views/files";
 import { createGitView, type GitViewHandle } from "./views/git";
 import { createHomeView, type HomeViewHandle } from "./views/home";
+import { createMenuView, type MenuViewHandle } from "./views/menu";
 import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
 import { createPortsView, type PortsViewHandle } from "./views/ports";
 import { createTerminalView, type TerminalViewHandle } from "./views/terminal";
@@ -47,6 +50,7 @@ async function bootstrap(): Promise<void> {
 
   const state = createInitialAppState();
   await hydrateStateFromDisk(state);
+  applyThemeById(state.themeId);
   const sessionSaver = createDebouncedSessionSaver(state);
 
   const frame = document.createElement("div");
@@ -77,6 +81,22 @@ async function bootstrap(): Promise<void> {
   });
   const dockerView: DockerViewHandle = createDockerView();
   const portsView: PortsViewHandle = createPortsView();
+  const menuView: MenuViewHandle = createMenuView(state.themeId, (nextThemeId) => {
+    state.themeId = nextThemeId;
+    applyThemeById(nextThemeId);
+    homeView.refreshTheme();
+    terminalView.refreshTheme();
+    sessionSaver.schedule();
+  });
+
+  const viewMap = new Map<string, { show: () => void; hide: () => void }>([
+    ["files", filesView],
+    ["git", gitView],
+    ["terminal", terminalView],
+    ["docker", dockerView],
+    ["ports", portsView],
+    ["menu", menuView],
+  ]);
 
   const selectView = (viewId: string): void => {
     const tab = NAV_TABS.find((item) => item.id === viewId);
@@ -86,11 +106,9 @@ async function bootstrap(): Promise<void> {
     state.activeViewId = tab.id;
     topbar.setActiveView(tab.id);
     placeholderView.hide();
-    filesView.hide();
-    gitView.hide();
-    terminalView.hide();
-    dockerView.hide();
-    portsView.hide();
+    for (const view of viewMap.values()) {
+      view.hide();
+    }
     if (tab.id === "home") {
       homeView.element.hidden = false;
       homeView.fitAll();
@@ -98,24 +116,9 @@ async function bootstrap(): Promise<void> {
       return;
     }
     homeView.element.hidden = true;
-    if (tab.id === "files") {
-      filesView.show();
-      return;
-    }
-    if (tab.id === "git") {
-      gitView.show();
-      return;
-    }
-    if (tab.id === "terminal") {
-      terminalView.show();
-      return;
-    }
-    if (tab.id === "docker") {
-      dockerView.show();
-      return;
-    }
-    if (tab.id === "ports") {
-      portsView.show();
+    const target = viewMap.get(tab.id);
+    if (target !== undefined) {
+      target.show();
       return;
     }
     placeholderView.show(tab.digit, tab.label);
@@ -213,6 +216,7 @@ async function bootstrap(): Promise<void> {
     terminalView.element,
     dockerView.element,
     portsView.element,
+    menuView.element,
     placeholderView.element,
   );
 

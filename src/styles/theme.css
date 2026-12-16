@@ -1,42 +1,42 @@
-/* Design tokens sampled from docs/reference/target.png (1672x941) */
+/* Design tokens — default theme: Nord (switchable live in 0 · Menu) */
 :root {
   /* Backgrounds */
-  --bg-window: #0c0d11;
-  --bg-pane-header: #0c0d11;
-  --bg-overlay: #11151c;
+  --bg-window: #2e3440;
+  --bg-pane-header: #292e39;
+  --bg-overlay: #3b4252;
   --bg-backdrop: rgba(4, 6, 10, 0.72);
-  --bg-hover: rgba(34, 211, 238, 0.08);
-  --bg-active-surface: rgba(34, 211, 238, 0.14);
+  --bg-hover: rgba(136, 192, 208, 0.1);
+  --bg-active-surface: rgba(136, 192, 208, 0.18);
   --bg-danger-surface: rgba(239, 68, 68, 0.16);
   --bg-diff-add: rgba(74, 222, 128, 0.12);
   --bg-diff-del: rgba(248, 113, 113, 0.12);
   --bg-transparent: transparent;
 
   /* Accents & Borders */
-  --accent-cyan: #22d3ee;
-  --accent-cyan-bright: #5ef2ff;
-  --border-cyan: #1b9bb5;
-  --border-focused: #4fd1e5;
-  --border-unfocused: #2d4a54;
-  --border-subtle: #2a3038;
-  --border-window-outer: rgba(79, 209, 229, 0.35);
+  --accent-cyan: #88c0d0;
+  --accent-cyan-bright: #a3d5e5;
+  --border-cyan: #5e81ac;
+  --border-focused: #88c0d0;
+  --border-unfocused: #434c5e;
+  --border-subtle: #3b4252;
+  --border-window-outer: rgba(136, 192, 208, 0.42);
   --border-width-thin: 1px;
 
   /* Glows & Shadows */
-  --glow-focused: 0 0 10px rgba(34, 211, 238, 0.22);
-  --glow-window: inset 0 0 0 1px rgba(79, 209, 229, 0.22);
-  --glow-status-ready: 0 0 8px rgba(34, 211, 238, 0.55);
+  --glow-focused: 0 0 10px rgba(136, 192, 208, 0.22);
+  --glow-window: inset 0 0 0 1px rgba(136, 192, 208, 0.24);
+  --glow-status-ready: 0 0 8px rgba(136, 192, 208, 0.55);
   --glow-status-busy: 0 0 8px rgba(245, 158, 11, 0.55);
   --glow-status-error: 0 0 8px rgba(239, 68, 68, 0.55);
   --shadow-popover: 0 12px 28px rgba(0, 0, 0, 0.55);
 
   /* Text */
-  --text-primary: #f4f8fa;
-  --text-muted: #9bb0b8;
-  --text-dim: #64748b;
+  --text-primary: #eceff4;
+  --text-muted: #b8c2d1;
+  --text-dim: #7b88a1;
 
   /* Status */
-  --status-ready: #22d3ee;
+  --status-ready: #88c0d0;
   --status-busy: #f59e0b;
   --status-error: #ef4444;
 
@@ -50,23 +50,23 @@
   --syn-property: #9cdcfe;
   --syn-tag: #569cd6;
 
-  /* Terminal 16-color ANSI palette (vivid modern dark) */
-  --ansi-black: #1e2430;
-  --ansi-red: #f87171;
-  --ansi-green: #4ade80;
-  --ansi-yellow: #facc15;
-  --ansi-blue: #60a5fa;
-  --ansi-magenta: #c084fc;
-  --ansi-cyan: #22d3ee;
-  --ansi-white: #e2e8f0;
-  --ansi-bright-black: #64748b;
-  --ansi-bright-red: #fca5a5;
-  --ansi-bright-green: #86efac;
-  --ansi-bright-yellow: #fde047;
-  --ansi-bright-blue: #93c5fd;
-  --ansi-bright-magenta: #d8b4fe;
-  --ansi-bright-cyan: #67e8f9;
-  --ansi-bright-white: #f8fafc;
+  /* Terminal 16-color ANSI palette (Nord default) */
+  --ansi-black: #3b4252;
+  --ansi-red: #bf616a;
+  --ansi-green: #a3be8c;
+  --ansi-yellow: #ebcb8b;
+  --ansi-blue: #81a1c1;
+  --ansi-magenta: #b48ead;
+  --ansi-cyan: #88c0d0;
+  --ansi-white: #e5e9f0;
+  --ansi-bright-black: #4c566a;
+  --ansi-bright-red: #d08770;
+  --ansi-bright-green: #b5d29c;
+  --ansi-bright-yellow: #f3d9a4;
+  --ansi-bright-blue: #8fbcbb;
+  --ansi-bright-magenta: #c8a5c3;
+  --ansi-bright-cyan: #9ad2e1;
+  --ansi-bright-white: #eceff4;
 
   /* Opacity */
   --watermark-opacity: 0.06;

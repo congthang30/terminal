@@ -33,43 +33,52 @@ export interface TerminalKeyContext {
   readonly onError: (message: string) => void;
 }
 
-export function createXtermInstance(fontSize?: number): Terminal {
+export function buildXtermThemeFromCss(): ITheme {
   const computed = getComputedStyle(document.documentElement);
   const readVar = (name: string, fallback: string): string => {
     const value = computed.getPropertyValue(name).trim();
     return value.length > 0 ? value : fallback;
   };
-  const theme: ITheme = {
+  return {
     background: "rgba(0, 0, 0, 0)",
-    foreground: readVar("--text-primary", "#f4f8fa"),
-    cursor: readVar("--accent-cyan", "#22d3ee"),
-    cursorAccent: readVar("--bg-window", "#0c0d11"),
-    selectionBackground: readVar("--bg-active-surface", "rgba(34, 211, 238, 0.25)"),
-    black: readVar("--ansi-black", "#1e2430"),
-    red: readVar("--ansi-red", "#f87171"),
-    green: readVar("--ansi-green", "#4ade80"),
-    yellow: readVar("--ansi-yellow", "#facc15"),
-    blue: readVar("--ansi-blue", "#60a5fa"),
-    magenta: readVar("--ansi-magenta", "#c084fc"),
-    cyan: readVar("--ansi-cyan", "#22d3ee"),
-    white: readVar("--ansi-white", "#e2e8f0"),
-    brightBlack: readVar("--ansi-bright-black", "#64748b"),
-    brightRed: readVar("--ansi-bright-red", "#fca5a5"),
-    brightGreen: readVar("--ansi-bright-green", "#86efac"),
-    brightYellow: readVar("--ansi-bright-yellow", "#fde047"),
-    brightBlue: readVar("--ansi-bright-blue", "#93c5fd"),
-    brightMagenta: readVar("--ansi-bright-magenta", "#d8b4fe"),
-    brightCyan: readVar("--ansi-bright-cyan", "#67e8f9"),
-    brightWhite: readVar("--ansi-bright-white", "#f8fafc"),
+    foreground: readVar("--text-primary", "#eceff4"),
+    cursor: readVar("--accent-cyan", "#88c0d0"),
+    cursorAccent: readVar("--bg-window", "#2e3440"),
+    selectionBackground: readVar("--bg-active-surface", "rgba(136, 192, 208, 0.25)"),
+    black: readVar("--ansi-black", "#3b4252"),
+    red: readVar("--ansi-red", "#bf616a"),
+    green: readVar("--ansi-green", "#a3be8c"),
+    yellow: readVar("--ansi-yellow", "#ebcb8b"),
+    blue: readVar("--ansi-blue", "#81a1c1"),
+    magenta: readVar("--ansi-magenta", "#b48ead"),
+    cyan: readVar("--ansi-cyan", "#88c0d0"),
+    white: readVar("--ansi-white", "#e5e9f0"),
+    brightBlack: readVar("--ansi-bright-black", "#4c566a"),
+    brightRed: readVar("--ansi-bright-red", "#d08770"),
+    brightGreen: readVar("--ansi-bright-green", "#b5d29c"),
+    brightYellow: readVar("--ansi-bright-yellow", "#f3d9a4"),
+    brightBlue: readVar("--ansi-bright-blue", "#8fbcbb"),
+    brightMagenta: readVar("--ansi-bright-magenta", "#c8a5c3"),
+    brightCyan: readVar("--ansi-bright-cyan", "#9ad2e1"),
+    brightWhite: readVar("--ansi-bright-white", "#eceff4"),
   };
+}
+
+export function createXtermInstance(fontSize?: number): Terminal {
+  const computed = getComputedStyle(document.documentElement);
+  const fontFamily = computed.getPropertyValue("--font-mono").trim() || "monospace";
+  const defaultSize = Number.parseInt(
+    computed.getPropertyValue("--font-size-term").trim() || "13",
+    10,
+  );
   return new Terminal({
     allowTransparency: true,
     cursorBlink: true,
     drawBoldTextInBrightColors: true,
     scrollback: SCROLLBACK_LINES,
-    fontFamily: readVar("--font-mono", "monospace"),
-    fontSize: fontSize ?? Number.parseInt(readVar("--font-size-term", "13"), 10),
-    theme,
+    fontFamily,
+    fontSize: fontSize ?? defaultSize,
+    theme: buildXtermThemeFromCss(),
   });
 }
 

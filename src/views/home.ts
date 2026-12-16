@@ -35,6 +35,7 @@ export interface HomeViewHandle {
   toggleZoom: () => void;
   adjustFontSize: (delta: number) => void;
   resetFontSize: () => void;
+  refreshTheme: () => void;
   setLayoutPreset: (preset: LayoutPreset) => void;
   reloadFromState: () => Promise<void>;
   fitAll: () => void;
@@ -248,6 +249,11 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
     },
     adjustFontSize: (delta) => applyFontSize(state.fontSize + delta),
     resetFontSize: () => applyFontSize(DEFAULT_FONT_SIZE),
+    refreshTheme: () => {
+      for (const ctrl of controllers.values()) {
+        ctrl.refreshTheme();
+      }
+    },
     setLayoutPreset: (preset) => {
       state.layoutPreset = preset;
       state.isZoomed = false;

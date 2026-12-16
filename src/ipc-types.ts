@@ -55,6 +55,7 @@ export interface AppConfigDto {
   readonly avatarPath: string | null;
   readonly workspaceRoot: string;
   readonly fontSize: number;
+  readonly theme?: string;
   readonly forceDomRenderer: boolean;
   readonly workspaces: readonly WorkspaceProfileDto[];
   readonly shortcuts: ShortcutMap;
@@ -78,6 +79,7 @@ export interface SessionStateDto {
   readonly mainSplitRatio: number;
   readonly focusedPaneId: string;
   readonly fontSize?: number | null;
+  readonly theme?: string | null;
   readonly panes: readonly SavedPaneStateDto[];
 }
 

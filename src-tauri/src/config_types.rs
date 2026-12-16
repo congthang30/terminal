@@ -8,6 +8,7 @@ pub struct AppConfig {
     pub avatar_path: Option<String>,
     pub workspace_root: String,
     pub font_size: u16,
+    pub theme: String,
     pub force_dom_renderer: bool,
     pub workspaces: Vec<WorkspaceProfileConfig>,
     pub shortcuts: ShortcutsConfig,
@@ -80,6 +81,8 @@ pub struct SessionState {
     pub focused_pane_id: String,
     #[serde(default)]
     pub font_size: Option<u16>,
+    #[serde(default)]
+    pub theme: Option<String>,
     pub panes: Vec<SavedPaneState>,
 }
 
@@ -120,6 +123,7 @@ impl Default for AppConfig {
             avatar_path: None,
             workspace_root: root.clone(),
             font_size: 13,
+            theme: "nord".to_string(),
             force_dom_renderer: false,
             workspaces: vec![WorkspaceProfileConfig {
                 name: "Cong Thang IT".to_string(),
@@ -163,6 +167,7 @@ impl SessionState {
             main_split_ratio: 55.0,
             focused_pane_id: focused,
             font_size: Some(config.font_size),
+            theme: Some(config.theme.clone()),
             panes,
         }
     }
