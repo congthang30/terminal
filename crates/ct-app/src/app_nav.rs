@@ -1,13 +1,58 @@
+use std::sync::Arc;
+
+use ct_core::config_types::AppConfig;
 use ct_core::layout::LayoutPreset;
 use ct_core::views::agents::list_agent_presets;
-use gpui::{Context, Window, prelude::*};
+use gpui::{Context, Entity, Window, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::placeholder_view::render_placeholder_view;
 use crate::statusbar::AppStatusLevel;
-use crate::theme::ThemeTokens;
+use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
 use crate::theme_presets::find_theme_preset;
+use crate::views::menu_view::MenuView;
+
+pub(crate) fn build_menu_view(
+    config: &AppConfig,
+    theme_id: &str,
+    theme: &ThemeTokens,
+    cx: &mut Context<CtTerminalApp>,
+) -> Entity<MenuView> {
+    let weak_theme = cx.weak_entity();
+    let weak_save = cx.weak_entity();
+    let cfg = config.clone();
+    let tid = theme_id.to_string();
+    let t = theme.clone();
+    cx.new(|cx| {
+        MenuView::new(
+            cfg,
+            tid,
+            t,
+            Arc::new(move |next_id, cx| {
+                let weak = weak_theme.clone();
+                // WHY: defer avoids re-entrantly updating MenuView while its click listener holds the borrow.
+                cx.defer(move |cx| {
+                    if let Err(err) = weak.update(cx, |app, cx| app.apply_theme(&next_id, cx)) {
+                        tracing::debug!(error = %err, "theme update dropped");
+                    }
+                });
+            }),
+            Arc::new(move |next_cfg, cx| {
+                let weak = weak_save.clone();
+                // WHY: defer avoids re-entrantly borrowing MenuView while save_draft holds &mut self.
+                cx.defer(move |cx| {
+                    if let Err(err) =
+                        weak.update(cx, |app, cx| app.apply_saved_config(next_cfg, cx))
+                    {
+                        tracing::debug!(error = %err, "config save dropped");
+                    }
+                });
+            }),
+            cx,
+        )
+    })
+}
 
 impl CtTerminalApp {
     pub fn select_tab(&mut self, tab: NavTabId, window: &mut Window, cx: &mut Context<Self>) {
@@ -101,6 +146,39 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.menu_view
             .update(cx, |v, cx| v.set_theme(self.theme_id.clone(), next, cx));
+        self.config.theme = self.theme_id.clone();
+        self.mark_session_dirty();
+        cx.notify();
+    }
+
+    pub fn apply_saved_config(&mut self, next: AppConfig, cx: &mut Context<Self>) {
+        let theme_changed = next.theme != self.theme_id;
+        let next_font = next.font_size.clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
+        let font_changed = next_font != self.font_size;
+        self.profile_name = next.profile_name.clone();
+        self.workspace_root = next.workspace_root.clone();
+        self.home_view
+            .update(cx, |h, cx| h.set_shortcuts(next.shortcuts.clone(), cx));
+        self.terminal_view
+            .update(cx, |t, cx| t.set_shortcuts(next.shortcuts.clone(), cx));
+        self.files_view.update(cx, |v, cx| {
+            v.set_workspace_root(next.workspace_root.clone(), cx)
+        });
+        self.git_view.update(cx, |v, cx| {
+            v.set_workspace_root(next.workspace_root.clone(), cx)
+        });
+        self.config = next;
+        if font_changed {
+            self.font_size = next_font;
+            self.home_view
+                .update(cx, |h, cx| h.set_font_size(next_font, cx));
+            self.terminal_view
+                .update(cx, |t, cx| t.set_font_size(next_font, cx));
+        }
+        if theme_changed {
+            let target_theme = self.config.theme.clone();
+            self.apply_theme(&target_theme, cx);
+        }
         self.mark_session_dirty();
         cx.notify();
     }

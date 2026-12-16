@@ -8,7 +8,7 @@ use gpui::{Context, KeyDownEvent, Window};
 use crate::app::CtTerminalApp;
 use crate::home_view::NewPaneSpec;
 use crate::nav::{ActivePopover, NavTabId};
-use crate::theme::{DEFAULT_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE};
+use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE};
 
 impl CtTerminalApp {
     pub fn apply_layout_preset(
@@ -246,9 +246,15 @@ impl CtTerminalApp {
             ShortcutAction::ZoomIn => self.adjust_font_size(1, cx),
             ShortcutAction::ZoomOut => self.adjust_font_size(-1, cx),
             ShortcutAction::ZoomReset => {
-                self.font_size = DEFAULT_TERM_FONT_SIZE;
-                self.home_view.update(cx, |h, cx| h.reset_font_size(cx));
-                self.terminal_view.update(cx, |t, cx| t.reset_font_size(cx));
+                let target = self
+                    .config
+                    .font_size
+                    .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
+                self.font_size = target;
+                self.home_view
+                    .update(cx, |h, cx| h.set_font_size(target, cx));
+                self.terminal_view
+                    .update(cx, |t, cx| t.set_font_size(target, cx));
                 self.mark_session_dirty();
             }
             ShortcutAction::View1 => self.select_tab(NavTabId::Home, window, cx),
@@ -261,6 +267,7 @@ impl CtTerminalApp {
             ShortcutAction::View8 => self.select_tab(NavTabId::Review, window, cx),
             ShortcutAction::View9 => self.select_tab(NavTabId::Agents, window, cx),
             ShortcutAction::View0 => self.select_tab(NavTabId::Menu, window, cx),
+            ShortcutAction::NextWaitingAgent => self.select_tab(NavTabId::Agents, window, cx),
         }
         cx.notify();
     }

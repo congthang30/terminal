@@ -176,3 +176,28 @@ fn resolves_existing_custom_avatar_path_and_ignores_missing() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn validate_config_rejects_invalid_fields_and_shortcut_conflicts() {
+    let mut cfg = AppConfig::default();
+    assert!(validate_config(&cfg).is_ok());
+
+    cfg.profile_name = "   ".to_string();
+    assert!(validate_config(&cfg).is_err());
+
+    cfg = AppConfig::default();
+    cfg.font_size = 64;
+    assert!(validate_config(&cfg).is_err());
+
+    cfg = AppConfig::default();
+    cfg.avatar_path = Some("/nonexistent/avatar-xyz.png".to_string());
+    assert!(validate_config(&cfg).is_err());
+
+    cfg = AppConfig::default();
+    cfg.workspaces.clear();
+    assert!(validate_config(&cfg).is_err());
+
+    cfg = AppConfig::default();
+    cfg.shortcuts.close_pane = cfg.shortcuts.new_pane.clone();
+    assert!(validate_config(&cfg).is_err());
+}

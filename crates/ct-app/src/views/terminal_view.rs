@@ -9,9 +9,7 @@ use ct_core::pty::PaneId;
 use gpui::{Context, FocusHandle, Focusable, MouseButton, Window, div, prelude::*, px};
 
 use crate::home_view::StateChangedCallback;
-use crate::theme::{
-    DEFAULT_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, RADIUS_PANEL, ThemeTokens,
-};
+use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, RADIUS_PANEL, ThemeTokens};
 use crate::views::terminal_group::TerminalPaneGroup;
 use crate::views::terminal_layout::render_terminal_layout_body;
 
@@ -172,10 +170,6 @@ impl TerminalView {
         cx.notify();
     }
 
-    pub fn reset_font_size(&mut self, cx: &mut Context<Self>) {
-        self.set_font_size(DEFAULT_TERM_FONT_SIZE, cx);
-    }
-
     pub fn set_workspace_root(&mut self, root: String) {
         self.workspace_root = root;
     }
@@ -188,6 +182,14 @@ impl TerminalView {
                 .update(cx, |t, cx| t.set_palette(palette.clone(), cx));
         }
         cx.notify();
+    }
+
+    pub fn set_shortcuts(&mut self, shortcuts: ShortcutsConfig, cx: &mut Context<Self>) {
+        self.shortcuts = shortcuts.clone();
+        for tab in self.groups.iter().flat_map(|g| &g.tabs) {
+            tab.terminal
+                .update(cx, |t, _| t.set_shortcuts(shortcuts.clone()));
+        }
     }
 
     pub fn active_focus_handle(&self, cx: &gpui::App) -> Option<FocusHandle> {

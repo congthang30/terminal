@@ -8,6 +8,7 @@ use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 
+use crate::app_nav::build_menu_view;
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
@@ -124,19 +125,7 @@ impl CtTerminalApp {
         let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
-        let app_weak = cx.weak_entity();
-        let menu_view = cx.new(|cx| {
-            MenuView::new(
-                theme_id.clone(),
-                theme.clone(),
-                Arc::new(move |next_id, cx| {
-                    if let Err(err) = app_weak.update(cx, |app, cx| app.apply_theme(&next_id, cx)) {
-                        tracing::debug!(error = %err, "theme update dropped");
-                    }
-                }),
-                cx,
-            )
-        });
+        let menu_view = build_menu_view(&config, &theme_id, &theme, cx);
 
         if let Some(handle) = home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);

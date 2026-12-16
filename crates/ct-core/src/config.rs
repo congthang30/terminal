@@ -6,6 +6,7 @@ use serde::Serialize;
 
 pub use crate::config_types::{AppConfig, SessionState, WorkspaceProfileConfig};
 use crate::error::AppError;
+use crate::shortcuts::find_shortcut_conflicts;
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
 const CONFIG_FILE_NAME: &str = "config.toml";
@@ -192,11 +193,53 @@ pub(crate) fn write_toml_atomic<T: Serialize>(path: &Path, value: &T) -> Result<
         .map_err(|err| AppError::Config(format!("failed to rename {}: {err}", path.display())))
 }
 
-fn validate_config(config: &AppConfig) -> Result<(), AppError> {
+pub fn validate_config(config: &AppConfig) -> Result<(), AppError> {
+    if config.profile_name.trim().is_empty() {
+        return Err(AppError::Validation(
+            "profile name cannot be empty".to_string(),
+        ));
+    }
     if !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&config.font_size) {
         return Err(AppError::Validation(format!(
             "font_size {} must be between {MIN_FONT_SIZE} and {MAX_FONT_SIZE}",
             config.font_size
+        )));
+    }
+    if let Some(raw_avatar) = config.avatar_path.as_deref()
+        && !raw_avatar.trim().is_empty()
+        && resolve_avatar_path(Some(raw_avatar)).is_none()
+    {
+        return Err(AppError::Validation(format!(
+            "avatar file not found: {}",
+            raw_avatar.trim()
+        )));
+    }
+    if config.workspaces.is_empty() {
+        return Err(AppError::Validation(
+            "at least one workspace must be configured".to_string(),
+        ));
+    }
+    for ws in &config.workspaces {
+        if ws.name.trim().is_empty() || ws.root_path.trim().is_empty() {
+            return Err(AppError::Validation(
+                "workspace name and root path cannot be empty".to_string(),
+            ));
+        }
+    }
+    if config.default_panes.is_empty() {
+        return Err(AppError::Validation(
+            "at least one default pane is required".to_string(),
+        ));
+    }
+    if config.default_panes.iter().any(|p| p.ratio <= 0.0) {
+        return Err(AppError::Validation(
+            "default pane ratios must be greater than 0".to_string(),
+        ));
+    }
+    let conflicts = find_shortcut_conflicts(&config.shortcuts);
+    if let Some((a, b, combo)) = conflicts.first() {
+        return Err(AppError::Validation(format!(
+            "shortcut conflict: '{a}' and '{b}' both use {combo}"
         )));
     }
     Ok(())

@@ -276,4 +276,16 @@ impl HomeView {
             cx.notify();
         }
     }
+
+    pub fn set_shortcuts(
+        &mut self,
+        shortcuts: ct_core::config_types::ShortcutsConfig,
+        cx: &mut Context<Self>,
+    ) {
+        self.shortcuts = shortcuts.clone();
+        for pane in &self.panes {
+            pane.terminal
+                .update(cx, |term, _| term.set_shortcuts(shortcuts.clone()));
+        }
+    }
 }

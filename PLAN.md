@@ -66,7 +66,7 @@
 ├── spikes/gpui/                        # Committed G0 feasibility spike (excluded from workspace)
 └── crates/
     ├── ct-core/                        # UI-agnostic backend & domain logic
-    │   └── src/{lib,config,config_types,config_tests,error,layout,layout_tests,logging,opener,shortcuts,syntax,syntax_extra,sysstats}.rs
+    │   └── src/{lib,config,config_types,config_tests,error,layout,layout_tests,logging,opener,shortcuts,shortcuts_edit,syntax,syntax_extra,sysstats}.rs
     │       ├── pty/{mod,platform,session,workers,tests}.rs
     │       └── views/{mod,agents,docker,files,git,git_parse,ports}.rs
     ├── ct-terminal-view/               # alacritty_terminal wrapper + GPUI canvas & IME
@@ -75,7 +75,7 @@
         └── src/
             ├── {main,app,app_nav,app_shortcuts,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
             ├── {home_view,home_actions,home_layout,pane_tile,pane_picker,placeholder_view}.rs
-            └── views/{mod,text_field,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,menu_view}.rs
+            └── views/{mod,text_field,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,menu_view,menu_actions,menu_general,menu_lists,menu_palette,menu_shortcuts}.rs
 ```
 
 ## Risks & Mitigations
@@ -121,7 +121,7 @@
 ### R1–R6 Checklist
 - [x] **R1:** Audit bugs verified on GPUI + regression tests (`status dot`, `unsafe` isolation, FIFO `Shift+Enter`, font zoom sync)
 - [x] **R2:** Per-workspace `sessions/<slug>.toml`, legacy `session.toml` migration, and `4 · Terminal` persistence verified
-- [ ] **R3:** `0 · Menu` full settings editor wired to atomic `save_config`
+- [x] **R3:** `0 · Menu` full settings editor wired to atomic `save_config`
 - [ ] **R4:** `9 · Agents` live agent monitor + jump-to-pane + next-waiting shortcut + hidden-pane alert
 - [ ] **R5:** `8 · Review` read-only uncommitted diff review + hash-invalidated reviewed marks + summary export
 - [ ] **R6:** `5 · Tasks` project task auto-detector + 1-click runner + send-to-pane (per commit `8dd9b0e`)
@@ -142,6 +142,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-16: **R3** — Built full `0 · Menu` settings editor (`menu_view.rs`, `menu_actions.rs`, `menu_general.rs`, `menu_lists.rs`, `menu_palette.rs`, `menu_shortcuts.rs`, `shortcuts_edit.rs`): profile/title/avatar preview & validation, workspace add/remove/default, default panes templates, font size stepper, `force_dom_renderer` override, 44-palette live picker, shortcuts editor with normalized conflict detection & reset-to-default, atomic `save_config`, and live apply across `HomeView`/`TerminalView` (`48` workspace tests green).
 
 - 2026-12-16: **R1/R2** — Synced `PLAN.md` backlog & design notes for GPUI, verified R1 audit bugs (active-view status dot + bg badge, `unsafe` isolation in `pty/platform.rs`, FIFO `Shift+Enter`, font-zoom sync) and R2 persistence (`sessions/<slug>.toml`, legacy `session.toml` auto-migration, `4 · Terminal` state), and added regression tests (`45` workspace tests green).
 

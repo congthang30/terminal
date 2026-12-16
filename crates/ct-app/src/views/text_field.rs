@@ -43,6 +43,16 @@ impl InlineTextField {
         &self.value
     }
 
+    pub fn with_value(mut self, initial: impl Into<String>) -> Self {
+        self.value = initial.into();
+        self
+    }
+
+    pub fn set_value(&mut self, value: String, cx: &mut Context<Self>) {
+        self.value = value;
+        cx.notify();
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.value.clear();
         if let Some(cb) = &self.on_change {

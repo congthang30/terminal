@@ -8,9 +8,7 @@ use gpui::{Context, Entity, FocusHandle, Focusable, MouseButton, Window, div, pr
 
 use crate::home_layout::render_home_layout_body;
 use crate::pane_tile::{HomePaneRecord, PaneTileRenderArgs, render_home_pane_tile};
-use crate::theme::{
-    DEFAULT_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, RADIUS_PANEL, ThemeTokens,
-};
+use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, RADIUS_PANEL, ThemeTokens};
 
 #[derive(Clone)]
 pub struct NewPaneSpec {
@@ -38,7 +36,7 @@ pub struct HomeView {
     pub is_zoomed: bool,
     pub font_size: u16,
     pub workspace_root: String,
-    shortcuts: ShortcutsConfig,
+    pub(crate) shortcuts: ShortcutsConfig,
     pub(crate) theme: ThemeTokens,
     next_seq: u64,
     pub(crate) picker_pane_id: Option<PaneId>,
@@ -164,10 +162,6 @@ impl HomeView {
                 .update(cx, |term, cx| term.set_font_size(f32::from(clamped), cx));
         }
         cx.notify();
-    }
-
-    pub fn reset_font_size(&mut self, cx: &mut Context<Self>) {
-        self.set_font_size(DEFAULT_TERM_FONT_SIZE, cx);
     }
 
     pub fn set_workspace_root(&mut self, next_root: String) {

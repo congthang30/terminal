@@ -46,6 +46,8 @@ pub struct ShortcutsConfig {
     pub copy: String,
     pub paste: String,
     pub newline_sequence: String,
+    #[serde(default = "default_next_waiting_agent")]
+    pub next_waiting_agent: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -138,8 +140,13 @@ impl Default for ShortcutsConfig {
             copy: "Ctrl+Shift+C".to_string(),
             paste: "Ctrl+Shift+V".to_string(),
             newline_sequence: "\u{001b}\r".to_string(),
+            next_waiting_agent: default_next_waiting_agent(),
         }
     }
+}
+
+fn default_next_waiting_agent() -> String {
+    "Ctrl+Shift+A".to_string()
 }
 
 impl Default for AppConfig {

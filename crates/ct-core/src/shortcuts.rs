@@ -1,5 +1,13 @@
 use crate::config_types::ShortcutsConfig;
 
+#[path = "shortcuts_edit.rs"]
+mod edit;
+
+pub use edit::{
+    ShortcutBindingSpec, canonical_combo, find_shortcut_conflicts, set_shortcut_by_key,
+    shortcut_entries,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutAction {
     NewPane,
@@ -20,6 +28,7 @@ pub enum ShortcutAction {
     View8,
     View9,
     View0,
+    NextWaitingAgent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,19 +41,19 @@ pub struct KeyInput<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ParsedCombo {
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
-    meta: bool,
-    key: String,
+pub(crate) struct ParsedCombo {
+    pub(crate) ctrl: bool,
+    pub(crate) shift: bool,
+    pub(crate) alt: bool,
+    pub(crate) meta: bool,
+    pub(crate) key: String,
 }
 
 pub fn match_global_shortcut(
     input: KeyInput<'_>,
     shortcuts: &ShortcutsConfig,
 ) -> Option<ShortcutAction> {
-    let candidates: [(ShortcutAction, &str); 18] = [
+    let candidates: [(ShortcutAction, &str); 19] = [
         (ShortcutAction::NewPane, &shortcuts.new_pane),
         (ShortcutAction::ClosePane, &shortcuts.close_pane),
         (ShortcutAction::FocusPrevPane, &shortcuts.focus_prev_pane),
@@ -63,6 +72,10 @@ pub fn match_global_shortcut(
         (ShortcutAction::View8, &shortcuts.view_8),
         (ShortcutAction::View9, &shortcuts.view_9),
         (ShortcutAction::View0, &shortcuts.view_0),
+        (
+            ShortcutAction::NextWaitingAgent,
+            &shortcuts.next_waiting_agent,
+        ),
     ];
 
     for (action, binding) in candidates {
@@ -92,7 +105,7 @@ fn is_zoom_plus_alias(input: KeyInput<'_>, zoom_in_binding: &str) -> bool {
     zoom_in_binding == "Ctrl+=" && input.ctrl && !input.alt && !input.meta && input.key == "+"
 }
 
-fn parse_combo(combo: &str) -> ParsedCombo {
+pub(crate) fn parse_combo(combo: &str) -> ParsedCombo {
     let mut ctrl = false;
     let mut shift = false;
     let mut alt = false;

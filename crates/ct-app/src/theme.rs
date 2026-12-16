@@ -54,7 +54,6 @@ pub const FONT_SIZE_TAB: f32 = 13.0;
 pub const FONT_SIZE_PANE_HDR: f32 = 13.0;
 pub const FONT_SIZE_STATUS: f32 = 13.0;
 pub const FONT_SIZE_SMALL: f32 = 12.0;
-pub const DEFAULT_TERM_FONT_SIZE: u16 = 13;
 pub const MIN_TERM_FONT_SIZE: u16 = 8;
 pub const MAX_TERM_FONT_SIZE: u16 = 32;
 
