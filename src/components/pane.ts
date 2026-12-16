@@ -24,6 +24,8 @@ export interface PaneMountOptions {
   readonly startupCmd?: string;
   readonly fontSize?: number;
   readonly isDomRendererForced?: boolean;
+  readonly copyShortcut?: string;
+  readonly pasteShortcut?: string;
   readonly newlineSequence?: string;
   readonly isGlobalShortcut?: (event: KeyboardEvent) => boolean;
   readonly onFocusRequest: (paneId: string) => void;
@@ -170,6 +172,8 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
   });
   attachTerminalKeyHandler(terminal, {
     paneId: options.paneId,
+    copyShortcut: options.copyShortcut,
+    pasteShortcut: options.pasteShortcut,
     newlineSequence: options.newlineSequence,
     isGlobalShortcut: options.isGlobalShortcut,
     getIsExited: () => isExited,

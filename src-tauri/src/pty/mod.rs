@@ -3,8 +3,44 @@ pub mod session;
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::AppError;
-use crate::pty::session::{PaneId, PtyEventSink, PtySession, PtySpawnParams};
+use crate::pty::session::PtySession;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PaneId(String);
+
+impl PaneId {
+    pub fn parse(raw: String) -> Result<Self, AppError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.len() > 64 {
+            return Err(AppError::Validation(
+                "paneId must be 1..64 non-empty characters".to_string(),
+            ));
+        }
+        Ok(Self(trimmed.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+pub struct PtySpawnParams {
+    pub pane_id: PaneId,
+    pub cols: u16,
+    pub rows: u16,
+    pub cwd: Option<String>,
+    pub shell: Option<String>,
+    pub startup_cmd: Option<String>,
+}
+
+pub trait PtyEventSink: Send + Sync + 'static {
+    fn send_output(&self, bytes: Vec<u8>) -> bool;
+    fn send_exit(&self, pane_id: &PaneId, exit_code: Option<u32>);
+}
 
 #[derive(Default)]
 pub struct PtyManager {

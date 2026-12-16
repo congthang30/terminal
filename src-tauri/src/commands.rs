@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, State};
 
+use crate::config::{self, AppConfig, SessionState};
 use crate::error::AppError;
 use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
 use crate::state::AppState;
@@ -164,4 +165,37 @@ pub fn sysstats_snapshot(state: State<'_, AppState>) -> Result<SysStatsSnapshot,
         .lock()
         .map_err(|err| AppError::PtyIo(format!("sysstats lock poisoned: {err}")))?;
     Ok(stats.snapshot())
+}
+
+#[tauri::command]
+pub fn config_load(state: State<'_, AppState>) -> Result<AppConfig, AppError> {
+    let loaded = config::load_or_create_config()?;
+    if let Ok(mut guard) = state.config.write() {
+        *guard = loaded.clone();
+    }
+    Ok(loaded)
+}
+
+#[tauri::command]
+pub fn config_save(state: State<'_, AppState>, config_value: AppConfig) -> Result<(), AppError> {
+    config::save_config(&config_value)?;
+    if let Ok(mut guard) = state.config.write() {
+        *guard = config_value;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn session_load(state: State<'_, AppState>) -> Result<SessionState, AppError> {
+    let cfg = state
+        .config
+        .read()
+        .map_err(|err| AppError::Config(format!("config lock poisoned: {err}")))?
+        .clone();
+    config::load_or_create_session(&cfg)
+}
+
+#[tauri::command]
+pub fn session_save(session: SessionState) -> Result<(), AppError> {
+    config::save_session(&session)
 }

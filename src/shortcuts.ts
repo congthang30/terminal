@@ -89,11 +89,15 @@ export function matchGlobalShortcut(
 ): ShortcutAction | null {
   for (const action of GLOBAL_ACTIONS) {
     const binding = shortcuts[action];
-    if (matchesCombo(event, parseCombo(binding))) {
+    if (matchesShortcutBinding(event, binding)) {
       return action;
     }
   }
   return null;
+}
+
+export function matchesShortcutBinding(event: KeyboardEvent, combo: string): boolean {
+  return matchesCombo(event, parseCombo(combo));
 }
 
 function parseCombo(combo: string): ParsedCombo {

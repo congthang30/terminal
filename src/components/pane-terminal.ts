@@ -12,6 +12,7 @@ import {
   readClipboardText,
   writeClipboardText,
 } from "../ipc";
+import { matchesShortcutBinding } from "../shortcuts";
 
 const SCROLLBACK_LINES = 10_000;
 const MAX_FRAME_BYTES = 131_072;
@@ -23,6 +24,8 @@ const ENCODER = new TextEncoder();
 
 export interface TerminalKeyContext {
   readonly paneId: string;
+  readonly copyShortcut?: string;
+  readonly pasteShortcut?: string;
   readonly newlineSequence?: string;
   readonly isGlobalShortcut?: (event: KeyboardEvent) => boolean;
   readonly getIsExited: () => boolean;
@@ -104,7 +107,13 @@ export function attachTerminalKeyHandler(terminal: Terminal, ctx: TerminalKeyCon
     if (isShiftEnter(event)) {
       return handleShiftEnter(event, ctx.paneId, newlineSeq, ctx.onError);
     }
-    return handleClipboardShortcut(event, terminal, ctx.onError);
+    return handleClipboardShortcut(
+      event,
+      terminal,
+      ctx.copyShortcut ?? "Ctrl+Shift+C",
+      ctx.pasteShortcut ?? "Ctrl+Shift+V",
+      ctx.onError,
+    );
   });
 }
 
@@ -132,13 +141,11 @@ function handleShiftEnter(
 function handleClipboardShortcut(
   event: KeyboardEvent,
   terminal: Terminal,
+  copyCombo: string,
+  pasteCombo: string,
   onError: (message: string) => void,
 ): boolean {
-  if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) {
-    return true;
-  }
-  const upperKey = event.key.toUpperCase();
-  if (upperKey === "C" && terminal.hasSelection()) {
+  if (matchesShortcutBinding(event, copyCombo) && terminal.hasSelection()) {
     if (event.type === "keydown") {
       void writeClipboardText(terminal.getSelection()).catch((error) => {
         onError(normalizeIpcError(error).message);
@@ -146,7 +153,7 @@ function handleClipboardShortcut(
     }
     return false;
   }
-  if (upperKey === "V") {
+  if (matchesShortcutBinding(event, pasteCombo)) {
     if (event.type === "keydown") {
       void pasteClipboardIntoTerminal(terminal, onError);
     }

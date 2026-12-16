@@ -67,6 +67,8 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
       startupCmd: meta.startupCmd,
       fontSize: state.fontSize,
       isDomRendererForced: state.isDomRendererForced,
+      copyShortcut: state.shortcuts.copy,
+      pasteShortcut: state.shortcuts.paste,
       newlineSequence: state.shortcuts.newline_sequence,
       isGlobalShortcut: callbacks.isGlobalShortcut,
       onFocusRequest: setFocusedPane,

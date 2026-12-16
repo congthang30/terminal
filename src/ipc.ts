@@ -1,7 +1,8 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { ShortcutMap } from "./shortcuts";
 
 export interface IpcError {
   readonly code: string;
@@ -36,6 +37,51 @@ export interface SysStatsSnapshot {
   readonly cpuPercent: number;
   readonly ramUsedBytes: number;
   readonly ramTotalBytes: number;
+}
+
+export interface WorkspaceProfileDto {
+  readonly name: string;
+  readonly rootPath: string;
+}
+
+export interface PaneTemplateDto {
+  readonly title: string;
+  readonly icon: string;
+  readonly watermark: string;
+  readonly cwd: string | null;
+  readonly startupCmd: string | null;
+  readonly ratio: number;
+}
+
+export interface AppConfigDto {
+  readonly profileName: string;
+  readonly appTitle: string;
+  readonly avatarPath: string | null;
+  readonly workspaceRoot: string;
+  readonly fontSize: number;
+  readonly forceDomRenderer: boolean;
+  readonly workspaces: readonly WorkspaceProfileDto[];
+  readonly shortcuts: ShortcutMap;
+  readonly defaultPanes: readonly PaneTemplateDto[];
+}
+
+export interface SavedPaneStateDto {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: string;
+  readonly watermark: string;
+  readonly cwd: string;
+  readonly startupCmd: string | null;
+  readonly ratio: number;
+}
+
+export interface SessionStateDto {
+  readonly activeWorkspace: string;
+  readonly workspaceRoot: string;
+  readonly layoutPreset: string;
+  readonly mainSplitRatio: number;
+  readonly focusedPaneId: string;
+  readonly panes: readonly SavedPaneStateDto[];
 }
 
 export function normalizeIpcError(error: unknown): IpcError {
@@ -124,6 +170,26 @@ export function writeClipboardText(text: string): Promise<void> {
 
 export function openExternalUrl(url: string): Promise<void> {
   return openUrl(url);
+}
+
+export function configLoad(): Promise<AppConfigDto> {
+  return invoke<AppConfigDto>("config_load");
+}
+
+export function configSave(config: AppConfigDto): Promise<void> {
+  return invoke<void>("config_save", { configValue: config });
+}
+
+export function sessionLoad(): Promise<SessionStateDto> {
+  return invoke<SessionStateDto>("session_load");
+}
+
+export function sessionSave(session: SessionStateDto): Promise<void> {
+  return invoke<void>("session_save", { session });
+}
+
+export function resolveLocalFileSrc(filePath: string): string {
+  return convertFileSrc(filePath);
 }
 
 function toUint8Array(payload: ArrayBuffer | Uint8Array | number[]): Uint8Array {

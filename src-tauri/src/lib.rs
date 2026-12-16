@@ -1,4 +1,6 @@
 mod commands;
+mod config;
+mod config_types;
 mod error;
 mod logging;
 mod pty;
@@ -14,10 +16,18 @@ pub fn run() -> Result<()> {
     let _log_guard = logging::init_logging()?;
     tracing::info!("starting ct-terminal");
 
+    let initial_config = match config::load_or_create_config() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            tracing::warn!(error = %err, "using default config because config.toml failed to load");
+            config::AppConfig::default()
+        }
+    };
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .manage(AppState::new())
+        .manage(AppState::new(initial_config))
         .setup(|app| {
             let state = app.state::<AppState>();
             if let Ok(mut stats) = state.sysstats.lock() {
@@ -32,6 +42,10 @@ pub fn run() -> Result<()> {
             commands::pty_kill,
             commands::pty_has_foreground_jobs,
             commands::sysstats_snapshot,
+            commands::config_load,
+            commands::config_save,
+            commands::session_load,
+            commands::session_save,
         ])
         .build(tauri::generate_context!())
         .context("error while building tauri application")?;

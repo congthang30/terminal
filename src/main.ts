@@ -6,6 +6,7 @@ import "./styles/overlays.css";
 
 import { showCloseConfirmationDialog } from "./components/confirm-close";
 import { createLayoutPicker } from "./components/layout-picker";
+import { createProfileSwitcher } from "./components/profile-switcher";
 import { createStatusbar, type StatusbarHandle } from "./components/statusbar";
 import { createTopbar, NAV_TABS } from "./components/topbar";
 import {
@@ -13,7 +14,13 @@ import {
   mountWindowChrome,
   onWindowCloseRequested,
 } from "./components/window-chrome";
-import { onSysStatsUpdate, ptyHasForegroundJobs, sysstatsSnapshot } from "./ipc";
+import {
+  onSysStatsUpdate,
+  ptyHasForegroundJobs,
+  resolveLocalFileSrc,
+  sysstatsSnapshot,
+} from "./ipc";
+import { createDebouncedSessionSaver, hydrateStateFromDisk } from "./persistence";
 import { matchGlobalShortcut, type ShortcutAction } from "./shortcuts";
 import { type AppStateModel, createInitialAppState } from "./state";
 import { createHomeView, type HomeViewHandle } from "./views/home";
@@ -22,13 +29,16 @@ import { createPlaceholderView, type PlaceholderViewHandle } from "./views/place
 const IME_KEY_CODE = 229;
 const BUSY_POLL_INTERVAL_MS = 2000;
 
-function bootstrap(): void {
+async function bootstrap(): Promise<void> {
   const root = document.getElementById("app");
   if (root === null) {
     return;
   }
 
   const state = createInitialAppState();
+  await hydrateStateFromDisk(state);
+  const sessionSaver = createDebouncedSessionSaver(state);
+
   const frame = document.createElement("div");
   frame.className = "window-frame";
 
@@ -57,17 +67,39 @@ function bootstrap(): void {
     placeholderView.show(tab.digit, tab.label);
   };
 
+  const profileSwitcher = createProfileSwitcher((workspace) => {
+    state.profileName = workspace.name;
+    state.workspaceRoot = workspace.rootPath;
+    for (const pane of state.panes) {
+      pane.cwd = workspace.rootPath;
+    }
+    topbar.setProfileName(workspace.name);
+    statusbar.setWorkspaceRoot(workspace.rootPath);
+    sessionSaver.schedule();
+    void homeView.reloadFromState();
+  });
+
   const topbar = createTopbar({
     profileName: state.profileName,
     appTitle: state.appTitle,
     activeViewId: state.activeViewId,
     onSelectView: selectView,
-    onToggleLayoutPicker: () => layoutPicker.toggle(state.layoutPreset),
+    onToggleLayoutPicker: () => {
+      profileSwitcher.close();
+      layoutPicker.toggle(state.layoutPreset);
+    },
+    onToggleProfileMenu: () => {
+      layoutPicker.close();
+      profileSwitcher.toggle(state.workspaces, state.profileName);
+    },
     onOpenMenu: () => selectView("menu"),
     onClose: () => {
       void closeApplicationWindow();
     },
   });
+  if (state.avatarPath !== null && state.avatarPath.trim().length > 0) {
+    topbar.setAvatarSrc(resolveLocalFileSrc(state.avatarPath));
+  }
 
   const statusbar = createStatusbar({
     workspaceRoot: state.workspaceRoot,
@@ -81,11 +113,10 @@ function bootstrap(): void {
     }
     try {
       const { busyPaneIds } = await ptyHasForegroundJobs();
-      if (busyPaneIds.length > 0) {
-        statusbar.setStatus("busy", "Busy");
-        return;
-      }
-      statusbar.setStatus("ready", "Ready");
+      statusbar.setStatus(
+        busyPaneIds.length > 0 ? "busy" : "ready",
+        busyPaneIds.length > 0 ? "Busy" : "Ready",
+      );
     } catch (error) {
       console.warn(`[ct-terminal] busy poll failed: ${String(error)}`);
     }
@@ -93,9 +124,7 @@ function bootstrap(): void {
 
   const homeView: HomeViewHandle = createHomeView(state, {
     isGlobalShortcut: (event) => matchGlobalShortcut(event, state.shortcuts) !== null,
-    onStateChanged: () => {
-      // WHY: M4 hooks debounced session persistence here.
-    },
+    onStateChanged: () => sessionSaver.schedule(),
     onPaneStatusChanged: () => {
       void refreshStatusDot();
     },
@@ -105,7 +134,13 @@ function bootstrap(): void {
   workspaceHost.className = "workspace-host";
   workspaceHost.append(homeView.element, placeholderView.element);
 
-  frame.append(topbar.element, layoutPicker.element, workspaceHost, statusbar.element);
+  frame.append(
+    topbar.element,
+    profileSwitcher.element,
+    layoutPicker.element,
+    workspaceHost,
+    statusbar.element,
+  );
   mountWindowChrome(frame, topbar.element);
   root.appendChild(frame);
 
@@ -115,9 +150,10 @@ function bootstrap(): void {
   }, BUSY_POLL_INTERVAL_MS);
 
   wireGlobalShortcuts(state, selectView, homeView);
-  wireCloseConfirmation(frame, homeView, () => {
+  wireCloseConfirmation(frame, homeView, async () => {
     window.clearInterval(busyTimer);
     statusbar.dispose();
+    await sessionSaver.flushNow();
   });
 }
 
@@ -127,9 +163,7 @@ function wireSysStats(statusbar: StatusbarHandle): void {
     .catch((error) => {
       console.warn(`[ct-terminal] initial sysstats failed: ${String(error)}`);
     });
-  void onSysStatsUpdate((snapshot) => {
-    statusbar.setSysStats(snapshot);
-  });
+  void onSysStatsUpdate((snapshot) => statusbar.setSysStats(snapshot));
 }
 
 function wireGlobalShortcuts(
@@ -193,7 +227,7 @@ function dispatchShortcut(
 function wireCloseConfirmation(
   frame: HTMLElement,
   homeView: HomeViewHandle,
-  onCleanup: () => void,
+  onCleanup: () => Promise<void>,
 ): void {
   let isPromptOpen = false;
   onWindowCloseRequested(async () => {
@@ -213,10 +247,10 @@ function wireCloseConfirmation(
     } catch (error) {
       console.warn(`[ct-terminal] foreground check failed on close: ${String(error)}`);
     }
-    onCleanup();
+    await onCleanup();
     await homeView.dispose();
     return true;
   });
 }
 
-bootstrap();
+void bootstrap();

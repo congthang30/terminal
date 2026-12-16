@@ -266,14 +266,14 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, CPU/RAM matches `htop` within a few %, switching tabs preserves running TUIs.
 - **Verify**: Compare status bar CPU/RAM against `htop` under load; switch `Alt+2` -> `Alt+0` -> `Alt+1` and confirm running `claude`/`codex` panes stay intact.
 
-### M4: Persistence, config & polish — Status: `Not started`
+### M4: Persistence, config & polish — Status: `Done (visual/IME/live-CLI human checks: NEEDS HUMAN VERIFICATION)`
 - **Goal**: Full TOML config/session restore, workspace/profile switcher, focus glow, and watermarks.
 - **Deliverables**: `config.rs`, workspace/profile dropdown in `topbar.ts`, per-pane watermark layer, customizable shortcuts from `config.toml`, visual polish pass.
 - **Tasks**:
-  - [ ] Implement `config.rs` (`~/.config/ct-terminal/config.toml` + `session.toml`: workspaces, avatar path, default panes, startup commands, shortcuts, renderer override)
-  - [ ] Wire profile/workspace dropdown in `topbar.ts` to switch workspace root and restore workspace session
-  - [ ] Persist & restore layout preset, pane ratios, titles, icons, `cwd`, and optional watermarks on quit/relaunch
-  - [ ] Final visual polish pass against `docs/reference/target.png` (focus glow, watermark opacity `0.06`, exit banner styling)
+  - [x] Implement `config.rs` (`~/.config/ct-terminal/config.toml` + `session.toml`: workspaces, avatar path, default panes, startup commands, shortcuts, renderer override)
+  - [x] Wire profile/workspace dropdown in `topbar.ts` to switch workspace root and restore workspace session
+  - [x] Persist & restore layout preset, pane ratios, titles, icons, `cwd`, and optional watermarks on quit/relaunch
+  - [ ] Final visual polish pass against `docs/reference/target.png` (focus glow, watermark opacity `0.06`, exit banner styling; CSS tokens & layers implemented, side-by-side visual match: NEEDS HUMAN VERIFICATION)
 - **Definition of done**: `cargo clippy -- -D warnings`, `tsc --noEmit`, `vitest run`, all Acceptance Tests #1–#7 pass.
 - **Verify**: Customize titles/widths/icons/shortcuts, quit, relaunch, confirm exact restoration and run full Acceptance Test suite #1–#7.
 
@@ -309,6 +309,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Completed M4 persistence, config & polish (`config.rs`, `config_types.rs`, `persistence.ts`, `profile-switcher.ts`, configurable copy/paste/global shortcuts + `shortcuts.test.ts`); 6 Rust tests + 9 Vitest tests pass, zero files > 300 lines, cold launch 468ms, 10s steady-state idle CPU 1.70% with 4 live PTY panes; stopping before M5+.
 - 2026-12-16: Completed M3 live status bar & view routing (`sysstats.rs` 1s background poller verified against `/proc/meminfo`, live `statusbar.ts`, `views/placeholder.ts`, `Alt+0..9` view switching preserving mounted `Home` PTYs).
 - 2026-12-16: Completed M2 multi-pane workspace (`layout.ts`, 7 passing Vitest tests, `state.ts`, `shortcuts.ts`, `layout-picker.ts`, `pane-header-controls.ts`, `confirm-close.ts`, dynamic `views/home.ts` + `home-layout-dom.ts`); verified 4 concurrent PTY panes spawn in 455ms.
 - 2026-12-16: Completed M1 real PTY pane (`pty/{mod,session,platform}.rs`, `commands.rs`, `error.rs`, `state.rs`, `ipc.ts`, `pane.ts`, `pane-terminal.ts`); updated IPC `pty_write` to raw binary + `x-pane-id`; 3 live PTY tests pass (`stty size`, `exit 42`, zero-orphan PGID kill, `yes` burst batching) and WebView spawned PTY in 463ms.

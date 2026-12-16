@@ -11,6 +11,8 @@ pub enum AppError {
     PtyNotFound(String),
     #[error("PTY I/O error: {0}")]
     PtyIo(String),
+    #[error("config error: {0}")]
+    Config(String),
 }
 
 #[derive(Serialize)]
@@ -26,6 +28,7 @@ impl AppError {
             Self::PtySpawn(_) => "PTY_SPAWN_ERROR",
             Self::PtyNotFound(_) => "PTY_NOT_FOUND",
             Self::PtyIo(_) => "PTY_IO_ERROR",
+            Self::Config(_) => "CONFIG_ERROR",
         }
     }
 }
