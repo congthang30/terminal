@@ -85,6 +85,16 @@ export interface SessionStateDto {
   readonly panes: readonly SavedPaneStateDto[];
 }
 
+export interface PortEntryDto {
+  readonly protocol: string;
+  readonly address: string;
+  readonly port: number;
+  readonly state: string;
+  readonly pid: number | null;
+  readonly processName: string | null;
+  readonly commandLine: string | null;
+}
+
 export function normalizeIpcError(error: unknown): IpcError {
   if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
     const record = error as { code: unknown; message: unknown };
@@ -191,6 +201,14 @@ export function sessionSave(session: SessionStateDto): Promise<void> {
 
 export function resolveLocalFileSrc(filePath: string): string {
   return convertFileSrc(filePath);
+}
+
+export function portsList(): Promise<PortEntryDto[]> {
+  return invoke<PortEntryDto[]>("ports_list");
+}
+
+export function portsKillPid(pid: number): Promise<void> {
+  return invoke<void>("ports_kill_pid", { pid });
 }
 
 function toUint8Array(payload: ArrayBuffer | Uint8Array | number[]): Uint8Array {

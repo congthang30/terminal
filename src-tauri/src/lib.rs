@@ -6,6 +6,7 @@ mod logging;
 mod pty;
 mod state;
 mod sysstats;
+mod views;
 
 use anyhow::{Context, Result};
 use tauri::{Manager, RunEvent};
@@ -46,6 +47,8 @@ pub fn run() -> Result<()> {
             commands::config_save,
             commands::session_load,
             commands::session_save,
+            commands::ports_list,
+            commands::ports_kill_pid,
         ])
         .build(tauri::generate_context!())
         .context("error while building tauri application")?;

@@ -7,6 +7,7 @@ use crate::error::AppError;
 use crate::pty::session::{PaneId, PtyEventSink, PtySpawnParams};
 use crate::state::AppState;
 use crate::sysstats::SysStatsSnapshot;
+use crate::views::ports::{self, PortEntry};
 
 const PTY_EXIT_EVENT: &str = "pty:exit";
 const PANE_ID_HEADER: &str = "x-pane-id";
@@ -198,4 +199,18 @@ pub fn session_load(state: State<'_, AppState>) -> Result<SessionState, AppError
 #[tauri::command]
 pub fn session_save(session: SessionState) -> Result<(), AppError> {
     config::save_session(&session)
+}
+
+#[tauri::command]
+pub async fn ports_list() -> Result<Vec<PortEntry>, AppError> {
+    tauri::async_runtime::spawn_blocking(ports::list_listening_ports)
+        .await
+        .map_err(|err| AppError::PtyIo(format!("ports worker failed: {err}")))?
+}
+
+#[tauri::command]
+pub async fn ports_kill_pid(pid: u32) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || ports::kill_process_by_pid(pid))
+        .await
+        .map_err(|err| AppError::PtyIo(format!("kill worker failed: {err}")))?
 }

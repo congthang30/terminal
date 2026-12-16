@@ -3,6 +3,7 @@ import "./styles/theme.css";
 import "./styles/chrome.css";
 import "./styles/app.css";
 import "./styles/overlays.css";
+import "./styles/views.css";
 
 import { showCloseConfirmationDialog } from "./components/confirm-close";
 import { createLayoutPicker } from "./components/layout-picker";
@@ -25,6 +26,7 @@ import { matchGlobalShortcut, type ShortcutAction } from "./shortcuts";
 import { type AppStateModel, createInitialAppState } from "./state";
 import { createHomeView, type HomeViewHandle } from "./views/home";
 import { createPlaceholderView, type PlaceholderViewHandle } from "./views/placeholder";
+import { createPortsView, type PortsViewHandle } from "./views/ports";
 
 const IME_KEY_CODE = 229;
 const BUSY_POLL_INTERVAL_MS = 2000;
@@ -48,6 +50,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const placeholderView: PlaceholderViewHandle = createPlaceholderView();
+  const portsView: PortsViewHandle = createPortsView();
 
   const selectView = (viewId: string): void => {
     const tab = NAV_TABS.find((item) => item.id === viewId);
@@ -58,12 +61,19 @@ async function bootstrap(): Promise<void> {
     topbar.setActiveView(tab.id);
     if (tab.id === "home") {
       placeholderView.hide();
+      portsView.hide();
       homeView.element.hidden = false;
       homeView.fitAll();
       homeView.focusActivePane();
       return;
     }
     homeView.element.hidden = true;
+    if (tab.id === "ports") {
+      placeholderView.hide();
+      portsView.show();
+      return;
+    }
+    portsView.hide();
     placeholderView.show(tab.digit, tab.label);
   };
 
@@ -136,7 +146,7 @@ async function bootstrap(): Promise<void> {
 
   const workspaceHost = document.createElement("main");
   workspaceHost.className = "workspace-host";
-  workspaceHost.append(homeView.element, placeholderView.element);
+  workspaceHost.append(homeView.element, portsView.element, placeholderView.element);
 
   frame.append(
     topbar.element,
@@ -156,6 +166,7 @@ async function bootstrap(): Promise<void> {
   wireGlobalShortcuts(state, selectView, homeView);
   wireCloseConfirmation(frame, homeView, async () => {
     window.clearInterval(busyTimer);
+    portsView.dispose();
     statusbar.dispose();
     await sessionSaver.flushNow();
   });
