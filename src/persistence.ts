@@ -65,7 +65,7 @@ export function applySessionToState(state: AppStateModel, session: SessionStateD
   state.panes = session.panes.map(
     (saved): PaneMetadata => ({
       id: saved.id,
-      title: saved.title,
+      title: normalizePaneTitle(saved.title),
       icon: parsePaneIcon(saved.icon),
       watermark: parseWatermark(saved.watermark),
       cwd: saved.cwd || state.workspaceRoot,
@@ -139,6 +139,11 @@ function parseLayoutPreset(raw: string): LayoutPreset {
 
 function parsePaneIcon(raw: string): PaneIconId {
   return raw in PANE_ICONS ? (raw as PaneIconId) : "none";
+}
+
+function normalizePaneTitle(raw: string): string {
+  const trimmed = raw.trim();
+  return /^Terminal(\s+\d+)?$/i.test(trimmed) ? "" : raw;
 }
 
 function parseWatermark(raw: string): WatermarkId {

@@ -35,7 +35,7 @@ export function createTerminalView(
   termState.panes = [
     {
       id: "term-1",
-      title: "Terminal 1",
+      title: "",
       icon: "terminal",
       watermark: "none",
       cwd: appState.workspaceRoot,
@@ -78,7 +78,7 @@ export function createTerminalView(
     },
     addPane: () => {
       ensureMounted().addPane({
-        title: `Terminal ${termState.panes.length + 1}`,
+        title: "",
         icon: "terminal",
       });
     },

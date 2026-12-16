@@ -43,7 +43,7 @@ export function createInitialAppState(): AppStateModel {
   const panes: PaneMetadata[] = [
     {
       id: "pane-1",
-      title: "Terminal",
+      title: "",
       icon: "terminal",
       watermark: "none",
       cwd: DEFAULT_WORKSPACE_ROOT,
@@ -85,7 +85,7 @@ export function createNewPaneMetadata(
   nextPaneCounter += 1;
   return {
     id: `${idPrefix}-${paneNumber}`,
-    title: options?.title ?? `Terminal ${paneNumber}`,
+    title: options?.title ?? "",
     icon: options?.icon ?? "terminal",
     watermark: options?.watermark ?? "none",
     cwd,

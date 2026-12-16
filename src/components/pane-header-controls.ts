@@ -127,7 +127,11 @@ export function attachPaneHeaderControls(
     }
   });
 
-  pane.titleElement.addEventListener("dblclick", (event) => {
+  pane.headerElement.addEventListener("dblclick", (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest("button") !== null) {
+      return;
+    }
     event.stopPropagation();
     beginInlineRename(pane, callbacks.getTitle(), callbacks.onRename);
   });
@@ -170,7 +174,7 @@ function beginInlineRename(
     const trimmed = input.value.trim();
     input.remove();
     pane.titleElement.hidden = false;
-    if (shouldSave && trimmed.length > 0 && trimmed !== currentTitle) {
+    if (shouldSave && trimmed !== currentTitle) {
       pane.setTitle(trimmed);
       onRename(trimmed);
     }

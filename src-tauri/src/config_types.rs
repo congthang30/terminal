@@ -177,7 +177,7 @@ fn default_workspace_root() -> String {
 }
 
 fn default_initial_panes() -> Vec<PaneTemplateConfig> {
-    vec![pane_template("Terminal", "terminal", "none", 100.0)]
+    vec![pane_template("", "terminal", "none", 100.0)]
 }
 
 fn pane_template(title: &str, icon: &str, watermark: &str, ratio: f64) -> PaneTemplateConfig {

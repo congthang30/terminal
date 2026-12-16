@@ -47,7 +47,7 @@ export function createAgentPicker(
       renderPresetList(list, presets, (preset) => {
         popover.hidden = true;
         onSelectAgent({
-          title: preset.name,
+          title: preset.command.length > 0 ? preset.name : "",
           icon: parseIcon(preset.icon),
           watermark: parseWatermark(preset.watermark),
           startupCmd: preset.command.length > 0 ? preset.command : undefined,

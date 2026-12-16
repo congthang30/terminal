@@ -65,6 +65,7 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
   paneElement.className = "pane-slot";
   paneElement.dataset.paneId = options.paneId;
   paneElement.dataset.focused = "false";
+  paneElement.dataset.hasTitle = String(options.title.trim().length > 0);
 
   const {
     headerElement,
@@ -227,6 +228,7 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
     },
     setTitle: (title: string) => {
       titleElement.textContent = title;
+      paneElement.dataset.hasTitle = String(title.trim().length > 0);
     },
     setIcon: (icon: PaneIconId) => applyMarkupOrHide(iconElement, PANE_ICONS[icon]),
     setWatermark: (watermark: WatermarkId) =>
