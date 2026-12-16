@@ -264,6 +264,34 @@ pub fn signal_process_term(_pid: u32) -> std::io::Result<()> {
 }
 
 #[cfg(unix)]
+pub fn local_clock_hhmm() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    // SAFETY: `now` and `tm` are valid stack pointers; `localtime_r` is thread-safe.
+    let res = unsafe { libc::localtime_r(&now, tm.as_mut_ptr()) };
+    if res.is_null() {
+        return "--:--".to_string();
+    }
+    // SAFETY: `localtime_r` returned non-null, confirming `tm` was initialized.
+    let local = unsafe { tm.assume_init() };
+    format!("{:02}:{:02}", local.tm_hour, local.tm_min)
+}
+
+#[cfg(not(unix))]
+pub fn local_clock_hhmm() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let hours = (secs / 3600) % 24;
+    let mins = (secs / 60) % 60;
+    format!("{hours:02}:{mins:02}")
+}
+
+#[cfg(unix)]
 fn is_group_alive(pgid: i32) -> bool {
     // SAFETY: Signal 0 only checks whether any process remains in group `pgid`.
     let result = unsafe { libc::kill(-pgid, 0) };

@@ -6,10 +6,12 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 ct-core = { path = "../ct-core" }
 ct-terminal-view = { path = "../ct-terminal-view" }
 gpui.workspace = true
 gpui_platform.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true
