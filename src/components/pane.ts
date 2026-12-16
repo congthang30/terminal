@@ -1,7 +1,12 @@
 import { PANE_ICONS, type PaneIconId, WATERMARK_ICONS, type WatermarkId } from "../assets/icons";
 import { normalizeIpcError, ptyKill, ptyResize, ptySpawn, ptyWrite } from "../ipc";
 import { applyMarkupOrHide, buildPaneDom } from "./pane-header-controls";
-import { attachWebkitImeGuard, createFifoWriter, normalizeTerminalInput } from "./pane-ime";
+import {
+  attachWebkitImeGuard,
+  createFifoWriter,
+  normalizeTerminalInput,
+  updateInlinePreedit,
+} from "./pane-ime";
 import {
   attachTerminalKeyHandler,
   attachZoomWheelListener,
@@ -270,35 +275,4 @@ async function killPtySafely(paneId: string, onError: (message: string) => void)
 function showExitBanner(bannerElement: HTMLButtonElement, text: string): void {
   bannerElement.textContent = text;
   bannerElement.hidden = false;
-}
-
-function updateInlinePreedit(
-  preeditElement: HTMLElement,
-  viewportElement: HTMLElement,
-  terminal: ReturnType<typeof createXtermInstance>,
-  text: string,
-): void {
-  preeditElement.textContent = text;
-  preeditElement.hidden = text.length === 0;
-  if (text.length === 0) {
-    return;
-  }
-  const screen = viewportElement.querySelector<HTMLElement>(".xterm-screen");
-  if (screen === null || terminal.cols <= 0 || terminal.rows <= 0) {
-    return;
-  }
-  const screenRect = screen.getBoundingClientRect();
-  const vpRect = viewportElement.getBoundingClientRect();
-  const cellWidth = screenRect.width / terminal.cols;
-  const cellHeight = screenRect.height / terminal.rows;
-  const cursorX = Math.min(terminal.buffer.active.cursorX, terminal.cols - 1);
-  const cursorY = Math.min(terminal.buffer.active.cursorY, terminal.rows - 1);
-  const left = screenRect.left - vpRect.left + cursorX * cellWidth;
-  const top = screenRect.top - vpRect.top + cursorY * cellHeight;
-
-  preeditElement.style.left = `${left}px`;
-  preeditElement.style.top = `${top}px`;
-  preeditElement.style.height = `${cellHeight}px`;
-  preeditElement.style.lineHeight = `${cellHeight}px`;
-  preeditElement.style.fontSize = `${terminal.options.fontSize ?? 13}px`;
 }

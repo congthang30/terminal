@@ -148,3 +148,37 @@ export function attachWebkitImeGuard(
     viewportElement.removeEventListener("keypress", onKey, true);
   };
 }
+
+export function updateInlinePreedit(
+  preeditElement: HTMLElement,
+  viewportElement: HTMLElement,
+  terminal: {
+    readonly cols: number;
+    readonly rows: number;
+    readonly options: { readonly fontSize?: number };
+    readonly buffer: { readonly active: { readonly cursorX: number; readonly cursorY: number } };
+  },
+  text: string,
+): void {
+  preeditElement.textContent = text;
+  preeditElement.hidden = text.length === 0;
+  if (text.length === 0) {
+    return;
+  }
+  const screen = viewportElement.querySelector<HTMLElement>(".xterm-screen");
+  if (screen === null || terminal.cols <= 0 || terminal.rows <= 0) {
+    return;
+  }
+  const screenRect = screen.getBoundingClientRect();
+  const vpRect = viewportElement.getBoundingClientRect();
+  const cellWidth = screenRect.width / terminal.cols;
+  const cellHeight = screenRect.height / terminal.rows;
+  const cursorX = Math.min(terminal.buffer.active.cursorX, terminal.cols - 1);
+  const cursorY = Math.min(terminal.buffer.active.cursorY, terminal.rows - 1);
+
+  preeditElement.style.left = `${screenRect.left - vpRect.left + cursorX * cellWidth}px`;
+  preeditElement.style.top = `${screenRect.top - vpRect.top + cursorY * cellHeight}px`;
+  preeditElement.style.height = `${cellHeight}px`;
+  preeditElement.style.lineHeight = `${cellHeight}px`;
+  preeditElement.style.fontSize = `${terminal.options.fontSize ?? 13}px`;
+}
