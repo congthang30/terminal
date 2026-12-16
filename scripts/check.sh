@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/home/congthang/.cache/ct-terminal/target}"
-MANIFEST="src-tauri/Cargo.toml"
 
 CURRENT_STEP="init"
 on_err() {
@@ -21,27 +20,18 @@ run_step() {
   "$@"
 }
 
-run_node_bin() {
-  local bin_path="$1"
-  local fallback_cmd="$2"
-  shift 2
-  if [[ -x "$bin_path" ]]; then
-    "$bin_path" "$@"
-  elif [[ -f "$bin_path" ]]; then
-    node "$bin_path" "$@"
-  elif command -v "$fallback_cmd" >/dev/null 2>&1; then
-    "$fallback_cmd" "$@"
-  else
-    printf 'Missing tool: %s (install frontend dependencies in M0)\n' "$fallback_cmd" >&2
-    return 127
+check_file_lengths() {
+  local bad
+  bad="$(find crates -name '*.rs' -exec wc -l {} + | awk '$2 != "total" && $1 > 300 { print $1 " " $2 }')"
+  if [[ -n "$bad" ]]; then
+    printf 'Files exceeding 300 lines:\n%s\n' "$bad" >&2
+    return 1
   fi
 }
 
-run_step "cargo fmt" cargo fmt --manifest-path "$MANIFEST" --check
-run_step "cargo clippy" cargo clippy --manifest-path "$MANIFEST" --all-targets -- -D warnings
-run_step "cargo test" cargo test --manifest-path "$MANIFEST"
-run_step "tsc" run_node_bin "node_modules/typescript/bin/tsc" "tsc" --noEmit
-run_step "biome" run_node_bin "node_modules/@biomejs/biome/bin/biome" "biome" check .
-run_step "vitest" run_node_bin "node_modules/vitest/vitest.mjs" "vitest" run --passWithNoTests
+run_step "cargo fmt" cargo fmt --all --check
+run_step "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
+run_step "cargo test" cargo test --workspace
+run_step "file length <= 300" check_file_lengths
 
-printf 'CHECK PASSED: cargo fmt, clippy, cargo test, tsc, biome, vitest\n'
+printf 'CHECK PASSED: cargo fmt, clippy, cargo test, file-length<=300\n'
