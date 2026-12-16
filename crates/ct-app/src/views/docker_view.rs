@@ -6,7 +6,8 @@ use ct_core::views::docker::{
 use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,
+    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SEARCH_INPUT_WIDTH, SPACE_MD, SPACE_SM,
+    ThemeTokens,
 };
 use crate::views::docker_render::{docker_filter_btn, render_docker_table, render_logs_drawer};
 use crate::views::text_field::InlineTextField;
@@ -232,50 +233,38 @@ impl Render for DockerView {
                             .child(self.status_note.clone()),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACE_XS))
-                    .child(docker_filter_btn(
-                        "dk-run",
-                        "Running",
-                        self.filter == DockerFilter::Running,
+            .child({
+                let mut controls = div().flex().items_center().gap(px(SPACE_SM));
+                for (id, label, target) in [
+                    ("dk-run", "Running", DockerFilter::Running),
+                    ("dk-all", "All", DockerFilter::All),
+                    ("dk-stop", "Stopped", DockerFilter::Stopped),
+                ] {
+                    controls = controls.child(docker_filter_btn(
+                        id,
+                        label,
+                        self.filter == target,
                         theme,
-                        cx.listener(|t, _, _, cx| {
-                            t.filter = DockerFilter::Running;
+                        cx.listener(move |t, _, _, cx| {
+                            t.filter = target;
                             cx.notify();
                         }),
-                    ))
-                    .child(docker_filter_btn(
-                        "dk-all",
-                        "All",
-                        self.filter == DockerFilter::All,
-                        theme,
-                        cx.listener(|t, _, _, cx| {
-                            t.filter = DockerFilter::All;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(docker_filter_btn(
-                        "dk-stop",
-                        "Stopped",
-                        self.filter == DockerFilter::Stopped,
-                        theme,
-                        cx.listener(|t, _, _, cx| {
-                            t.filter = DockerFilter::Stopped;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(div().w(px(200.0)).child(self.search_input.clone()))
+                    ));
+                }
+                controls
+                    .child(
+                        div()
+                            .w(px(SEARCH_INPUT_WIDTH))
+                            .child(self.search_input.clone()),
+                    )
                     .child(docker_filter_btn(
                         "dk-ref",
                         "Refresh",
                         false,
                         theme,
                         cx.listener(|t, _, _, cx| t.refresh(cx)),
-                    )),
-            );
+                    ))
+            });
 
         let mut root = div()
             .flex()

@@ -3,8 +3,8 @@ use std::sync::Arc;
 use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
-    ThemeTokens,
+    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, ThemeTokens,
 };
 use crate::theme_presets::{PRIMARY_THEMES, ThemePresetSpec, all_theme_presets, total_theme_count};
 use crate::views::menu_view::MenuView;
@@ -101,8 +101,11 @@ fn render_show_all_button(
 ) -> impl IntoElement {
     div()
         .id("palette-show-all-btn")
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(CONTROL_HEIGHT))
         .px(px(SPACE_MD))
-        .py(px(5.0))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(if show_all {

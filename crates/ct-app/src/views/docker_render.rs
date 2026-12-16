@@ -4,7 +4,8 @@ use gpui::{
 };
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,
+    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, ROW_BTN_HEIGHT, SPACE_MD,
+    SPACE_SM, SPACE_XS, TOOLBAR_BTN_MIN_W, ThemeTokens,
 };
 use crate::views::docker_view::DockerView;
 
@@ -217,8 +218,12 @@ pub(crate) fn docker_filter_btn(
 ) -> impl IntoElement {
     div()
         .id(id)
-        .px(px(SPACE_SM))
-        .py(px(2.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(CONTROL_HEIGHT))
+        .min_w(px(TOOLBAR_BTN_MIN_W))
+        .px(px(SPACE_MD))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(if active {
@@ -229,15 +234,17 @@ pub(crate) fn docker_filter_btn(
         .bg(if active {
             theme.bg_active_surface
         } else {
-            gpui::transparent_black()
+            theme.bg_overlay
         })
-        .text_size(px(FONT_SIZE_SMALL))
+        .text_size(px(FONT_SIZE_STATUS))
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(if active {
             theme.accent_cyan_bright
         } else {
-            theme.text_muted
+            theme.text_primary
         })
         .cursor_pointer()
+        .hover(|s| s.bg(theme.bg_hover).border_color(theme.border_focused))
         .on_mouse_down(MouseButton::Left, handler)
         .child(label)
 }
@@ -250,12 +257,18 @@ pub(crate) fn docker_row_btn(
 ) -> impl IntoElement {
     div()
         .id(SharedString::from(id))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(ROW_BTN_HEIGHT))
+        .min_w(px(56.0))
         .px(px(SPACE_SM))
-        .py(px(2.0))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(theme.border_subtle)
+        .bg(theme.bg_overlay)
         .text_size(px(FONT_SIZE_SMALL))
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text_primary)
         .cursor_pointer()
         .hover(|s| s.bg(theme.bg_hover).border_color(theme.border_focused))

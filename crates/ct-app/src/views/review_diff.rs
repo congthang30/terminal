@@ -2,7 +2,8 @@ use ct_core::views::review::{ReviewHunk, is_file_reviewed, is_hunk_reviewed};
 use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
+    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,
+    SPACE_SM, ThemeTokens,
 };
 use crate::views::review_view::ReviewView;
 
@@ -154,8 +155,11 @@ pub(crate) fn pill_btn(
 ) -> impl IntoElement {
     div()
         .id(id.into())
-        .px(px(SPACE_SM))
-        .py(px(4.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(CONTROL_HEIGHT))
+        .px(px(SPACE_MD))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(if active {

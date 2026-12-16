@@ -4,8 +4,8 @@ use ct_core::views::agents_monitor::{AgentPaneSnapshot, AgentStatus, PaneSurface
 use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM,
-    STATUS_DOT_SIZE, ThemeTokens,
+    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,
+    SPACE_SM, STATUS_DOT_SIZE, ThemeTokens,
 };
 use crate::views::agents_view::AgentsView;
 
@@ -194,8 +194,11 @@ pub(crate) fn tool_btn(
 ) -> impl IntoElement {
     div()
         .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(CONTROL_HEIGHT))
         .px(px(SPACE_MD))
-        .py(px(4.0))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(if highlight {

@@ -1,9 +1,12 @@
 use ct_core::pty::PaneId;
 use ct_terminal_view::TerminalPaneView;
-use gpui::{Context, Entity, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*, px};
 
-use crate::theme::{RADIUS_CONTROL, ThemeTokens};
-use crate::views::terminal_layout::compact_tab_title;
+use crate::theme::{
+    FONT_SIZE_PROFILE, FONT_SIZE_STATUS, PANE_HEADER_HEIGHT, RADIUS_CONTROL, SPACE_SM,
+    TAB_CHIP_HEIGHT, ThemeTokens,
+};
+use crate::views::terminal_layout::{compact_tab_title, group_action_btn};
 use crate::views::terminal_view::TerminalView;
 
 pub struct TerminalSubTab {
@@ -100,7 +103,7 @@ fn render_group_tabbar(
         .flex()
         .flex_1()
         .items_center()
-        .gap(px(4.0))
+        .gap(px(6.0))
         .min_w_0()
         .overflow_hidden();
 
@@ -119,9 +122,10 @@ fn render_group_tabbar(
         .flex()
         .items_center()
         .justify_between()
-        .h(px(30.0))
-        .px(px(8.0))
-        .gap(px(8.0))
+        .h(px(PANE_HEADER_HEIGHT))
+        .min_h(px(PANE_HEADER_HEIGHT))
+        .px(px(SPACE_SM))
+        .gap(px(SPACE_SM))
         .bg(theme.bg_pane_header)
         .border_b_1()
         .border_color(if is_focused {
@@ -158,19 +162,24 @@ fn render_subtab_chip(
         .flex()
         .items_center()
         .gap(px(6.0))
-        .h(px(22.0))
-        .px(px(8.0))
+        .h(px(TAB_CHIP_HEIGHT))
+        .px(px(10.0))
         .rounded(px(RADIUS_CONTROL))
         .cursor_pointer()
-        .text_xs()
+        .text_size(px(FONT_SIZE_STATUS))
+        .font_weight(if active {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        })
         .bg(if active {
             theme.bg_active_surface
         } else {
-            theme.bg_pane_header
+            theme.bg_overlay
         })
         .border_1()
         .border_color(if active {
-            theme.border_cyan
+            theme.border_focused
         } else {
             theme.border_subtle
         })
@@ -179,6 +188,7 @@ fn render_subtab_chip(
         } else {
             theme.text_muted
         })
+        .hover(|s| s.bg(theme.bg_hover))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
@@ -198,9 +208,15 @@ fn render_subtab_chip(
         chip = chip.child(
             div()
                 .id(SharedString::from(format!("subtab-x-{}", tab.id.as_str())))
-                .px(px(2.0))
-                .text_color(theme.text_dim)
-                .hover(|s| s.text_color(theme.status_error))
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(18.0))
+                .h(px(18.0))
+                .rounded(px(4.0))
+                .text_size(px(FONT_SIZE_PROFILE))
+                .text_color(theme.text_muted)
+                .hover(|s| s.bg(theme.bg_hover).text_color(theme.status_error))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
@@ -229,72 +245,48 @@ fn render_group_controls(
     let mut controls = div()
         .flex()
         .items_center()
-        .gap(px(4.0))
+        .gap(px(6.0))
         .flex_shrink_0()
-        .child(
-            div()
-                .id(SharedString::from(format!("subtab-add-{group_id}")))
-                .px(px(6.0))
-                .py(px(2.0))
-                .rounded(px(RADIUS_CONTROL))
-                .cursor_pointer()
-                .text_xs()
-                .text_color(theme.accent_cyan)
-                .hover(|s| s.bg(theme.bg_hover))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.add_tab_in_group(&gid_add, window, cx);
-                    }),
-                )
-                .child("+"),
-        )
-        .child(
-            div()
-                .id(SharedString::from(format!("tgroup-zoom-{group_id}")))
-                .px(px(6.0))
-                .py(px(2.0))
-                .rounded(px(RADIUS_CONTROL))
-                .cursor_pointer()
-                .text_xs()
-                .text_color(theme.text_muted)
-                .hover(|s| s.text_color(theme.text_primary))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.focus_group(&gid_zoom, window, cx);
-                        this.toggle_zoom(window, cx);
-                    }),
-                )
-                .child(if is_zoomed && is_focused {
-                    "⤡"
-                } else {
-                    "⤢"
-                }),
-        );
+        .child(group_action_btn(
+            format!("subtab-add-{group_id}"),
+            "+",
+            theme.accent_cyan_bright,
+            false,
+            theme,
+            cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.add_tab_in_group(&gid_add, window, cx);
+            }),
+        ))
+        .child(group_action_btn(
+            format!("tgroup-zoom-{group_id}"),
+            if is_zoomed && is_focused {
+                "⤡"
+            } else {
+                "⤢"
+            },
+            theme.text_primary,
+            false,
+            theme,
+            cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.focus_group(&gid_zoom, window, cx);
+                this.toggle_zoom(window, cx);
+            }),
+        ));
 
     if can_close_group {
-        controls = controls.child(
-            div()
-                .id(SharedString::from(format!("tgroup-x-{group_id}")))
-                .px(px(6.0))
-                .py(px(2.0))
-                .rounded(px(RADIUS_CONTROL))
-                .cursor_pointer()
-                .text_xs()
-                .text_color(theme.text_dim)
-                .hover(|s| s.text_color(theme.status_error))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.close_group(&gid_close, window, cx);
-                    }),
-                )
-                .child("×"),
-        );
+        controls = controls.child(group_action_btn(
+            format!("tgroup-x-{group_id}"),
+            "×",
+            theme.text_muted,
+            true,
+            theme,
+            cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.close_group(&gid_close, window, cx);
+            }),
+        ));
     }
     controls
 }

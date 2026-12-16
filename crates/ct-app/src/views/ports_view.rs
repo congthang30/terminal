@@ -4,7 +4,8 @@ use ct_core::views::ports::{PortEntry, kill_process_by_pid, list_listening_ports
 use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,
+    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SEARCH_INPUT_WIDTH, SPACE_MD, SPACE_SM,
+    ThemeTokens,
 };
 use crate::views::ports_render::{port_filter_btn, render_ports_table};
 use crate::views::text_field::InlineTextField;
@@ -208,7 +209,7 @@ impl Render for PortsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(SPACE_XS))
+                    .gap(px(SPACE_SM))
                     .child(port_filter_btn(
                         "pt-all",
                         "All",
@@ -239,7 +240,11 @@ impl Render for PortsView {
                             cx.notify();
                         }),
                     ))
-                    .child(div().w(px(200.0)).child(self.search_input.clone()))
+                    .child(
+                        div()
+                            .w(px(SEARCH_INPUT_WIDTH))
+                            .child(self.search_input.clone()),
+                    )
                     .child(port_filter_btn(
                         "pt-ref",
                         "Refresh",

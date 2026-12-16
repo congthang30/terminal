@@ -5,7 +5,9 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::theme::{FONT_SIZE_SMALL, RADIUS_CONTROL, SPACE_SM, SPACE_XS, ThemeTokens};
+use crate::theme::{
+    CONTROL_HEIGHT, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_MD, SPACE_XS, ThemeTokens,
+};
 
 pub type TextCallback = Arc<dyn Fn(String) + Send + Sync>;
 
@@ -140,8 +142,8 @@ impl Render for InlineTextField {
             .flex()
             .items_center()
             .w_full()
-            .h(px(28.0))
-            .px(px(SPACE_SM))
+            .h(px(CONTROL_HEIGHT))
+            .px(px(SPACE_MD))
             .py(px(SPACE_XS))
             .rounded(px(RADIUS_CONTROL))
             .bg(self.theme.bg_overlay)
@@ -151,7 +153,7 @@ impl Render for InlineTextField {
             } else {
                 self.theme.border_subtle
             })
-            .text_size(px(FONT_SIZE_SMALL))
+            .text_size(px(FONT_SIZE_STATUS))
             .text_color(if is_empty {
                 self.theme.text_dim
             } else {

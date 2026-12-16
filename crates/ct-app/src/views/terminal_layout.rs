@@ -1,9 +1,13 @@
 use ct_core::layout::{LayoutPlan, LayoutPreset};
 use gpui::{
-    Context, CursorStyle, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, relative,
+    Context, CursorStyle, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div,
+    prelude::*, px, relative,
 };
 
-use crate::theme::{SPLITTER_HIT_SIZE, SPLITTER_VISIBLE_SIZE};
+use crate::theme::{
+    FONT_SIZE_PROFILE, RADIUS_CONTROL, SPLITTER_HIT_SIZE, SPLITTER_VISIBLE_SIZE, TABBAR_BTN_SIZE,
+    ThemeTokens,
+};
 use crate::views::terminal_group::render_group_at;
 use crate::views::terminal_view::{TermDrag, TerminalView};
 
@@ -165,6 +169,48 @@ fn render_splitter(
                     view.theme.border_unfocused
                 }),
         )
+}
+
+pub(crate) fn group_action_btn(
+    id: String,
+    glyph: &'static str,
+    color: gpui::Hsla,
+    is_danger: bool,
+    theme: &ThemeTokens,
+    handler: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let hover_text = if is_danger {
+        theme.status_error
+    } else {
+        theme.accent_cyan_bright
+    };
+    let hover_border = if is_danger {
+        theme.status_error
+    } else {
+        theme.border_focused
+    };
+    div()
+        .id(SharedString::from(id))
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(TABBAR_BTN_SIZE))
+        .h(px(TABBAR_BTN_SIZE))
+        .rounded(px(RADIUS_CONTROL))
+        .border_1()
+        .border_color(theme.border_subtle)
+        .bg(theme.bg_overlay)
+        .cursor_pointer()
+        .text_size(px(FONT_SIZE_PROFILE))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(color)
+        .hover(move |s| {
+            s.bg(theme.bg_hover)
+                .border_color(hover_border)
+                .text_color(hover_text)
+        })
+        .on_mouse_down(MouseButton::Left, handler)
+        .child(glyph)
 }
 
 pub(crate) fn compact_tab_title(raw: &str) -> String {

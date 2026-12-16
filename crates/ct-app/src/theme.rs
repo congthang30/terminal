@@ -59,6 +59,12 @@ pub const MAX_TERM_FONT_SIZE: u16 = 32;
 
 pub const POPOVER_MIN_WIDTH: f32 = 200.0;
 pub const MODAL_WIDTH: f32 = 420.0;
+pub const CONTROL_HEIGHT: f32 = 30.0;
+pub const ROW_BTN_HEIGHT: f32 = 26.0;
+pub const TOOLBAR_BTN_MIN_W: f32 = 64.0;
+pub const SEARCH_INPUT_WIDTH: f32 = 260.0;
+pub const TABBAR_BTN_SIZE: f32 = 26.0;
+pub const TAB_CHIP_HEIGHT: f32 = 26.0;
 pub const FILES_SIDEBAR_DEFAULT: f32 = 290.0;
 pub const FILES_SIDEBAR_MIN: f32 = 200.0;
 pub const FILES_SIDEBAR_MAX: f32 = 560.0;

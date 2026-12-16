@@ -3,8 +3,9 @@ use gpui::{Context, FontWeight, MouseButton, SharedString, div, img, prelude::*,
 
 use crate::assets::AVATAR_PLACEHOLDER_PATH;
 use crate::theme::{
-    AVATAR_SIZE, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE,
-    RADIUS_AVATAR, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,
+    AVATAR_SIZE, CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE,
+    MIN_TERM_FONT_SIZE, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+    ThemeTokens,
 };
 use crate::views::menu_view::MenuView;
 
@@ -242,8 +243,11 @@ pub(crate) fn action_btn(
 ) -> impl IntoElement {
     div()
         .id(id.into())
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(CONTROL_HEIGHT))
         .px(px(SPACE_MD))
-        .py(px(4.0))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(theme.border_subtle)
@@ -264,29 +268,29 @@ pub(crate) fn header_btn(
     theme: &ThemeTokens,
     handler: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
+    let (border, bg, fg) = if primary {
+        (
+            theme.border_focused,
+            theme.bg_active_surface,
+            theme.accent_cyan_bright,
+        )
+    } else {
+        (theme.border_subtle, theme.bg_overlay, theme.text_primary)
+    };
     div()
         .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(CONTROL_HEIGHT))
         .px(px(SPACE_MD))
-        .py(px(5.0))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
-        .border_color(if primary {
-            theme.border_focused
-        } else {
-            theme.border_subtle
-        })
-        .bg(if primary {
-            theme.bg_active_surface
-        } else {
-            theme.bg_overlay
-        })
+        .border_color(border)
+        .bg(bg)
         .text_size(px(FONT_SIZE_SMALL))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if primary {
-            theme.accent_cyan_bright
-        } else {
-            theme.text_primary
-        })
+        .text_color(fg)
         .cursor_pointer()
         .hover(|s| s.bg(theme.bg_hover))
         .on_mouse_down(MouseButton::Left, handler)
