@@ -79,11 +79,7 @@ impl CtTerminalApp {
         let home_err = self.home_view.read(cx).has_error(cx);
         let term_busy = self.terminal_view.read(cx).busy_pane_count(cx);
         let term_err = self.terminal_view.read(cx).has_error(cx);
-        match self.active_tab {
-            NavTabId::Home => (level_from(home_err, home_busy), term_busy),
-            NavTabId::Terminal => (level_from(term_err, term_busy), home_busy),
-            _ => (AppStatusLevel::Ready, home_busy + term_busy),
-        }
+        compute_active_view_status(self.active_tab, home_busy, home_err, term_busy, term_err)
     }
 
     pub fn apply_theme(&mut self, theme_id: &str, cx: &mut Context<Self>) {
@@ -126,6 +122,20 @@ impl CtTerminalApp {
     }
 }
 
+pub(crate) fn compute_active_view_status(
+    active_tab: NavTabId,
+    home_busy: usize,
+    home_err: bool,
+    term_busy: usize,
+    term_err: bool,
+) -> (AppStatusLevel, usize) {
+    match active_tab {
+        NavTabId::Home => (level_from(home_err, home_busy), term_busy),
+        NavTabId::Terminal => (level_from(term_err, term_busy), home_busy),
+        _ => (AppStatusLevel::Ready, home_busy + term_busy),
+    }
+}
+
 fn level_from(has_error: bool, busy_count: usize) -> AppStatusLevel {
     if has_error {
         AppStatusLevel::Error
@@ -133,5 +143,30 @@ fn level_from(has_error: bool, busy_count: usize) -> AppStatusLevel {
         AppStatusLevel::Busy
     } else {
         AppStatusLevel::Ready
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_view_status_ignores_hidden_busy_and_reports_bg_count() {
+        assert_eq!(
+            compute_active_view_status(NavTabId::Home, 0, false, 2, false),
+            (AppStatusLevel::Ready, 2)
+        );
+        assert_eq!(
+            compute_active_view_status(NavTabId::Home, 1, false, 1, false),
+            (AppStatusLevel::Busy, 1)
+        );
+        assert_eq!(
+            compute_active_view_status(NavTabId::Terminal, 0, false, 0, true),
+            (AppStatusLevel::Error, 0)
+        );
+        assert_eq!(
+            compute_active_view_status(NavTabId::Files, 1, true, 2, true),
+            (AppStatusLevel::Ready, 3)
+        );
     }
 }

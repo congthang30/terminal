@@ -119,8 +119,8 @@
 - **R6 (`5 · Tasks`):** Commit `8dd9b0e` explicitly defined `5 · Tasks` as: *auto-detect `package.json` scripts, `Makefile`, `justfile`, `Cargo.toml`, `scripts/*.sh`; 1-click run & exit status*—so we follow that git-history intent rather than a Kanban board. `ct-core::views::tasks` scans the active workspace off-UI to discover tasks across those five sources (respecting lockfile package managers `pnpm`/`yarn`/`bun`/`npm`), runs any task off-UI with capped stdout/stderr capture, elapsed timing, exit-code badge, and SIGTERM cancellation, and also offers a `"Send to Pane"` button that writes the command into the focused `1 · Home` or `4 · Terminal` pane via the FIFO write queue without pressing Enter.
 
 ### R1–R6 Checklist
-- [ ] **R1:** Audit bugs verified on GPUI + regression tests (`status dot`, `unsafe` isolation, FIFO `Shift+Enter`, font zoom sync)
-- [ ] **R2:** Per-workspace `sessions/<slug>.toml`, legacy `session.toml` migration, and `4 · Terminal` persistence verified
+- [x] **R1:** Audit bugs verified on GPUI + regression tests (`status dot`, `unsafe` isolation, FIFO `Shift+Enter`, font zoom sync)
+- [x] **R2:** Per-workspace `sessions/<slug>.toml`, legacy `session.toml` migration, and `4 · Terminal` persistence verified
 - [ ] **R3:** `0 · Menu` full settings editor wired to atomic `save_config`
 - [ ] **R4:** `9 · Agents` live agent monitor + jump-to-pane + next-waiting shortcut + hidden-pane alert
 - [ ] **R5:** `8 · Review` read-only uncommitted diff review + hash-invalidated reviewed marks + summary export
@@ -142,6 +142,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-16: **R1/R2** — Synced `PLAN.md` backlog & design notes for GPUI, verified R1 audit bugs (active-view status dot + bg badge, `unsafe` isolation in `pty/platform.rs`, FIFO `Shift+Enter`, font-zoom sync) and R2 persistence (`sessions/<slug>.toml`, legacy `session.toml` auto-migration, `4 · Terminal` state), and added regression tests (`45` workspace tests green).
 
 - 2026-12-16: **Multi-theme Palette Picker (`0 · Menu`)** — Restored and expanded live theming in GPUI (`theme_presets.rs`, `theme_presets_modern.rs`, `theme_presets_classic.rs`, `views/menu_view.rs`, `theme.rs`): **44 system/developer palettes** (12 primary matching GNOME Ptyxis — Campbell, Dracula, GNOME, High Contrast, Horizon, Linux, Nord, Solarized, Tango, VS Code, XTerm + Cyan Neon — plus 32 extended dark/light palettes toggled via `Show All Palettes` or search filter), live 1-frame UI + all-PTY ANSI palette switching, Nord default matching existing `session.toml`, persisted per workspace (`42` tests passing).
 - 2026-12-16: **G6** — Completed parity gate and full legacy cleanup: removed all pre-migration JS/TS/web UI and legacy backend directories, finalized `assets/`, rewrote `scripts/check.sh` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, file length `<= 300`), updated `PLAN.md` and `docs/CODING_RULES.md` for pure-Rust GPUI conventions, verified release binary launch and zero leftover legacy references.

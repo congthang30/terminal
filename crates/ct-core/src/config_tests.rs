@@ -154,6 +154,11 @@ fn per_workspace_sessions_and_terminal_tabs_are_isolated() {
     assert_eq!(term.groups[0].tabs.len(), 2);
     assert_eq!(term.groups[0].tabs[0].cwd, "/tmp/alpha/src");
 
+    // Relaunching after Beta was last saved resumes Beta while keeping Alpha intact.
+    let resumed_boot = load_or_create_session_in(&dir, &cfg).unwrap();
+    assert_eq!(resumed_boot.active_workspace, "Beta");
+    assert_eq!(resumed_boot.panes[0].title, "Beta Shell");
+
     fs::remove_dir_all(&dir).unwrap();
 }
 

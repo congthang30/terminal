@@ -211,3 +211,9 @@ fn pty_reports_live_cwd_after_cd() {
     assert_eq!(manager.current_cwd(&pane_id), Some("/tmp".to_string()));
     manager.kill_all();
 }
+
+#[test]
+fn signal_process_term_rejects_system_pids() {
+    assert!(platform::signal_process_term(0).is_err());
+    assert!(platform::signal_process_term(1).is_err());
+}
