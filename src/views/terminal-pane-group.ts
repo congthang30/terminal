@@ -55,22 +55,26 @@ export function createTerminalPaneGroup(
   const renderTabs = (): void => {
     tabbar.dataset.canClose = String(tabs.length > 1 || canCloseLastTab);
     tablist.replaceChildren();
+    let activePill: HTMLElement | null = null;
     for (const tab of tabs) {
       const isActive = tab.id === activeTabId;
       tab.controller.element.hidden = !isActive;
       tab.controller.setFocused(isActive);
-      tablist.appendChild(
-        createTabPill(
-          tab.title,
-          isActive,
-          () => {
-            activateTab(tab.id);
-            options.onFocusRequest(options.groupId);
-          },
-          () => void closeTabById(tab.id),
-        ),
+      const pill = createTabPill(
+        tab.title,
+        isActive,
+        () => {
+          activateTab(tab.id);
+          options.onFocusRequest(options.groupId);
+        },
+        () => void closeTabById(tab.id),
       );
+      if (isActive) {
+        activePill = pill;
+      }
+      tablist.appendChild(pill);
     }
+    activePill?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
   const activateTab = (tabId: string): void => {

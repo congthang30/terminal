@@ -1,12 +1,15 @@
 .workspace-host {
   position: relative;
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   display: flex;
+  overflow: hidden;
 }
-
 .home-view {
   flex: 1;
+  width: 100%;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -15,14 +18,12 @@
   background: var(--bg-window);
   overflow: hidden;
 }
-
 .workspace-host[hidden],
 .home-view[hidden],
 .placeholder-view[hidden],
 .pane-header[hidden] {
   display: none;
 }
-
 .pane-slot {
   position: relative;
   display: flex;
@@ -78,7 +79,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .pane-close-btn {
   margin-left: auto;
   display: inline-flex;
