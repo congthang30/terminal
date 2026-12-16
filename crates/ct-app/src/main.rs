@@ -10,7 +10,6 @@ mod home_view;
 mod nav;
 mod pane_picker;
 mod pane_tile;
-mod placeholder_view;
 mod popovers;
 mod statusbar;
 mod theme;

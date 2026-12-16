@@ -92,6 +92,9 @@ impl CtTerminalApp {
         self.git_view.update(cx, |v, cx| {
             v.set_workspace_root(workspace.root_path.clone(), cx)
         });
+        self.tasks_view.update(cx, |v, cx| {
+            v.set_workspace_root(workspace.root_path.clone(), cx)
+        });
         let rev_name = self.profile_name.clone();
         self.review_view.update(cx, |v, cx| {
             v.set_workspace(rev_name, workspace.root_path.clone(), target.review, cx)

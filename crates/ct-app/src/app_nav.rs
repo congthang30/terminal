@@ -7,7 +7,6 @@ use gpui::{Context, Entity, Window, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::nav::{ActivePopover, NavTabId};
-use crate::placeholder_view::render_placeholder_view;
 use crate::statusbar::AppStatusLevel;
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
 use crate::theme_presets::find_theme_preset;
@@ -64,6 +63,8 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_visible(tab == NavTabId::Ports, cx));
         if tab == NavTabId::Git {
             self.git_view.update(cx, |v, cx| v.refresh(cx));
+        } else if tab == NavTabId::Tasks {
+            self.tasks_view.update(cx, |v, cx| v.rescan(cx));
         } else if tab == NavTabId::Review {
             self.review_view.update(cx, |v, cx| v.refresh(cx));
         } else if tab == NavTabId::Agents {
@@ -144,6 +145,8 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.git_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.tasks_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.docker_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.ports_view
@@ -175,6 +178,9 @@ impl CtTerminalApp {
         self.git_view.update(cx, |v, cx| {
             v.set_workspace_root(next.workspace_root.clone(), cx)
         });
+        self.tasks_view.update(cx, |v, cx| {
+            v.set_workspace_root(next.workspace_root.clone(), cx)
+        });
         self.review_view
             .update(cx, |v, cx| v.set_workspaces(next.workspaces.clone(), cx));
         self.config = next;
@@ -199,15 +205,12 @@ impl CtTerminalApp {
             NavTabId::Files => self.files_view.clone().into_any_element(),
             NavTabId::Git => self.git_view.clone().into_any_element(),
             NavTabId::Terminal => self.terminal_view.clone().into_any_element(),
+            NavTabId::Tasks => self.tasks_view.clone().into_any_element(),
             NavTabId::Docker => self.docker_view.clone().into_any_element(),
             NavTabId::Ports => self.ports_view.clone().into_any_element(),
             NavTabId::Review => self.review_view.clone().into_any_element(),
             NavTabId::Agents => self.agents_view.clone().into_any_element(),
             NavTabId::Menu => self.menu_view.clone().into_any_element(),
-            other => {
-                let spec = other.spec();
-                render_placeholder_view(spec.digit, spec.label, &self.theme).into_any_element()
-            }
         }
     }
 }

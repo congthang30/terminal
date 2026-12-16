@@ -72,16 +72,6 @@ pub const NAV_TABS: [NavTabSpec; 10] = [
     },
 ];
 
-impl NavTabId {
-    pub fn spec(self) -> NavTabSpec {
-        NAV_TABS
-            .iter()
-            .copied()
-            .find(|tab| tab.id == self)
-            .unwrap_or(NAV_TABS[0])
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivePopover {
     None,

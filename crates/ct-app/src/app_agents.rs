@@ -10,6 +10,51 @@ use crate::nav::NavTabId;
 use crate::theme::ThemeTokens;
 use crate::views::agents_view::AgentsView;
 use crate::views::review_view::ReviewView;
+use crate::views::tasks_view::TasksView;
+
+pub(crate) fn dirty_callback(
+    session_dirty: &Arc<Mutex<bool>>,
+) -> Option<Arc<dyn Fn() + Send + Sync>> {
+    let flag = Arc::clone(session_dirty);
+    Some(Arc::new(move || {
+        if let Ok(mut g) = flag.lock() {
+            *g = true;
+        }
+    }))
+}
+
+pub(crate) fn font_delta_callback(
+    pending_delta: &Arc<Mutex<i8>>,
+) -> Option<Arc<dyn Fn(i8) + Send + Sync>> {
+    let slot = Arc::clone(pending_delta);
+    Some(Arc::new(move |d| {
+        if let Ok(mut g) = slot.lock() {
+            *g = g.saturating_add(d);
+        }
+    }))
+}
+
+pub(crate) fn build_tasks_view(
+    workspace_root: String,
+    theme: ThemeTokens,
+    cx: &mut Context<CtTerminalApp>,
+) -> Entity<TasksView> {
+    let weak = cx.weak_entity();
+    cx.new(|cx| {
+        TasksView::new(
+            workspace_root,
+            theme,
+            Arc::new(move |text, window, cx| {
+                if let Err(err) = weak.update(cx, |app, cx| {
+                    app.send_text_to_focused_pane(&text, window, cx);
+                }) {
+                    tracing::debug!(error = %err, "send task to pane dropped");
+                }
+            }),
+            cx,
+        )
+    })
+}
 
 pub(crate) fn build_review_view(
     profile_name: String,
@@ -183,6 +228,28 @@ impl CtTerminalApp {
             self.jump_to_agent_pane(surface, &pane_id, group_id.as_deref(), window, cx);
         } else {
             self.select_tab(NavTabId::Agents, window, cx);
+        }
+    }
+
+    pub(crate) fn send_text_to_focused_pane(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target_term = {
+            let home = self.home_view.read(cx);
+            let focused = home.focused_pane_id.as_ref();
+            home.panes
+                .iter()
+                .find(|p| focused == Some(&p.id))
+                .or_else(|| home.panes.first())
+                .map(|p| p.terminal.clone())
+        };
+        if let Some(term) = target_term {
+            // Paste command into pane input without auto-pressing Enter so the user can review first.
+            term.update(cx, |t, _| t.write_text_without_enter(text));
+            self.select_tab(NavTabId::Home, window, cx);
         }
     }
 }
