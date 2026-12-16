@@ -77,4 +77,14 @@ describe("layout pure geometry", () => {
     expect(mainStack.mainRatio).toBe(60);
     expect(mainStack.stackRatios).toHaveLength(3);
   });
+
+  it("forces single full-width layout when only one pane exists in any preset", () => {
+    const gridSingle = computeLayoutPlan("grid-2x2", 1, 0, [100], 55, false);
+    expect(gridSingle.preset).toBe("single");
+    expect(gridSingle.ratios).toEqual([100]);
+    expect(gridSingle.visibleIndices).toEqual([0]);
+
+    const stackSingle = computeLayoutPlan("main-stack", 1, 0, [100], 55, false);
+    expect(stackSingle.preset).toBe("single");
+  });
 });

@@ -126,7 +126,7 @@ export function computeLayoutPlan(
   const safeFocus = clamp(focusedIndex, 0, paneCount - 1);
   if (isZoomed || preset === "single" || paneCount === 1) {
     return {
-      preset: isZoomed ? "single" : preset,
+      preset: "single",
       ratios: [100],
       mainRatio: 100,
       stackRatios: [],

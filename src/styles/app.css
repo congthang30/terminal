@@ -212,6 +212,10 @@
   background: var(--border-unfocused);
 }
 
+.home-grid-2x2 > .pane-slot:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .home-stack-column {
   display: flex;
   flex-direction: column;
