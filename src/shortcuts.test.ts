@@ -58,4 +58,22 @@ describe("shortcut matching", () => {
       ),
     ).toBe(true);
   });
+
+  it("matches font zoom shortcuts including Ctrl++ alias", () => {
+    expect(matchGlobalShortcut(fakeKeyEvent({ key: "=", ctrlKey: true }), DEFAULT_SHORTCUTS)).toBe(
+      "zoom_in",
+    );
+    expect(
+      matchGlobalShortcut(
+        fakeKeyEvent({ key: "+", ctrlKey: true, shiftKey: true }),
+        DEFAULT_SHORTCUTS,
+      ),
+    ).toBe("zoom_in");
+    expect(matchGlobalShortcut(fakeKeyEvent({ key: "-", ctrlKey: true }), DEFAULT_SHORTCUTS)).toBe(
+      "zoom_out",
+    );
+    expect(matchGlobalShortcut(fakeKeyEvent({ key: "0", ctrlKey: true }), DEFAULT_SHORTCUTS)).toBe(
+      "zoom_reset",
+    );
+  });
 });

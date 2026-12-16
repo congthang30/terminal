@@ -4,6 +4,9 @@ export type ShortcutAction =
   | "focus_prev_pane"
   | "focus_next_pane"
   | "zoom_pane"
+  | "zoom_in"
+  | "zoom_out"
+  | "zoom_reset"
   | "view_1"
   | "view_2"
   | "view_3"
@@ -21,6 +24,9 @@ export interface ShortcutMap {
   readonly focus_prev_pane: string;
   readonly focus_next_pane: string;
   readonly zoom_pane: string;
+  readonly zoom_in: string;
+  readonly zoom_out: string;
+  readonly zoom_reset: string;
   readonly view_1: string;
   readonly view_2: string;
   readonly view_3: string;
@@ -42,6 +48,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   focus_prev_pane: "Ctrl+Shift+Left",
   focus_next_pane: "Ctrl+Shift+Right",
   zoom_pane: "Ctrl+Shift+Z",
+  zoom_in: "Ctrl+=",
+  zoom_out: "Ctrl+-",
+  zoom_reset: "Ctrl+0",
   view_1: "Alt+1",
   view_2: "Alt+2",
   view_3: "Alt+3",
@@ -63,6 +72,9 @@ const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
   "focus_prev_pane",
   "focus_next_pane",
   "zoom_pane",
+  "zoom_in",
+  "zoom_out",
+  "zoom_reset",
   "view_1",
   "view_2",
   "view_3",
@@ -93,7 +105,17 @@ export function matchGlobalShortcut(
       return action;
     }
   }
+  if (isZoomPlusAlias(event, shortcuts.zoom_in)) {
+    return "zoom_in";
+  }
   return null;
+}
+
+function isZoomPlusAlias(event: KeyboardEvent, zoomInBinding: string): boolean {
+  if (zoomInBinding !== "Ctrl+=") {
+    return false;
+  }
+  return event.ctrlKey && !event.altKey && !event.metaKey && event.key === "+";
 }
 
 export function matchesShortcutBinding(event: KeyboardEvent, combo: string): boolean {

@@ -2,6 +2,7 @@ import { PANE_ICONS, type PaneIconId, WATERMARK_ICONS, type WatermarkId } from "
 import { normalizeIpcError, ptyKill, ptyResize, ptySpawn, ptyWrite } from "../ipc";
 import {
   attachTerminalKeyHandler,
+  attachZoomWheelListener,
   createXtermInstance,
   drainOutputFrame,
   encodeBinaryString,
@@ -29,6 +30,7 @@ export interface PaneMountOptions {
   readonly newlineSequence?: string;
   readonly isGlobalShortcut?: (event: KeyboardEvent) => boolean;
   readonly onFocusRequest: (paneId: string) => void;
+  readonly onFontSizeDelta?: (delta: 1 | -1) => void;
   readonly onSpawnSuccess?: (paneId: string) => void;
   readonly onStatusError?: (paneId: string, message: string) => void;
 }
@@ -44,6 +46,7 @@ export interface PaneController {
   setTitle: (title: string) => void;
   setIcon: (icon: PaneIconId) => void;
   setWatermark: (watermark: WatermarkId) => void;
+  setFontSize: (fontSize: number) => void;
   fit: () => void;
   handleProcessExit: (exitCode: number | null) => void;
   restart: () => Promise<void>;
@@ -172,6 +175,7 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
       void pasteClipboardIntoTerminal(terminal, reportError);
     }
   });
+  attachZoomWheelListener(viewportElement, options.onFontSizeDelta);
   attachTerminalKeyHandler(terminal, {
     paneId: options.paneId,
     copyShortcut: options.copyShortcut,
@@ -203,6 +207,10 @@ export function createTerminalPane(options: PaneMountOptions): PaneController {
     setIcon: (icon: PaneIconId) => applyIconMarkup(iconElement, PANE_ICONS[icon]),
     setWatermark: (watermark: WatermarkId) =>
       applyWatermarkMarkup(watermarkElement, WATERMARK_ICONS[watermark]),
+    setFontSize: (fontSize: number) => {
+      terminal.options.fontSize = fontSize;
+      triggerFit();
+    },
     fit: triggerFit,
     handleProcessExit: (exitCode: number | null) => {
       isExited = true;

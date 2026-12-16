@@ -59,6 +59,9 @@ export function applySessionToState(state: AppStateModel, session: SessionStateD
   state.workspaceRoot = session.workspaceRoot || state.workspaceRoot;
   state.layoutPreset = parseLayoutPreset(session.layoutPreset);
   state.mainSplitRatio = session.mainSplitRatio;
+  if (typeof session.fontSize === "number" && session.fontSize >= 8 && session.fontSize <= 48) {
+    state.fontSize = session.fontSize;
+  }
   state.panes = session.panes.map(
     (saved): PaneMetadata => ({
       id: saved.id,
@@ -84,6 +87,7 @@ export function buildSessionPayload(state: AppStateModel): SessionStateDto {
     layoutPreset: state.layoutPreset,
     mainSplitRatio: state.mainSplitRatio,
     focusedPaneId: state.focusedPaneId,
+    fontSize: state.fontSize,
     panes: state.panes.map((pane, index) => ({
       id: pane.id,
       title: pane.title,

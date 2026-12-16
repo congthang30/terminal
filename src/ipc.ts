@@ -81,6 +81,7 @@ export interface SessionStateDto {
   readonly layoutPreset: string;
   readonly mainSplitRatio: number;
   readonly focusedPaneId: string;
+  readonly fontSize?: number | null;
   readonly panes: readonly SavedPaneStateDto[];
 }
 

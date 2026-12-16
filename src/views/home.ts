@@ -11,6 +11,10 @@ import {
 import { type AppStateModel, createNewPaneMetadata, type PaneMetadata } from "../state";
 import { mountLayoutTree, updateActiveSplitters } from "./home-layout-dom";
 
+const MIN_FONT_SIZE = 8;
+const MAX_FONT_SIZE = 32;
+const DEFAULT_FONT_SIZE = 13;
+
 export interface HomeViewCallbacks {
   readonly isGlobalShortcut: (event: KeyboardEvent) => boolean;
   readonly onStateChanged: () => void;
@@ -23,6 +27,8 @@ export interface HomeViewHandle {
   closeFocusedPane: () => Promise<void>;
   focusRelative: (direction: "prev" | "next") => void;
   toggleZoom: () => void;
+  adjustFontSize: (delta: number) => void;
+  resetFontSize: () => void;
   setLayoutPreset: (preset: LayoutPreset) => void;
   reloadFromState: () => Promise<void>;
   fitAll: () => void;
@@ -53,6 +59,18 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
     });
   };
 
+  const applyFontSize = (nextSize: number): void => {
+    const clamped = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(nextSize)));
+    if (clamped === state.fontSize) {
+      return;
+    }
+    state.fontSize = clamped;
+    for (const ctrl of controllers.values()) {
+      ctrl.setFontSize(clamped);
+    }
+    callbacks.onStateChanged();
+  };
+
   const ensurePaneMounted = (meta: PaneMetadata): PaneController => {
     const existing = controllers.get(meta.id);
     if (existing !== undefined) {
@@ -72,6 +90,7 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
       newlineSequence: state.shortcuts.newline_sequence,
       isGlobalShortcut: callbacks.isGlobalShortcut,
       onFocusRequest: setFocusedPane,
+      onFontSizeDelta: (delta) => applyFontSize(state.fontSize + delta),
       onSpawnSuccess: (paneId) => {
         const record = state.panes.find((item) => item.id === paneId);
         if (record?.hasError) {
@@ -217,6 +236,8 @@ export function createHomeView(state: AppStateModel, callbacks: HomeViewCallback
       controllers.get(state.focusedPaneId)?.focus();
       callbacks.onStateChanged();
     },
+    adjustFontSize: (delta) => applyFontSize(state.fontSize + delta),
+    resetFontSize: () => applyFontSize(DEFAULT_FONT_SIZE),
     setLayoutPreset: (preset) => {
       state.layoutPreset = preset;
       state.isZoomed = false;

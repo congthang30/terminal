@@ -203,6 +203,9 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 | Focus previous pane | `Ctrl+Shift+Left` | `focus_prev_pane` |
 | Focus next pane | `Ctrl+Shift+Right` | `focus_next_pane` |
 | Toggle zoom focused pane | `Ctrl+Shift+Z` | `zoom_pane` |
+| Zoom terminal font in | `Ctrl+=` / `Ctrl++` / `Ctrl+WheelUp` | `zoom_in` |
+| Zoom terminal font out | `Ctrl+-` / `Ctrl+WheelDown` | `zoom_out` |
+| Reset terminal font size | `Ctrl+0` | `zoom_reset` |
 | Switch view `Home`..`Agents` (`1`..`9`) | `Alt+1` .. `Alt+9` | `view_1` .. `view_9` |
 | Switch view `Menu` (`0`) | `Alt+0` | `view_0` |
 | Copy selection | `Ctrl+Shift+C` | `copy` |
@@ -309,6 +312,7 @@ All shortcuts are user-configurable under `[shortcuts]` in `~/.config/ct-termina
 
 ## Changelog
 
+- 2026-12-16: Added terminal font zoom in/out/reset (`Ctrl+=`/`Ctrl++`, `Ctrl+-`, `Ctrl+0`, and `Ctrl+MouseWheel`) with live `fit()` + `SIGWINCH` resize across all panes (`8..32px`).
 - 2026-12-16: Added `5 · Tasks` tab (replacing former `Monitor` slot) across nav tabs, shortcuts (`view_1..view_9`, `view_0`), config schema, and `PLAN.md` M5+ sequence.
 - 2026-12-16: Removed `Monitor` tab cleanly across UI, shortcuts (`view_1..view_8`, `view_0`), config schema, and `PLAN.md`; renumbered `Docker..Agents` to `5..8`.
 - 2026-12-16: Fixed stale `pty:exit` event emitted during intentional `PtySession::terminate()`/restart (`is_terminating` guard + regression test) and updated default initial session from 4 panes to 1 pane (`Terminal`) with `+` topbar button and per-pane `×` close button.

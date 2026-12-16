@@ -29,6 +29,9 @@ pub struct ShortcutsConfig {
     pub focus_prev_pane: String,
     pub focus_next_pane: String,
     pub zoom_pane: String,
+    pub zoom_in: String,
+    pub zoom_out: String,
+    pub zoom_reset: String,
     pub view_1: String,
     pub view_2: String,
     pub view_3: String,
@@ -75,6 +78,8 @@ pub struct SessionState {
     pub layout_preset: String,
     pub main_split_ratio: f64,
     pub focused_pane_id: String,
+    #[serde(default)]
+    pub font_size: Option<u16>,
     pub panes: Vec<SavedPaneState>,
 }
 
@@ -86,6 +91,9 @@ impl Default for ShortcutsConfig {
             focus_prev_pane: "Ctrl+Shift+Left".to_string(),
             focus_next_pane: "Ctrl+Shift+Right".to_string(),
             zoom_pane: "Ctrl+Shift+Z".to_string(),
+            zoom_in: "Ctrl+=".to_string(),
+            zoom_out: "Ctrl+-".to_string(),
+            zoom_reset: "Ctrl+0".to_string(),
             view_1: "Alt+1".to_string(),
             view_2: "Alt+2".to_string(),
             view_3: "Alt+3".to_string(),
@@ -154,6 +162,7 @@ impl SessionState {
             layout_preset: "columns".to_string(),
             main_split_ratio: 55.0,
             focused_pane_id: focused,
+            font_size: Some(config.font_size),
             panes,
         }
     }

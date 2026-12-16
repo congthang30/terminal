@@ -219,3 +219,23 @@ export function encodeBinaryString(data: string): Uint8Array {
   }
   return bytes;
 }
+
+export function attachZoomWheelListener(
+  viewportElement: HTMLElement,
+  onFontSizeDelta?: (delta: 1 | -1) => void,
+): void {
+  if (onFontSizeDelta === undefined) {
+    return;
+  }
+  viewportElement.addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey || event.deltaY === 0) {
+        return;
+      }
+      event.preventDefault();
+      onFontSizeDelta(event.deltaY < 0 ? 1 : -1);
+    },
+    { passive: false },
+  );
+}

@@ -219,6 +219,18 @@ function dispatchShortcut(
     homeView.toggleZoom();
     return;
   }
+  if (action === "zoom_in") {
+    homeView.adjustFontSize(1);
+    return;
+  }
+  if (action === "zoom_out") {
+    homeView.adjustFontSize(-1);
+    return;
+  }
+  if (action === "zoom_reset") {
+    homeView.resetFontSize();
+    return;
+  }
   if (action.startsWith("view_")) {
     const digit = action.slice("view_".length);
     const tab = NAV_TABS.find((item) => item.digit === digit);
