@@ -125,6 +125,7 @@
   border-bottom: var(--border-width-thin) solid var(--border-subtle);
   color: var(--text-primary);
   white-space: nowrap;
+  vertical-align: middle;
 }
 
 .ports-table tbody tr:hover {
@@ -160,9 +161,11 @@
 }
 
 .ports-actions-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
+  white-space: nowrap;
+}
+
+.ports-actions-cell .ports-action-btn + .ports-action-btn {
+  margin-left: var(--space-xs);
 }
 
 .ports-empty {
