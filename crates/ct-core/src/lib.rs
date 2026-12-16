@@ -3,6 +3,7 @@ pub mod config_types;
 pub mod error;
 pub mod layout;
 pub mod logging;
+pub mod opener;
 pub mod pty;
 pub mod shortcuts;
 pub mod sysstats;

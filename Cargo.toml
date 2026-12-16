@@ -17,6 +17,7 @@ authors = ["Cong Thang IT"]
 license = "MIT"
 
 [workspace.dependencies]
+alacritty_terminal = "=0.26.0"
 anyhow = "=1.0.105"
 dirs = "=7.0.0"
 gpui = { version = "=0.3.0", default-features = false, features = ["wayland", "x11"] }

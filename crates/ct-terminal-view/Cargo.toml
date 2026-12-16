@@ -6,7 +6,10 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+alacritty_terminal.workspace = true
 ct-core = { path = "../ct-core" }
+gpui.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

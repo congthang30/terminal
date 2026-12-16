@@ -27,6 +27,15 @@ impl PaneId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub fn generated(prefix: &str, seq: u64) -> Self {
+        let safe_prefix = if prefix.trim().is_empty() {
+            "pane"
+        } else {
+            prefix.trim()
+        };
+        Self(format!("{safe_prefix}-{seq}"))
+    }
 }
 
 pub struct PtySpawnParams {
