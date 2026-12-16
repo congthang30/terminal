@@ -92,6 +92,9 @@ impl CtTerminalApp {
         self.git_view.update(cx, |v, cx| {
             v.set_workspace_root(workspace.root_path.clone(), cx)
         });
+        if let Some(saved_theme) = target.theme.as_deref() {
+            self.apply_theme(saved_theme, cx);
+        }
         self.save_session_now(cx);
         cx.notify();
     }
@@ -180,7 +183,7 @@ impl CtTerminalApp {
                 .map(|p| p.as_str().to_string())
                 .unwrap_or_default(),
             font_size: Some(self.font_size),
-            theme: Some("cyan-neon".to_string()),
+            theme: Some(self.theme_id.clone()),
             panes: home.saved_panes(cx),
             terminal: Some(term),
         };

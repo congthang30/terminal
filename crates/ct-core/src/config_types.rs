@@ -151,7 +151,7 @@ impl Default for AppConfig {
             avatar_path: None,
             workspace_root: root.clone(),
             font_size: 13,
-            theme: "cyan-neon".to_string(),
+            theme: "nord".to_string(),
             force_dom_renderer: false,
             workspaces: vec![WorkspaceProfileConfig {
                 name: "Cong Thang IT".to_string(),

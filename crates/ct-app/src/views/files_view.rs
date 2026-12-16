@@ -72,6 +72,12 @@ impl FilesView {
         self.refresh_root(cx);
     }
 
+    pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
+        self.theme = theme.clone();
+        self.search_input.update(cx, |i, cx| i.set_theme(theme, cx));
+        cx.notify();
+    }
+
     pub fn refresh_root(&mut self, cx: &mut Context<Self>) {
         let root = self.workspace_root.clone();
         let show_hidden = self.show_hidden;
@@ -91,15 +97,12 @@ impl FilesView {
                     Ok::<_, ct_core::error::AppError>(map)
                 })
                 .await;
-            if let Err(err) = this.update(cx, |view, cx| match loaded {
-                Ok(map) => {
-                    view.dir_cache = map;
-                    cx.notify();
+            if let Err(err) = this.update(cx, |view, cx| {
+                match loaded {
+                    Ok(map) => view.dir_cache = map,
+                    Err(err) => view.preview_error = Some(err.to_string()),
                 }
-                Err(err) => {
-                    view.preview_error = Some(err.to_string());
-                    cx.notify();
-                }
+                cx.notify();
             }) {
                 tracing::debug!(error = %err, "files root update dropped");
             }
@@ -125,15 +128,14 @@ impl FilesView {
                 .background_executor()
                 .spawn(async move { list_directory(&root, &path, show_hidden).map(|v| (path, v)) })
                 .await;
-            if let Err(err) = this.update(cx, |view, cx| match res {
-                Ok((dir_path, items)) => {
-                    view.dir_cache.insert(dir_path, items);
-                    cx.notify();
+            if let Err(err) = this.update(cx, |view, cx| {
+                match res {
+                    Ok((dir_path, items)) => {
+                        view.dir_cache.insert(dir_path, items);
+                    }
+                    Err(err) => view.preview_error = Some(err.to_string()),
                 }
-                Err(err) => {
-                    view.preview_error = Some(err.to_string());
-                    cx.notify();
-                }
+                cx.notify();
             }) {
                 tracing::debug!(error = %err, "files dir toggle update dropped");
             }

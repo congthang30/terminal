@@ -1,6 +1,8 @@
 use ct_terminal_view::TerminalPalette;
 use gpui::{BoxShadow, Hsla, point, px, rgb, rgba};
 
+use crate::theme_presets::{DEFAULT_THEME_ID, ThemePresetSpec, find_theme_preset};
+
 pub const FONT_MONO: &str = "JetBrains Mono";
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1672.0;
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 941.0;
@@ -102,54 +104,70 @@ pub struct ThemeTokens {
     pub glow_busy_color: Hsla,
     pub glow_error_color: Hsla,
     pub shadow_popover_color: Hsla,
+    pub ansi: [Hsla; 16],
 }
 
 impl Default for ThemeTokens {
     fn default() -> Self {
-        Self::cyan_neon()
+        Self::by_id(DEFAULT_THEME_ID)
     }
 }
 
+fn with_alpha(hex: u32, alpha: f32) -> Hsla {
+    let mut c: Hsla = rgb(hex).into();
+    c.a = alpha;
+    c
+}
+
 impl ThemeTokens {
-    pub fn cyan_neon() -> Self {
+    pub fn by_id(theme_id: &str) -> Self {
+        Self::from_preset(find_theme_preset(theme_id))
+    }
+
+    pub fn from_preset(p: &ThemePresetSpec) -> Self {
+        let mut ansi = [Hsla::default(); 16];
+        for (slot, &hex) in ansi.iter_mut().zip(p.ansi.iter()) {
+            *slot = rgb(hex).into();
+        }
         Self {
-            bg_window: rgb(0x0c0d11).into(),
-            bg_pane_header: rgb(0x0c0d11).into(),
-            bg_overlay: rgb(0x11151c).into(),
+            bg_window: rgb(p.bg_window).into(),
+            bg_pane_header: rgb(p.bg_header).into(),
+            bg_overlay: rgb(p.bg_overlay).into(),
             bg_backdrop: rgba(0x04060ab8).into(),
-            bg_hover: rgba(0x22d3ee1a).into(),
-            bg_active_surface: rgba(0x22d3ee2e).into(),
-            bg_danger_surface: rgba(0xef444429).into(),
-            bg_diff_add: rgba(0x4ade801f).into(),
-            bg_diff_del: rgba(0xf871711f).into(),
-            accent_cyan: rgb(0x22d3ee).into(),
-            accent_cyan_bright: rgb(0x5ef2ff).into(),
-            border_cyan: rgb(0x1b9bb5).into(),
-            border_focused: rgb(0x4fd1e5).into(),
-            border_unfocused: rgb(0x2d4a54).into(),
-            border_subtle: rgb(0x2a3038).into(),
-            border_window_outer: rgba(0x22d3ee6b).into(),
-            text_primary: rgb(0xf4f8fa).into(),
-            text_muted: rgb(0x9bb0b8).into(),
-            text_dim: rgb(0x64748b).into(),
-            status_ready: rgb(0x22d3ee).into(),
-            status_busy: rgb(0xf59e0b).into(),
-            status_error: rgb(0xef4444).into(),
-            diff_add_text: rgb(0x4ade80).into(),
-            diff_del_text: rgb(0xf87171).into(),
-            syn_keyword: rgb(0xc586c0).into(),
-            syn_type: rgb(0x4ec9b0).into(),
-            syn_string: rgb(0xce9178).into(),
-            syn_number: rgb(0xb5cea8).into(),
-            syn_comment: rgb(0x6a9955).into(),
-            syn_function: rgb(0xdcdcaa).into(),
-            syn_property: rgb(0x9cdcfe).into(),
-            syn_tag: rgb(0x569cd6).into(),
-            glow_focused_color: rgba(0x22d3ee38).into(),
-            glow_ready_color: rgba(0x22d3ee8c).into(),
-            glow_busy_color: rgba(0xf59e0b8c).into(),
-            glow_error_color: rgba(0xef44448c).into(),
+            bg_hover: with_alpha(p.accent, 0.12),
+            bg_active_surface: with_alpha(p.accent, 0.20),
+            bg_danger_surface: with_alpha(p.ansi[1], 0.18),
+            bg_diff_add: with_alpha(p.ansi[2], 0.14),
+            bg_diff_del: with_alpha(p.ansi[1], 0.14),
+            accent_cyan: rgb(p.accent).into(),
+            accent_cyan_bright: rgb(p.accent_bright).into(),
+            border_cyan: rgb(p.border_accent).into(),
+            border_focused: rgb(p.border_focused).into(),
+            border_unfocused: rgb(p.border_unfocused).into(),
+            border_subtle: rgb(p.border_subtle).into(),
+            border_window_outer: with_alpha(p.accent, 0.42),
+            text_primary: rgb(p.text_primary).into(),
+            text_muted: rgb(p.text_muted).into(),
+            text_dim: rgb(p.text_dim).into(),
+            status_ready: rgb(p.accent).into(),
+            status_busy: rgb(p.ansi[3]).into(),
+            status_error: rgb(p.ansi[1]).into(),
+            diff_add_text: rgb(p.ansi[2]).into(),
+            diff_del_text: rgb(p.ansi[1]).into(),
+            syn_keyword: rgb(p.ansi[5]).into(),
+            syn_type: rgb(p.ansi[6]).into(),
+            syn_string: rgb(p.ansi[2]).into(),
+            syn_number: rgb(p.ansi[3]).into(),
+            syn_comment: rgb(p.text_dim).into(),
+            syn_function: rgb(p.ansi[4]).into(),
+            syn_property: rgb(p.accent_bright).into(),
+            syn_tag: rgb(p.ansi[1]).into(),
+            glow_focused_color: with_alpha(p.accent, 0.22),
+            glow_ready_color: with_alpha(p.accent, 0.55),
+            glow_busy_color: with_alpha(p.ansi[3], 0.55),
+            glow_error_color: with_alpha(p.ansi[1], 0.55),
             shadow_popover_color: rgba(0x0000008c).into(),
+            ansi,
         }
     }
 
@@ -184,6 +202,18 @@ impl ThemeTokens {
     }
 
     pub fn to_terminal_palette(&self) -> TerminalPalette {
-        TerminalPalette::cyan_neon()
+        let mut selection_bg = self.accent_cyan;
+        selection_bg.a = 0.25;
+        TerminalPalette {
+            foreground: self.text_primary,
+            background: self.bg_window,
+            cursor: self.accent_cyan,
+            selection_bg,
+            preedit_bg: self.bg_overlay,
+            banner_bg: self.bg_overlay,
+            banner_border: self.border_focused,
+            banner_text: self.accent_cyan_bright,
+            ansi: self.ansi,
+        }
     }
 }

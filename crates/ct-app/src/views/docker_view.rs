@@ -78,6 +78,12 @@ impl DockerView {
         }
     }
 
+    pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
+        self.theme = theme.clone();
+        self.search_input.update(cx, |i, cx| i.set_theme(theme, cx));
+        cx.notify();
+    }
+
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let res = cx

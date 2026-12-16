@@ -174,6 +174,16 @@ impl HomeView {
         self.workspace_root = next_root;
     }
 
+    pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
+        let palette = theme.to_terminal_palette();
+        self.theme = theme;
+        for pane in &self.panes {
+            pane.terminal
+                .update(cx, |term, cx| term.set_palette(palette.clone(), cx));
+        }
+        cx.notify();
+    }
+
     pub fn busy_pane_count(&self, cx: &gpui::App) -> usize {
         self.panes
             .iter()

@@ -183,6 +183,16 @@ impl TerminalView {
         self.workspace_root = root;
     }
 
+    pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
+        let palette = theme.to_terminal_palette();
+        self.theme = theme;
+        for tab in self.groups.iter().flat_map(|g| &g.tabs) {
+            tab.terminal
+                .update(cx, |t, cx| t.set_palette(palette.clone(), cx));
+        }
+        cx.notify();
+    }
+
     pub fn active_focus_handle(&self, cx: &gpui::App) -> Option<FocusHandle> {
         let gid = self.focused_group_id.as_deref()?;
         self.groups

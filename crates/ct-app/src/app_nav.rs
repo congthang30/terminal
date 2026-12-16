@@ -6,6 +6,8 @@ use crate::app::CtTerminalApp;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::placeholder_view::render_placeholder_view;
 use crate::statusbar::AppStatusLevel;
+use crate::theme::ThemeTokens;
+use crate::theme_presets::find_theme_preset;
 
 impl CtTerminalApp {
     pub fn select_tab(&mut self, tab: NavTabId, window: &mut Window, cx: &mut Context<Self>) {
@@ -84,6 +86,29 @@ impl CtTerminalApp {
         }
     }
 
+    pub fn apply_theme(&mut self, theme_id: &str, cx: &mut Context<Self>) {
+        let preset = find_theme_preset(theme_id);
+        let next = ThemeTokens::from_preset(preset);
+        self.theme_id = preset.id.to_string();
+        self.theme = next.clone();
+        self.home_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.terminal_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.files_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.git_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.docker_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.ports_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.menu_view
+            .update(cx, |v, cx| v.set_theme(self.theme_id.clone(), next, cx));
+        self.mark_session_dirty();
+        cx.notify();
+    }
+
     pub(crate) fn render_workspace_content(&self) -> gpui::AnyElement {
         match self.active_tab {
             NavTabId::Home => self.home_view.clone().into_any_element(),
@@ -92,6 +117,7 @@ impl CtTerminalApp {
             NavTabId::Terminal => self.terminal_view.clone().into_any_element(),
             NavTabId::Docker => self.docker_view.clone().into_any_element(),
             NavTabId::Ports => self.ports_view.clone().into_any_element(),
+            NavTabId::Menu => self.menu_view.clone().into_any_element(),
             other => {
                 let spec = other.spec();
                 render_placeholder_view(spec.digit, spec.label, &self.theme).into_any_element()

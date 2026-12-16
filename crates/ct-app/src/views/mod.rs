@@ -7,6 +7,7 @@ pub mod git_actions;
 pub mod git_diff;
 pub mod git_sidebar;
 pub mod git_view;
+pub mod menu_view;
 pub mod ports_render;
 pub mod ports_view;
 pub mod terminal_actions;

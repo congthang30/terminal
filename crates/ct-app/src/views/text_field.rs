@@ -51,6 +51,11 @@ impl InlineTextField {
         cx.notify();
     }
 
+    pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         if ks.modifiers.control && ks.key.eq_ignore_ascii_case("v") {

@@ -14,10 +14,12 @@ use crate::nav::{ActivePopover, NavTabId};
 use crate::popovers::render_active_popover;
 use crate::statusbar::{StatusbarProps, render_statusbar};
 use crate::theme::{FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens};
+use crate::theme_presets::find_theme_preset;
 use crate::topbar::render_topbar;
 use crate::views::docker_view::DockerView;
 use crate::views::files_view::FilesView;
 use crate::views::git_view::GitView;
+use crate::views::menu_view::MenuView;
 use crate::views::ports_view::PortsView;
 use crate::views::terminal_view::TerminalView;
 
@@ -30,6 +32,7 @@ pub struct CtTerminalApp {
     pub workspace_root: String,
     pub active_tab: NavTabId,
     pub active_popover: ActivePopover,
+    pub theme_id: String,
     pub theme: ThemeTokens,
     pub font_size: u16,
     pub agent_presets: Vec<AgentCliPreset>,
@@ -39,6 +42,7 @@ pub struct CtTerminalApp {
     pub terminal_view: Entity<TerminalView>,
     pub docker_view: Entity<DockerView>,
     pub ports_view: Entity<PortsView>,
+    pub menu_view: Entity<MenuView>,
     pub(crate) sysstats_handle: SysStatsHandle,
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
     clock_hhmm: String,
@@ -54,7 +58,10 @@ impl CtTerminalApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let theme = ThemeTokens::cyan_neon();
+        let initial_theme_spec =
+            find_theme_preset(session.theme.as_deref().unwrap_or(&config.theme));
+        let theme_id = initial_theme_spec.id.to_string();
+        let theme = ThemeTokens::from_preset(initial_theme_spec);
         let font_size = session.font_size.unwrap_or(config.font_size);
         let workspace_root = session.workspace_root.clone();
         let profile_name = session.active_workspace.clone();
@@ -117,6 +124,19 @@ impl CtTerminalApp {
         let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
+        let app_weak = cx.weak_entity();
+        let menu_view = cx.new(|cx| {
+            MenuView::new(
+                theme_id.clone(),
+                theme.clone(),
+                Arc::new(move |next_id, cx| {
+                    if let Err(err) = app_weak.update(cx, |app, cx| app.apply_theme(&next_id, cx)) {
+                        tracing::debug!(error = %err, "theme update dropped");
+                    }
+                }),
+                cx,
+            )
+        });
 
         if let Some(handle) = home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
@@ -165,6 +185,7 @@ impl CtTerminalApp {
             workspace_root,
             active_tab: NavTabId::Home,
             active_popover: ActivePopover::None,
+            theme_id,
             theme,
             font_size,
             agent_presets: Vec::new(),
@@ -174,6 +195,7 @@ impl CtTerminalApp {
             terminal_view,
             docker_view,
             ports_view,
+            menu_view,
             sysstats_handle,
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
