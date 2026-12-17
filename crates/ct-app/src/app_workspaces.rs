@@ -1,7 +1,9 @@
 use std::mem;
 use std::sync::{Arc, Mutex};
 
-use ct_core::config::{load_workspace_session, save_session, workspace_session_slug};
+use ct_core::config::{
+    load_workspace_session, save_workspace_session_only, workspace_session_slug,
+};
 use ct_core::config_types::{AppConfig, SessionState, WorkspaceProfileConfig};
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -252,7 +254,7 @@ impl CtTerminalApp {
                 &ws.review_view,
                 cx,
             );
-            if let Err(err) = save_session(&session) {
+            if let Err(err) = save_workspace_session_only(&session) {
                 tracing::warn!(error = %err, "failed to save cached workspace session");
             }
         }

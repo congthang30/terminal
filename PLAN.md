@@ -146,6 +146,8 @@
 
 ## Changelog
 
+- 2026-12-17: **Unload background workspace** — Added per-workspace `Unload` button and `Unload all background (N)` action in the workspace popover (`popovers.rs`, `app_shortcuts.rs`, `config.rs::save_workspace_session_only`) to save session state, terminate/reap PTYs, and free RAM for background cached workspaces on demand.
+
 - 2026-12-17: **Fix workspace switch reload** — Added per-workspace live view caching in `crates/ct-app/src/app_workspaces.rs` so switching workspaces (or clicking the active workspace) swaps live `HomeView`, `TerminalView`, `FilesView`, `GitView`, `TasksView`, and `ReviewView` entities without killing PTYs or reloading views; saves and terminates all cached workspaces cleanly on quit (`59` workspace tests green).
 
 - 2026-12-16: **Packaging** — Added Fedora RPM packaging (`packaging/rpm/ct-terminal.spec`, `packaging/linux/com.congthang.ct-terminal.desktop`, `scripts/build-rpm.sh`) building `dist/ct-terminal-0.1.0-1.fc44.x86_64.rpm` using a btrfs `rpmbuild` topdir.

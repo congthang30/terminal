@@ -45,6 +45,13 @@ pub fn save_session(session: &SessionState) -> Result<(), AppError> {
     save_session_in(&dir, session)
 }
 
+pub fn save_workspace_session_only(session: &SessionState) -> Result<(), AppError> {
+    validate_session(session)?;
+    let dir = resolve_config_dir()?;
+    let ws_path = workspace_session_path(&dir, &session.active_workspace, &session.workspace_root);
+    write_toml_atomic(&ws_path, session)
+}
+
 pub fn resolve_avatar_path(raw: Option<&str>) -> Option<PathBuf> {
     let trimmed = raw?.trim();
     if trimmed.is_empty() {

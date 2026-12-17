@@ -1,5 +1,5 @@
-use ct_core::config::save_session;
-use ct_core::config_types::SessionState;
+use ct_core::config::{save_session, save_workspace_session_only, workspace_session_slug};
+use ct_core::config_types::{SessionState, WorkspaceProfileConfig};
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
 use ct_core::views::agents::AgentCliPreset;
@@ -79,6 +79,44 @@ impl CtTerminalApp {
         self.home_view.read(cx).busy_pane_count(cx)
             + self.terminal_view.read(cx).busy_pane_count(cx)
             + self.cached_busy_panes(cx)
+    }
+
+    pub fn is_workspace_cached(&self, workspace: &WorkspaceProfileConfig) -> bool {
+        let key = workspace_session_slug(&workspace.name, &workspace.root_path);
+        self.cached_workspaces.contains_key(&key)
+    }
+
+    pub fn unload_workspace(&mut self, workspace: &WorkspaceProfileConfig, cx: &mut Context<Self>) {
+        let key = workspace_session_slug(&workspace.name, &workspace.root_path);
+        let Some(ws) = self.cached_workspaces.remove(&key) else {
+            return;
+        };
+        let session = build_session_state(
+            &ws.profile_name,
+            &ws.workspace_root,
+            ws.font_size,
+            &ws.theme_id,
+            &ws.home_view,
+            &ws.terminal_view,
+            &ws.review_view,
+            cx,
+        );
+        if let Err(err) = save_workspace_session_only(&session) {
+            tracing::warn!(error = %err, "failed to save unloaded workspace session");
+        }
+        ws.home_view.update(cx, |home, cx| home.terminate_all(cx));
+        ws.terminal_view
+            .update(cx, |term, cx| term.terminate_all(cx));
+        cx.notify();
+    }
+
+    pub fn unload_all_cached_workspaces(&mut self, cx: &mut Context<Self>) {
+        if self.cached_workspaces.is_empty() {
+            return;
+        }
+        self.save_all_sessions_now(cx);
+        self.terminate_cached_workspaces(cx);
+        cx.notify();
     }
 
     pub(crate) fn adjust_font_size(&mut self, delta: i16, cx: &mut Context<Self>) {

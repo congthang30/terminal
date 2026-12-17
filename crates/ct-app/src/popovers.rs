@@ -22,17 +22,14 @@ pub fn render_active_popover(
     }
 }
 
-fn render_profile_popover(
-    app: &CtTerminalApp,
-    cx: &mut Context<CtTerminalApp>,
-) -> impl IntoElement {
-    let theme = &app.theme;
-    let mut list = div()
-        .id("profile-popover")
+fn popover_surface(
+    id: &'static str,
+    theme: &crate::theme::ThemeTokens,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
         .absolute()
         .top(px(TOPBAR_HEIGHT - 8.0))
-        .left(px(SPACE_MD))
-        .min_w(px(POPOVER_MIN_WIDTH + 80.0))
         .flex()
         .flex_col()
         .gap(px(SPACE_XS))
@@ -42,13 +39,29 @@ fn render_profile_popover(
         .border_1()
         .border_color(theme.border_cyan)
         .shadow(theme.popover_shadow())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+fn render_profile_popover(
+    app: &CtTerminalApp,
+    cx: &mut Context<CtTerminalApp>,
+) -> impl IntoElement {
+    let theme = &app.theme;
+    let mut list = popover_surface("profile-popover", theme)
+        .left(px(SPACE_MD))
+        .min_w(px(POPOVER_MIN_WIDTH + 80.0));
 
     for (idx, ws) in app.config.workspaces.iter().enumerate() {
         let is_active = ws.name == app.profile_name && ws.root_path == app.workspace_root;
-        let ws_clone = ws.clone();
-        let row = div()
+        let is_cached = !is_active && app.is_workspace_cached(ws);
+        let ws_switch = ws.clone();
+        let ws_unload = ws.clone();
+        let mut row = div()
             .id(SharedString::from(format!("ws-item-{idx}")))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(SPACE_MD))
             .px(px(SPACE_MD))
             .py(px(SPACE_SM))
             .rounded(px(RADIUS_CONTROL))
@@ -69,11 +82,62 @@ fn render_profile_popover(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.switch_workspace(ws_clone.clone(), window, cx);
+                    this.switch_workspace(ws_switch.clone(), window, cx);
                 }),
             )
             .child(format!("{} — {}", ws.name, ws.root_path));
+        if is_cached {
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("ws-unload-{idx}")))
+                    .px(px(SPACE_SM))
+                    .py(px(2.0))
+                    .rounded(px(RADIUS_CONTROL))
+                    .border_1()
+                    .border_color(theme.border_subtle)
+                    .text_size(px(FONT_SIZE_SMALL))
+                    .text_color(theme.text_dim)
+                    .hover(|s| {
+                        s.bg(theme.bg_danger_surface)
+                            .border_color(theme.status_error)
+                            .text_color(theme.status_error)
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.unload_workspace(&ws_unload, cx);
+                        }),
+                    )
+                    .child("Unload"),
+            );
+        }
         list = list.child(row);
+    }
+    if app.cached_workspaces.len() > 1 {
+        let count = app.cached_workspaces.len();
+        list = list.child(
+            div()
+                .id("ws-unload-all")
+                .mt(px(SPACE_XS))
+                .px(px(SPACE_MD))
+                .py(px(SPACE_XS))
+                .rounded(px(RADIUS_CONTROL))
+                .border_t_1()
+                .border_color(theme.border_subtle)
+                .cursor_pointer()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_dim)
+                .hover(|s| s.bg(theme.bg_danger_surface).text_color(theme.status_error))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.unload_all_cached_workspaces(cx);
+                    }),
+                )
+                .child(format!("Unload all background ({count})")),
+        );
     }
     list
 }
@@ -87,22 +151,9 @@ fn render_layout_popover(app: &CtTerminalApp, cx: &mut Context<CtTerminalApp>) -
         LayoutPreset::MainStack,
         LayoutPreset::Single,
     ];
-    let mut list = div()
-        .id("layout-popover")
-        .absolute()
-        .top(px(TOPBAR_HEIGHT - 8.0))
+    let mut list = popover_surface("layout-popover", theme)
         .right(px(64.0))
-        .min_w(px(POPOVER_MIN_WIDTH))
-        .flex()
-        .flex_col()
-        .gap(px(SPACE_XS))
-        .p(px(SPACE_SM))
-        .rounded(px(RADIUS_PANEL))
-        .bg(theme.bg_overlay)
-        .border_1()
-        .border_color(theme.border_cyan)
-        .shadow(theme.popover_shadow())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        .min_w(px(POPOVER_MIN_WIDTH));
 
     for preset in presets {
         let is_active = preset == active_preset;
@@ -139,22 +190,9 @@ fn render_layout_popover(app: &CtTerminalApp, cx: &mut Context<CtTerminalApp>) -
 
 fn render_agent_popover(app: &CtTerminalApp, cx: &mut Context<CtTerminalApp>) -> impl IntoElement {
     let theme = &app.theme;
-    let mut list = div()
-        .id("agent-popover")
-        .absolute()
-        .top(px(TOPBAR_HEIGHT - 8.0))
+    let mut list = popover_surface("agent-popover", theme)
         .right(px(96.0))
         .w(px(280.0))
-        .flex()
-        .flex_col()
-        .gap(px(SPACE_XS))
-        .p(px(SPACE_SM))
-        .rounded(px(RADIUS_PANEL))
-        .bg(theme.bg_overlay)
-        .border_1()
-        .border_color(theme.border_cyan)
-        .shadow(theme.popover_shadow())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .px(px(SPACE_SM))
