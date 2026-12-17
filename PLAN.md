@@ -146,6 +146,8 @@
 
 ## Changelog
 
+- 2026-12-17: **Neutral white UI chrome** — Updated `ThemeTokens::from_preset` in `crates/ct-app/src/theme.rs` to derive UI borders, active text/tabs, hover/active surfaces, focus glow, and cursor from `text_primary` (soft neutral white on dark themes) instead of cyan/blue accents to reduce eye strain while preserving full ANSI terminal colors.
+
 - 2026-12-17: **Unload background workspace** — Added per-workspace `Unload` button and `Unload all background (N)` action in the workspace popover (`popovers.rs`, `app_shortcuts.rs`, `config.rs::save_workspace_session_only`) to save session state, terminate/reap PTYs, and free RAM for background cached workspaces on demand.
 
 - 2026-12-17: **Fix workspace switch reload** — Added per-workspace live view caching in `crates/ct-app/src/app_workspaces.rs` so switching workspaces (or clicking the active workspace) swaps live `HomeView`, `TerminalView`, `FilesView`, `GitView`, `TasksView`, and `ReviewView` entities without killing PTYs or reloading views; saves and terminates all cached workspaces cleanly on quit (`59` workspace tests green).
