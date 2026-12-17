@@ -1,24 +1,22 @@
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ct_core::config_types::{AppConfig, SessionState};
-use ct_core::layout::LayoutPreset;
 use ct_core::pty::platform::local_clock_hhmm;
 use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 
-use crate::app_agents::{
-    build_agents_view, build_review_view, build_tasks_view, dirty_callback, font_delta_callback,
-};
+use crate::app_agents::build_agents_view;
 use crate::app_nav::build_menu_view;
+use crate::app_workspaces::{WorkspaceRuntime, build_workspace_runtime};
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::popovers::render_active_popover;
 use crate::statusbar::{StatusbarProps, render_statusbar};
 use crate::theme::{FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens};
-use crate::theme_presets::find_theme_preset;
 use crate::topbar::render_topbar;
 use crate::views::agents_view::AgentsView;
 use crate::views::docker_view::DockerView;
@@ -59,6 +57,7 @@ pub struct CtTerminalApp {
     pub(crate) close_confirm_busy: Option<usize>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
+    pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
 }
 
 impl CtTerminalApp {
@@ -68,70 +67,17 @@ impl CtTerminalApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let initial_theme_spec =
-            find_theme_preset(session.theme.as_deref().unwrap_or(&config.theme));
-        let theme_id = initial_theme_spec.id.to_string();
-        let theme = ThemeTokens::from_preset(initial_theme_spec);
-        let font_size = session.font_size.unwrap_or(config.font_size);
-        let workspace_root = session.workspace_root.clone();
-        let profile_name = session.active_workspace.clone();
-        let preset = LayoutPreset::parse(&session.layout_preset);
-
         let session_dirty = Arc::new(Mutex::new(false));
         let pending_font_delta = Arc::new(Mutex::new(0i8));
 
-        let home_dirty = dirty_callback(&session_dirty);
-        let home_delta = font_delta_callback(&pending_font_delta);
-        let home_view = cx.new(|cx| {
-            HomeView::new(
-                session.panes,
-                preset,
-                session.main_split_ratio,
-                Some(session.focused_pane_id),
-                font_size,
-                workspace_root.clone(),
-                config.shortcuts.clone(),
-                theme.clone(),
-                home_dirty,
-                home_delta,
-                cx,
-            )
-        });
-
-        let term_dirty = dirty_callback(&session_dirty);
-        let term_delta = font_delta_callback(&pending_font_delta);
-        let saved_terminal = session.terminal;
-        let terminal_view = cx.new(|cx| {
-            TerminalView::new(
-                saved_terminal,
-                font_size,
-                workspace_root.clone(),
-                config.shortcuts.clone(),
-                theme.clone(),
-                term_dirty,
-                term_delta,
-                cx,
-            )
-        });
-
-        let files_view = cx.new(|cx| FilesView::new(workspace_root.clone(), theme.clone(), cx));
-        let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
-        let tasks_view = build_tasks_view(workspace_root.clone(), theme.clone(), cx);
+        let (ws, theme) =
+            build_workspace_runtime(&config, session, &session_dirty, &pending_font_delta, cx);
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
-        let review_view = build_review_view(
-            profile_name.clone(),
-            workspace_root.clone(),
-            config.workspaces.clone(),
-            session.review,
-            theme.clone(),
-            Arc::clone(&session_dirty),
-            cx,
-        );
         let agents_view = build_agents_view(&theme, cx);
-        let menu_view = build_menu_view(&config, &theme_id, &theme, cx);
+        let menu_view = build_menu_view(&config, &ws.theme_id, &theme, cx);
 
-        if let Some(handle) = home_view.read(cx).active_focus_handle(cx) {
+        if let Some(handle) = ws.home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
         }
 
@@ -179,22 +125,22 @@ impl CtTerminalApp {
 
         Self {
             config,
-            profile_name,
-            workspace_root,
+            profile_name: ws.profile_name,
+            workspace_root: ws.workspace_root,
             active_tab: NavTabId::Home,
             active_popover: ActivePopover::None,
-            theme_id,
+            theme_id: ws.theme_id,
             theme,
-            font_size,
+            font_size: ws.font_size,
             agent_presets: Vec::new(),
-            home_view,
-            files_view,
-            git_view,
-            terminal_view,
-            tasks_view,
+            home_view: ws.home_view,
+            files_view: ws.files_view,
+            git_view: ws.git_view,
+            terminal_view: ws.terminal_view,
+            tasks_view: ws.tasks_view,
             docker_view,
             ports_view,
-            review_view,
+            review_view: ws.review_view,
             agents_view,
             menu_view,
             sysstats_handle,
@@ -203,6 +149,7 @@ impl CtTerminalApp {
             close_confirm_busy: None,
             pending_font_delta,
             session_dirty,
+            cached_workspaces: HashMap::new(),
         }
     }
 }

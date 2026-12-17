@@ -129,7 +129,9 @@ impl CtTerminalApp {
         let home_err = self.home_view.read(cx).has_error(cx);
         let term_busy = self.terminal_view.read(cx).busy_pane_count(cx);
         let term_err = self.terminal_view.read(cx).has_error(cx);
-        compute_active_view_status(self.active_tab, home_busy, home_err, term_busy, term_err)
+        let (level, active_bg) =
+            compute_active_view_status(self.active_tab, home_busy, home_err, term_busy, term_err);
+        (level, active_bg + self.cached_busy_panes(cx))
     }
 
     pub fn apply_theme(&mut self, theme_id: &str, cx: &mut Context<Self>) {
@@ -168,10 +170,14 @@ impl CtTerminalApp {
         let font_changed = next_font != self.font_size;
         self.profile_name = next.profile_name.clone();
         self.workspace_root = next.workspace_root.clone();
-        self.home_view
-            .update(cx, |h, cx| h.set_shortcuts(next.shortcuts.clone(), cx));
-        self.terminal_view
-            .update(cx, |t, cx| t.set_shortcuts(next.shortcuts.clone(), cx));
+        self.home_view.update(cx, |h, cx| {
+            h.set_workspace_root(next.workspace_root.clone());
+            h.set_shortcuts(next.shortcuts.clone(), cx);
+        });
+        self.terminal_view.update(cx, |t, cx| {
+            t.set_workspace_root(next.workspace_root.clone());
+            t.set_shortcuts(next.shortcuts.clone(), cx);
+        });
         self.files_view.update(cx, |v, cx| {
             v.set_workspace_root(next.workspace_root.clone(), cx)
         });

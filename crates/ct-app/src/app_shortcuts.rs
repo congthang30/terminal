@@ -1,5 +1,5 @@
-use ct_core::config::{load_workspace_session, save_session};
-use ct_core::config_types::{SessionState, WorkspaceProfileConfig};
+use ct_core::config::save_session;
+use ct_core::config_types::SessionState;
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
 use ct_core::views::agents::AgentCliPreset;
@@ -53,59 +53,6 @@ impl CtTerminalApp {
         cx.notify();
     }
 
-    pub fn switch_workspace(
-        &mut self,
-        workspace: WorkspaceProfileConfig,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.active_popover = ActivePopover::None;
-        // Persist outgoing workspace session before switching so it is never overwritten.
-        self.save_session_now(cx);
-
-        let target = load_workspace_session(&self.config, &workspace)
-            .unwrap_or_else(|_| SessionState::for_workspace(&self.config, &workspace));
-        self.profile_name = workspace.name;
-        self.workspace_root = workspace.root_path.clone();
-        if let Some(sz) = target.font_size {
-            self.font_size = sz.clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
-        }
-        let next_font = self.font_size;
-        let next_preset = LayoutPreset::parse(&target.layout_preset);
-
-        self.home_view.update(cx, |home, cx| {
-            home.set_workspace_root(workspace.root_path.clone());
-            home.layout_preset = next_preset;
-            home.main_split_ratio = target.main_split_ratio;
-            home.hydrate_panes(target.panes, Some(target.focused_pane_id), cx);
-            home.set_font_size(next_font, cx);
-            home.focus_active(window, cx);
-        });
-        self.terminal_view.update(cx, |term, cx| {
-            term.set_workspace_root(workspace.root_path.clone());
-            term.hydrate_saved(target.terminal, cx);
-            term.set_font_size(next_font, cx);
-        });
-        self.files_view.update(cx, |v, cx| {
-            v.set_workspace_root(workspace.root_path.clone(), cx)
-        });
-        self.git_view.update(cx, |v, cx| {
-            v.set_workspace_root(workspace.root_path.clone(), cx)
-        });
-        self.tasks_view.update(cx, |v, cx| {
-            v.set_workspace_root(workspace.root_path.clone(), cx)
-        });
-        let rev_name = self.profile_name.clone();
-        self.review_view.update(cx, |v, cx| {
-            v.set_workspace(rev_name, workspace.root_path.clone(), target.review, cx)
-        });
-        if let Some(saved_theme) = target.theme.as_deref() {
-            self.apply_theme(saved_theme, cx);
-        }
-        self.save_session_now(cx);
-        cx.notify();
-    }
-
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let busy = self.total_busy_panes(cx);
         if busy > 0 {
@@ -118,11 +65,12 @@ impl CtTerminalApp {
 
     pub fn force_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_confirm_busy = None;
-        self.save_session_now(cx);
+        self.save_all_sessions_now(cx);
         self.sysstats_handle.stop();
         self.home_view.update(cx, |home, cx| home.terminate_all(cx));
         self.terminal_view
             .update(cx, |term, cx| term.terminate_all(cx));
+        self.terminate_cached_workspaces(cx);
         window.remove_window();
         cx.quit();
     }
@@ -130,6 +78,7 @@ impl CtTerminalApp {
     pub fn total_busy_panes(&self, cx: &gpui::App) -> usize {
         self.home_view.read(cx).busy_pane_count(cx)
             + self.terminal_view.read(cx).busy_pane_count(cx)
+            + self.cached_busy_panes(cx)
     }
 
     pub(crate) fn adjust_font_size(&mut self, delta: i16, cx: &mut Context<Self>) {
@@ -177,24 +126,16 @@ impl CtTerminalApp {
     }
 
     pub(crate) fn save_session_now(&self, cx: &gpui::App) {
-        let home = self.home_view.read(cx);
-        let term = self.terminal_view.read(cx).export_saved(cx);
-        let session = SessionState {
-            active_workspace: self.profile_name.clone(),
-            workspace_root: self.workspace_root.clone(),
-            layout_preset: home.layout_preset.as_str().to_string(),
-            main_split_ratio: home.main_split_ratio,
-            focused_pane_id: home
-                .focused_pane_id
-                .as_ref()
-                .map(|p| p.as_str().to_string())
-                .unwrap_or_default(),
-            font_size: Some(self.font_size),
-            theme: Some(self.theme_id.clone()),
-            panes: home.saved_panes(cx),
-            terminal: Some(term),
-            review: Some(self.review_view.read(cx).export_marks()),
-        };
+        let session = build_session_state(
+            &self.profile_name,
+            &self.workspace_root,
+            self.font_size,
+            &self.theme_id,
+            &self.home_view,
+            &self.terminal_view,
+            &self.review_view,
+            cx,
+        );
         if let Err(err) = save_session(&session) {
             tracing::warn!(error = %err, "failed to save session");
         }
@@ -278,5 +219,38 @@ impl CtTerminalApp {
             ShortcutAction::NextWaitingAgent => self.jump_to_next_waiting_agent(window, cx),
         }
         cx.notify();
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "snapshots all per-workspace view entities into SessionState"
+)]
+pub(crate) fn build_session_state(
+    profile_name: &str,
+    workspace_root: &str,
+    font_size: u16,
+    theme_id: &str,
+    home_view: &gpui::Entity<crate::home_view::HomeView>,
+    terminal_view: &gpui::Entity<crate::views::terminal_view::TerminalView>,
+    review_view: &gpui::Entity<crate::views::review_view::ReviewView>,
+    cx: &gpui::App,
+) -> SessionState {
+    let home = home_view.read(cx);
+    SessionState {
+        active_workspace: profile_name.to_string(),
+        workspace_root: workspace_root.to_string(),
+        layout_preset: home.layout_preset.as_str().to_string(),
+        main_split_ratio: home.main_split_ratio,
+        focused_pane_id: home
+            .focused_pane_id
+            .as_ref()
+            .map(|p| p.as_str().to_string())
+            .unwrap_or_default(),
+        font_size: Some(font_size),
+        theme: Some(theme_id.to_string()),
+        panes: home.saved_panes(cx),
+        terminal: Some(terminal_view.read(cx).export_saved(cx)),
+        review: Some(review_view.read(cx).export_marks()),
     }
 }

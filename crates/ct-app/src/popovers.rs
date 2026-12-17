@@ -45,7 +45,7 @@ fn render_profile_popover(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
 
     for (idx, ws) in app.config.workspaces.iter().enumerate() {
-        let is_active = ws.name == app.profile_name;
+        let is_active = ws.name == app.profile_name && ws.root_path == app.workspace_root;
         let ws_clone = ws.clone();
         let row = div()
             .id(SharedString::from(format!("ws-item-{idx}")))

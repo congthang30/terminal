@@ -76,7 +76,7 @@
     │   └── src/{lib,canvas,input_encode,palette,session,session_sink,snapshot,view,view_input,tests}.rs
     └── ct-app/                         # Thin GPUI desktop application
         └── src/
-            ├── {main,app,app_agents,app_nav,app_shortcuts,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
+            ├── {main,app,app_agents,app_nav,app_shortcuts,app_workspaces,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
             ├── {home_view,home_actions,home_layout,pane_tile,pane_picker}.rs
             └── views/{mod,text_field,agents_view,agents_render,agents_rows,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,tasks_view,tasks_render,tasks_output,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,review_view,review_render,review_diff,menu_view,menu_actions,menu_general,menu_lists,menu_palette,menu_shortcuts}.rs
 ```
@@ -145,6 +145,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-17: **Fix workspace switch reload** — Added per-workspace live view caching in `crates/ct-app/src/app_workspaces.rs` so switching workspaces (or clicking the active workspace) swaps live `HomeView`, `TerminalView`, `FilesView`, `GitView`, `TasksView`, and `ReviewView` entities without killing PTYs or reloading views; saves and terminates all cached workspaces cleanly on quit (`59` workspace tests green).
 
 - 2026-12-16: **Packaging** — Added Fedora RPM packaging (`packaging/rpm/ct-terminal.spec`, `packaging/linux/com.congthang.ct-terminal.desktop`, `scripts/build-rpm.sh`) building `dist/ct-terminal-0.1.0-1.fc44.x86_64.rpm` using a btrfs `rpmbuild` topdir.
 
