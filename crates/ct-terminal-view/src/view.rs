@@ -4,8 +4,8 @@ use std::time::Duration;
 use ct_core::config_types::ShortcutsConfig;
 use ct_core::pty::PaneId;
 use gpui::{
-    App, Bounds, Context, FocusHandle, Focusable, MouseButton, Pixels, Point, SharedString, Window,
-    div, prelude::*, px,
+    App, Bounds, Context, ExternalPaths, FocusHandle, Focusable, MouseButton, Pixels, Point,
+    SharedString, Window, div, prelude::*, px,
 };
 
 use crate::canvas::{LINE_HEIGHT_RATIO, TerminalCanvas};
@@ -220,6 +220,7 @@ impl Render for TerminalPaneView {
         let id = SharedString::from(format!("term-{}", self.session.pane_id().as_str()));
         let banner = self.session.exit_banner_text();
         let palette = self.palette.clone();
+        let drop_border = palette.banner_border;
 
         let mut root = div()
             .id(id)
@@ -233,6 +234,10 @@ impl Render for TerminalPaneView {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.border_2().border_color(drop_border)
+            })
+            .on_drop(cx.listener(Self::on_external_paths_drop))
             .child(TerminalCanvas {
                 entity: cx.entity(),
                 element_id: SharedString::from(format!(

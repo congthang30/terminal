@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use alacritty_terminal::term::TermMode;
 
 pub const DEFAULT_NEWLINE_SEQUENCE: &str = "\x1b\r";
@@ -115,6 +117,41 @@ pub fn wrap_paste_bytes(text: &str, mode: TermMode) -> Vec<u8> {
     }
 }
 
+pub fn format_dropped_paths(paths: &[PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|path| shell_quote_path(&path.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn shell_quote_path(raw: &str) -> String {
+    if raw.is_empty() {
+        return "''".to_string();
+    }
+    let is_safe_unquoted = raw.bytes().all(|b| {
+        b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'/' | b'.' | b'_' | b'-' | b':' | b'@' | b'+' | b'%' | b'=' | b','
+            )
+    });
+    if is_safe_unquoted {
+        return raw.to_string();
+    }
+    let mut quoted = String::with_capacity(raw.len() + 2);
+    quoted.push('\'');
+    for ch in raw.chars() {
+        if ch == '\'' {
+            quoted.push_str("'\\''");
+        } else {
+            quoted.push(ch);
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
 pub fn extract_url_at_column(line_text: &str, target_col: usize) -> Option<String> {
     let target_byte = line_text
         .char_indices()
@@ -186,5 +223,21 @@ mod tests {
             b"\x1b[200~a\rb\x1b[201~"
         );
         assert_eq!(wrap_paste_bytes("a\nb", TermMode::empty()), b"a\rb");
+    }
+
+    #[test]
+    fn formats_and_shell_quotes_dropped_external_paths() {
+        assert_eq!(format_dropped_paths(&[]), "");
+        assert_eq!(
+            format_dropped_paths(&[PathBuf::from("/tmp/hello-world.rs")]),
+            "/tmp/hello-world.rs"
+        );
+        assert_eq!(
+            format_dropped_paths(&[
+                PathBuf::from("/tmp/My Docs/Tiếng Việt.png"),
+                PathBuf::from("/tmp/it's.txt"),
+            ]),
+            "'/tmp/My Docs/Tiếng Việt.png' '/tmp/it'\\''s.txt'"
+        );
     }
 }

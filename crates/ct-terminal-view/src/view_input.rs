@@ -5,12 +5,14 @@ use alacritty_terminal::term::TermMode;
 use ct_core::opener::open_external_url;
 use ct_core::shortcuts::{KeyInput, match_global_shortcut, matches_shortcut_binding};
 use gpui::{
-    Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, UTF16Selection, Window,
-    point, size,
+    Bounds, ClipboardItem, Context, EntityInputHandler, ExternalPaths, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent,
+    UTF16Selection, Window, point, size,
 };
 
-use crate::input_encode::{encode_key_sequence, encode_sgr_mouse, normalize_ime_text};
+use crate::input_encode::{
+    encode_key_sequence, encode_sgr_mouse, format_dropped_paths, normalize_ime_text,
+};
 use crate::view::TerminalPaneView;
 
 impl TerminalPaneView {
@@ -174,6 +176,24 @@ impl TerminalPaneView {
             return;
         }
         self.session.scroll_lines(lines);
+        cx.notify();
+    }
+
+    pub(crate) fn on_external_paths_drop(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_handle.focus(window, cx);
+        if let Some(cb) = &self.callbacks.on_focus {
+            cb(self.session.pane_id());
+        }
+        let formatted = format_dropped_paths(paths.paths());
+        if !formatted.is_empty() {
+            self.paste_text(&formatted);
+        }
+        cx.stop_propagation();
         cx.notify();
     }
 }
