@@ -1,16 +1,23 @@
 use ct_core::layout::{LayoutPlan, LayoutPreset};
 use gpui::{
-    Context, CursorStyle, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, relative,
+    Context, CursorStyle, FontWeight, MouseButton, MouseDownEvent, SharedString, div, prelude::*,
+    px, relative,
 };
 
-use crate::home_view::{ActiveDrag, HomeView};
-use crate::theme::{SPLITTER_HIT_SIZE, SPLITTER_VISIBLE_SIZE};
+use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};
+use crate::theme::{
+    FONT_SIZE_PANE_HDR, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM,
+    SPLITTER_HIT_SIZE, SPLITTER_VISIBLE_SIZE,
+};
 
 pub(crate) fn render_home_layout_body(
     view: &HomeView,
     plan: &LayoutPlan,
     cx: &mut Context<HomeView>,
 ) -> gpui::AnyElement {
+    if view.panes.is_empty() {
+        return render_empty_home(view, cx);
+    }
     match plan.preset {
         LayoutPreset::Single => {
             let idx = plan.visible_indices.first().copied().unwrap_or(0);
@@ -24,6 +31,70 @@ pub(crate) fn render_home_layout_body(
         LayoutPreset::Grid2x2 => render_grid(view, plan, cx),
         LayoutPreset::MainStack => render_main_stack(view, plan, cx),
     }
+}
+
+fn render_empty_home(view: &HomeView, cx: &mut Context<HomeView>) -> gpui::AnyElement {
+    let theme = &view.theme;
+    let hint = format!(
+        "Click + in the top bar or press {} to open an agent or terminal",
+        view.shortcuts.new_pane
+    );
+    div()
+        .id("home-empty-state")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap(px(SPACE_MD))
+        .p(px(SPACE_LG))
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_PANE_HDR))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_primary)
+                .child("No open panes"),
+        )
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_STATUS))
+                .text_color(theme.text_dim)
+                .child(hint),
+        )
+        .child(
+            div()
+                .id("home-empty-new-terminal")
+                .px(px(SPACE_MD))
+                .py(px(SPACE_SM))
+                .rounded(px(RADIUS_CONTROL))
+                .border_1()
+                .border_color(theme.border_cyan)
+                .bg(theme.bg_active_surface)
+                .text_size(px(FONT_SIZE_STATUS))
+                .text_color(theme.accent_cyan_bright)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.bg_hover))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.add_pane(
+                            NewPaneSpec {
+                                title: String::new(),
+                                icon: "terminal".to_string(),
+                                watermark: "none".to_string(),
+                                cwd: Some(this.workspace_root.clone()),
+                                startup_cmd: None,
+                            },
+                            window,
+                            cx,
+                        );
+                    }),
+                )
+                .child("+ New Terminal"),
+        )
+        .into_any_element()
 }
 
 fn render_columns(

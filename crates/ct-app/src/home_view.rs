@@ -42,6 +42,7 @@ pub struct HomeView {
     pub(crate) picker_pane_id: Option<PaneId>,
     pub(crate) rename_state: Option<(PaneId, String)>,
     pub(crate) rename_focus: FocusHandle,
+    pub(crate) empty_focus: FocusHandle,
     pub(crate) active_drag: Option<ActiveDrag>,
     on_state_changed: Option<StateChangedCallback>,
     on_font_delta: Option<Arc<dyn Fn(i8) + Send + Sync>>,
@@ -80,18 +81,13 @@ impl HomeView {
             picker_pane_id: None,
             rename_state: None,
             rename_focus: cx.focus_handle(),
+            empty_focus: cx.focus_handle(),
             active_drag: None,
             on_state_changed,
             on_font_delta,
         };
         view.hydrate_panes(initial_panes, focused_id, cx);
         view
-    }
-
-    pub fn close_focused_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(pid) = self.focused_pane_id.clone() {
-            self.close_pane_by_id(&pid, window, cx);
-        }
     }
 
     pub fn focus_pane_by_id(&mut self, pid: &PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -103,11 +99,14 @@ impl HomeView {
     }
 
     pub fn active_focus_handle(&self, cx: &gpui::App) -> Option<FocusHandle> {
-        let pid = self.focused_pane_id.as_ref()?;
+        let Some(pid) = self.focused_pane_id.as_ref() else {
+            return Some(self.empty_focus.clone());
+        };
         self.panes
             .iter()
             .find(|p| &p.id == pid)
             .map(|rec| rec.terminal.read(cx).focus_handle(cx))
+            .or_else(|| Some(self.empty_focus.clone()))
     }
 
     pub fn focus_active(&self, window: &mut Window, cx: &mut gpui::App) {
@@ -132,13 +131,6 @@ impl HomeView {
         {
             self.focus_pane_by_id(&target, window, cx);
         }
-    }
-
-    pub fn toggle_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.is_zoomed = !self.is_zoomed;
-        self.focus_active(window, cx);
-        self.notify_state_changed();
-        cx.notify();
     }
 
     pub fn set_layout_preset(
@@ -276,6 +268,7 @@ impl Render for HomeView {
         );
         div()
             .id("home-view-container")
+            .track_focus(&self.empty_focus)
             .flex()
             .flex_1()
             .size_full()

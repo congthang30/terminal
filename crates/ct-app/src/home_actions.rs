@@ -33,21 +33,8 @@ impl HomeView {
         cx: &mut Context<Self>,
     ) {
         self.terminate_all(cx);
-        let source = if saved.is_empty() {
-            vec![SavedPaneState {
-                id: "pane-1".to_string(),
-                title: String::new(),
-                icon: "terminal".to_string(),
-                watermark: "none".to_string(),
-                cwd: self.workspace_root.clone(),
-                startup_cmd: None,
-                ratio: 100.0,
-            }]
-        } else {
-            saved
-        };
-        let mut ratios = Vec::with_capacity(source.len());
-        for item in source {
+        let mut ratios = Vec::with_capacity(saved.len());
+        for item in saved {
             let pid = PaneId::parse(item.id.clone()).unwrap_or_else(|_| self.allocate_pane_id());
             self.bump_seq_past(&pid);
             let term = self.spawn_terminal(
@@ -105,22 +92,39 @@ impl HomeView {
         cx.notify();
     }
 
-    pub fn close_pane_by_id(&mut self, pid: &PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panes.len() <= 1 {
-            if let Some(only) = self.panes.first() {
-                only.terminal.update(cx, |term, cx| term.restart(cx));
-            }
+    pub fn close_focused_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pid) = self.focused_pane_id.clone() {
+            self.close_pane_by_id(&pid, window, cx);
+        }
+    }
+
+    pub fn toggle_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panes.is_empty() {
             return;
         }
+        self.is_zoomed = !self.is_zoomed;
+        self.focus_active(window, cx);
+        self.notify_state_changed();
+        cx.notify();
+    }
+
+    pub fn close_pane_by_id(&mut self, pid: &PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(idx) = self.panes.iter().position(|p| &p.id == pid) else {
             return;
         };
         let removed = self.panes.remove(idx);
         removed.terminal.update(cx, |term, _| term.terminate_now());
         self.pane_ratios = remove_pane_ratio(&self.pane_ratios, idx);
+        if self.rename_state.as_ref().is_some_and(|(id, _)| id == pid) {
+            self.rename_state = None;
+        }
         if self.focused_pane_id.as_ref() == Some(pid) {
-            let next_idx = idx.min(self.panes.len().saturating_sub(1));
-            self.focused_pane_id = self.panes.get(next_idx).map(|p| p.id.clone());
+            self.focused_pane_id = if self.panes.is_empty() {
+                None
+            } else {
+                let next_idx = idx.min(self.panes.len().saturating_sub(1));
+                self.panes.get(next_idx).map(|p| p.id.clone())
+            };
         }
         self.is_zoomed = false;
         self.picker_pane_id = None;

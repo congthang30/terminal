@@ -253,11 +253,6 @@ pub fn validate_config(config: &AppConfig) -> Result<(), AppError> {
 }
 
 fn validate_session(session: &SessionState) -> Result<(), AppError> {
-    if session.panes.is_empty() {
-        return Err(AppError::Validation(
-            "session must contain at least one pane".to_string(),
-        ));
-    }
     let valid_presets = ["columns", "grid-2x2", "main-stack", "single"];
     if !valid_presets.contains(&session.layout_preset.as_str()) {
         return Err(AppError::Validation(format!(

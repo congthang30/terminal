@@ -128,6 +128,7 @@ pub struct SessionState {
     pub font_size: Option<u16>,
     #[serde(default)]
     pub theme: Option<String>,
+    #[serde(default)]
     pub panes: Vec<SavedPaneState>,
     #[serde(default)]
     pub terminal: Option<SavedTerminalViewState>,

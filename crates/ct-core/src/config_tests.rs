@@ -201,3 +201,18 @@ fn validate_config_rejects_invalid_fields_and_shortcut_conflicts() {
     cfg.shortcuts.close_pane = cfg.shortcuts.new_pane.clone();
     assert!(validate_config(&cfg).is_err());
 }
+
+#[test]
+fn empty_home_panes_session_roundtrips() {
+    let dir = unique_temp_dir("empty-panes");
+    let cfg = load_or_create_config_in(&dir).unwrap();
+    let mut sess = load_or_create_session_in(&dir, &cfg).unwrap();
+    sess.panes.clear();
+    sess.focused_pane_id.clear();
+    save_session_in(&dir, &sess).unwrap();
+
+    let reloaded = load_or_create_session_in(&dir, &cfg).unwrap();
+    assert!(reloaded.panes.is_empty());
+    assert!(reloaded.focused_pane_id.is_empty());
+    fs::remove_dir_all(&dir).unwrap();
+}

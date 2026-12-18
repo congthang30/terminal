@@ -218,7 +218,7 @@ fn render_pane_header(
             .into_any_element()
     };
 
-    let mut header = div()
+    let header = div()
         .id(SharedString::from(format!("pane-hdr-{}", pane_id.as_str())))
         .flex()
         .items_center()
@@ -249,38 +249,35 @@ fn render_pane_header(
         .child(icon_trigger)
         .child(title_el);
 
-    if !args.is_single_pane {
-        header = header.child(
-            div()
-                .id(SharedString::from(format!(
-                    "pane-close-{}",
-                    pane_id.as_str()
-                )))
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(px(SPACE_XL))
-                .h(px(SPACE_XL))
-                .rounded(px(RADIUS_CONTROL))
-                .cursor_pointer()
-                .hover(|s| s.bg(theme.bg_hover))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener({
-                        let pid = pane_id.clone();
-                        move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.close_pane_by_id(&pid, window, cx);
-                        }
-                    }),
-                )
-                .child(
-                    svg()
-                        .path("icons/close.svg")
-                        .size(px(ICON_SM))
-                        .text_color(theme.text_dim),
-                ),
-        );
-    }
-    header
+    header.child(
+        div()
+            .id(SharedString::from(format!(
+                "pane-close-{}",
+                pane_id.as_str()
+            )))
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(SPACE_XL))
+            .h(px(SPACE_XL))
+            .rounded(px(RADIUS_CONTROL))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.bg_hover))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener({
+                    let pid = pane_id.clone();
+                    move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_pane_by_id(&pid, window, cx);
+                    }
+                }),
+            )
+            .child(
+                svg()
+                    .path("icons/close.svg")
+                    .size(px(ICON_SM))
+                    .text_color(theme.text_dim),
+            ),
+    )
 }
