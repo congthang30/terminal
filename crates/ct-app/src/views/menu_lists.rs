@@ -38,6 +38,12 @@ pub(crate) fn render_workspaces_section(
                 .child(div().w(px(200.0)).child(view.new_ws_name.clone()))
                 .child(div().flex_1().child(view.new_ws_root.clone()))
                 .child(action_btn(
+                    "ws-browse-btn",
+                    "Browse…",
+                    theme,
+                    cx.listener(|this, _, _, cx| this.browse_workspace_root(cx)),
+                ))
+                .child(action_btn(
                     "ws-add-btn",
                     "+ Add",
                     theme,

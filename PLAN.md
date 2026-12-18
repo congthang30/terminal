@@ -77,7 +77,7 @@
     └── ct-app/                         # Thin GPUI desktop application
         └── src/
             ├── {main,app,app_agents,app_nav,app_shortcuts,app_workspaces,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
-            ├── {home_view,home_actions,home_layout,pane_tile}.rs
+            ├── {home_view,home_actions,home_layout,pane_tile,workspace_picker}.rs
             └── views/{mod,text_field,agents_view,agents_render,agents_rows,files_view,files_tree,files_preview,git_view,git_actions,git_sidebar,git_diff,tasks_view,tasks_render,tasks_output,terminal_view,terminal_actions,terminal_group,terminal_layout,terminal_persist,docker_view,docker_render,ports_view,ports_render,review_view,review_render,review_diff,menu_view,menu_actions,menu_general,menu_lists,menu_palette,menu_shortcuts}.rs
 ```
 
@@ -145,6 +145,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-18: **Add Workspace folder picker** — Added `+ Add Workspace…` in the topbar workspace popover (`workspace_picker.rs`, `popovers.rs`) and `Browse…` in `0 · Menu -> Workspaces` (`menu_lists.rs`, `menu_actions.rs`) backed by GPUI's native `prompt_for_paths` directory chooser, auto-deriving unique workspace names, saving `config.toml` atomically, syncing `MenuView`/`ReviewView`, and switching immediately (`61` workspace tests green).
 
 - 2026-12-18: **Remove pane icon/watermark picker** — Deleted `crates/ct-app/src/pane_picker.rs` and removed the header icon click popover and icon/watermark picker state (`pane_tile.rs`, `home_view.rs`, `home_actions.rs`, `main.rs`).
 

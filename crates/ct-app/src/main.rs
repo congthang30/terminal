@@ -18,6 +18,7 @@ mod theme_presets_classic;
 mod theme_presets_modern;
 mod topbar;
 mod views;
+mod workspace_picker;
 
 use ct_core::config::{load_or_create_config, load_or_create_session};
 use ct_core::logging::init_logging;

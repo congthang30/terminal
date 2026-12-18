@@ -4,9 +4,10 @@ use std::sync::Arc;
 use ct_core::config::{save_config, validate_config};
 use ct_core::config_types::{PaneTemplateConfig, ShortcutsConfig, WorkspaceProfileConfig};
 use ct_core::shortcuts::{set_shortcut_by_key, shortcut_entries};
-use gpui::Context;
+use gpui::{Context, PathPromptOptions};
 
 use crate::views::menu_view::MenuView;
+use crate::workspace_picker::workspace_name_from_path;
 
 impl MenuView {
     pub(crate) fn collect_shortcuts_from_inputs(&self, cx: &gpui::App) -> ShortcutsConfig {
@@ -27,6 +28,45 @@ impl MenuView {
             field.update(cx, |f, cx| f.set_value(entry.value, cx));
         }
         self.status_banner = Some((false, "Shortcuts reset to defaults (click Save).".into()));
+        cx.notify();
+    }
+
+    pub(crate) fn browse_workspace_root(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Select Workspace Folder".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            if let Err(err) = this.update(cx, |view, cx| {
+                let root = path.to_string_lossy().to_string();
+                view.new_ws_root.update(cx, |f, cx| f.set_value(root, cx));
+                if view.new_ws_name.read(cx).value().trim().is_empty() {
+                    let name = workspace_name_from_path(&path, &view.draft.workspaces);
+                    view.new_ws_name.update(cx, |f, cx| f.set_value(name, cx));
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "browse workspace root dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn sync_workspaces(
+        &mut self,
+        workspaces: Vec<WorkspaceProfileConfig>,
+        cx: &mut Context<Self>,
+    ) {
+        self.saved_config.workspaces = workspaces.clone();
+        self.draft.workspaces = workspaces;
         cx.notify();
     }
 

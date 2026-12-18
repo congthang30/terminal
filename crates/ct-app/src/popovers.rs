@@ -9,6 +9,7 @@ use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, ICON_MD, POPOVER_MIN_WIDTH, RADIUS_CONTROL, RADIUS_PANEL,
     SPACE_MD, SPACE_SM, SPACE_XS, TOPBAR_HEIGHT,
 };
+use crate::workspace_picker::render_add_workspace_row;
 
 pub fn render_active_popover(
     app: &CtTerminalApp,
@@ -139,7 +140,7 @@ fn render_profile_popover(
                 .child(format!("Unload all background ({count})")),
         );
     }
-    list
+    list.child(render_add_workspace_row(theme, cx))
 }
 
 fn render_layout_popover(app: &CtTerminalApp, cx: &mut Context<CtTerminalApp>) -> impl IntoElement {
