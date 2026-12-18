@@ -60,9 +60,12 @@
 │   ├── CODING_RULES.md                 # Rust + GPUI engineering rules
 │   └── reference/target.png            # Visual target reference
 ├── packaging/
+│   ├── arch/PKGBUILD
 │   ├── linux/com.congthang.ct-terminal.desktop
-│   └── rpm/ct-terminal.spec
-├── scripts/{check.sh,build-rpm.sh}     # Workspace checks & Fedora RPM packager
+│   ├── macos/Info.plist
+│   ├── rpm/ct-terminal.spec
+│   └── windows/ct-terminal.iss
+├── scripts/{build.sh,build-linux.sh,build-macos.sh,build-rpm.sh,build-windows.ps1,check.sh} # Checks & cross-platform packagers
 ├── assets/
 │   ├── icon.png / avatar-placeholder.png
 │   └── fonts/{JetBrainsMono-{Regular,SemiBold,Bold},SymbolsNerdFontMono-Regular}.ttf
@@ -145,6 +148,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-18: **Add cross-platform build & packaging scripts (Linux, macOS, Windows)** — Added unified `scripts/build.sh` plus `scripts/build-linux.sh` (universal `.tar.gz` with `install.sh`/`uninstall.sh`, `.rpm`, `.deb`, and Arch `.pkg.tar.zst`), `packaging/arch/PKGBUILD`, `scripts/build-macos.sh` + `packaging/macos/Info.plist` (`.app` + `.dmg` + `.tar.gz`), and `scripts/build-windows.ps1` + `packaging/windows/ct-terminal.iss` (portable `.zip` + optional Inno Setup `.exe`); verified all 4 Linux packages build cleanly into `dist/`.
 
 - 2026-12-18: **Fix terminal selection stickiness, link hover underline, and terminal UX** — Fixed stuck mouse selection after releasing outside the pane/window via `on_mouse_up_out` and `MouseMoveEvent::dragging()` guard (`view.rs`, `view_mouse.rs`); added `links.rs` to detect and underline hovered `http://`/`https://` and OSC 8 links with `CursorStyle::PointingHand` (`links.rs`, `snapshot.rs`, `canvas.rs`); added accurate `Side::Left`/`Side::Right` cell-half selection, Linux PRIMARY selection copy on drag finish, `Shift+drag` mouse-mode bypass, clear-selection + scroll-to-bottom on typing/IME commit, `Shift+PageUp/PageDown/Home/End` keyboard scrollback, fractional pixel scroll accumulator, SGR right-click/drag/motion forwarding, subtle right-edge scrollback thumb, and fixed off-screen cursor painting when scrolled up (`65` workspace tests green).
 

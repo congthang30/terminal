@@ -1,0 +1,37 @@
+# Maintainer: Cong Thang IT <23dh113302@st.huflit.edu.vn>
+pkgname=ct-terminal
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='GPU-accelerated native Rust multi-pane developer terminal & workspace'
+arch=('x86_64' 'aarch64')
+url='https://github.com/congthang/ct-terminal'
+license=('MIT')
+depends=(
+  'vulkan-icd-loader'
+  'wayland'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'libxcb'
+  'fontconfig'
+  'xdg-utils'
+)
+makedepends=('cargo' 'rust')
+options=('!lto')
+
+# Build from the local git workspace root (two levels up from packaging/arch).
+_repo_root="${CT_TERMINAL_ROOT:-$(cd "${startdir}/../.." && pwd)}"
+
+build() {
+  cd "${_repo_root}"
+  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
+  cargo build --release --locked -p ct-app
+}
+
+package() {
+  local target_dir="${CARGO_TARGET_DIR:-${_repo_root}/target}"
+  install -Dm755 "${target_dir}/release/ct-app" "${pkgdir}/usr/bin/ct-terminal"
+  install -Dm644 "${_repo_root}/packaging/linux/com.congthang.ct-terminal.desktop" \
+    "${pkgdir}/usr/share/applications/com.congthang.ct-terminal.desktop"
+  install -Dm644 "${_repo_root}/assets/icon.png" \
+    "${pkgdir}/usr/share/icons/hicolor/512x512/apps/ct-terminal.png"
+}
