@@ -4,7 +4,7 @@ use ct_core::layout::{
     normalize_ratios, remove_pane_ratio,
 };
 use ct_core::pty::PaneId;
-use gpui::{Context, Focusable, KeyDownEvent, MouseMoveEvent, MouseUpEvent, Window};
+use gpui::{Context, Focusable, MouseMoveEvent, MouseUpEvent, Window};
 
 use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};
 use crate::pane_tile::HomePaneRecord;
@@ -65,7 +65,6 @@ impl HomeView {
             .or_else(|| self.panes.first().map(|p| p.id.clone()));
         self.is_zoomed = false;
         self.picker_pane_id = None;
-        self.rename_state = None;
         cx.notify();
     }
 
@@ -115,9 +114,6 @@ impl HomeView {
         let removed = self.panes.remove(idx);
         removed.terminal.update(cx, |term, _| term.terminate_now());
         self.pane_ratios = remove_pane_ratio(&self.pane_ratios, idx);
-        if self.rename_state.as_ref().is_some_and(|(id, _)| id == pid) {
-            self.rename_state = None;
-        }
         if self.focused_pane_id.as_ref() == Some(pid) {
             self.focused_pane_id = if self.panes.is_empty() {
                 None
@@ -171,54 +167,6 @@ impl HomeView {
         self.picker_pane_id = None;
         self.focus_active(window, cx);
         self.notify_state_changed();
-        cx.notify();
-    }
-
-    pub(crate) fn begin_rename(
-        &mut self,
-        pid: &PaneId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(pane) = self.panes.iter().find(|p| &p.id == pid) {
-            self.rename_state = Some((pid.clone(), pane.title.clone()));
-            self.rename_focus.focus(window, cx);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn handle_rename_key(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((pid, mut draft)) = self.rename_state.take() else {
-            return;
-        };
-        match event.keystroke.key.as_str() {
-            "enter" => {
-                if let Some(pane) = self.panes.iter_mut().find(|p| p.id == pid) {
-                    pane.title = draft.trim().to_string();
-                }
-                self.focus_active(window, cx);
-                self.notify_state_changed();
-            }
-            "escape" => self.focus_active(window, cx),
-            "backspace" => {
-                draft.pop();
-                self.rename_state = Some((pid, draft));
-            }
-            _ => {
-                if let Some(ch) = &event.keystroke.key_char
-                    && draft.chars().count() < 40
-                {
-                    draft.push_str(ch);
-                }
-                self.rename_state = Some((pid, draft));
-            }
-        }
-        cx.stop_propagation();
         cx.notify();
     }
 

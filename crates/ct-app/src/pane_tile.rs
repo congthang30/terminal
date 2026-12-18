@@ -1,18 +1,14 @@
 use ct_core::config_types::SavedPaneState;
 use ct_core::pty::PaneId;
 use ct_terminal_view::TerminalPaneView;
-use gpui::{
-    Context, Entity, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, div,
-    prelude::*, px, svg,
-};
+use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*, px, svg};
 
 use crate::assets::{pane_icon_asset, watermark_icon_asset};
 use crate::home_view::HomeView;
 use crate::pane_picker::render_icon_watermark_picker;
 use crate::theme::{
-    FONT_SIZE_PANE_HDR, ICON_MD, ICON_SM, PANE_HEADER_HEIGHT, RADIUS_CONTROL, SPACE_2XS, SPACE_MD,
-    SPACE_SM, SPACE_XL, SPACE_XS, ThemeTokens, UNFOCUSED_HEADER_OPACITY, WATERMARK_OPACITY,
-    WATERMARK_SIZE,
+    FONT_SIZE_PANE_HDR, ICON_MD, ICON_SM, PANE_HEADER_HEIGHT, RADIUS_CONTROL, SPACE_MD, SPACE_SM,
+    SPACE_XL, SPACE_XS, ThemeTokens, UNFOCUSED_HEADER_OPACITY, WATERMARK_OPACITY, WATERMARK_SIZE,
 };
 
 pub struct HomePaneRecord {
@@ -49,7 +45,6 @@ pub struct PaneTileRenderArgs<'a> {
     pub is_focused: bool,
     pub is_single_pane: bool,
     pub is_picker_open: bool,
-    pub rename_draft: Option<&'a str>,
     pub theme: &'a ThemeTokens,
 }
 
@@ -60,8 +55,7 @@ pub fn render_home_pane_tile(
     let rec = args.record;
     let theme = args.theme;
     let pane_id = rec.id.clone();
-    let hide_header =
-        args.is_single_pane && rec.title.trim().is_empty() && args.rename_draft.is_none();
+    let hide_header = args.is_single_pane && rec.title.trim().is_empty();
 
     let mut slot = div()
         .id(SharedString::from(format!(
@@ -176,47 +170,24 @@ fn render_pane_header(
                 .into_any_element(),
         });
 
-    let title_el = if let Some(draft) = args.rename_draft {
-        div()
-            .id(SharedString::from(format!(
-                "rename-box-{}",
-                pane_id.as_str()
-            )))
-            .flex_1()
-            .px(px(SPACE_XS))
-            .py(px(SPACE_2XS))
-            .rounded(px(RADIUS_CONTROL))
-            .bg(theme.bg_overlay)
-            .border_1()
-            .border_color(theme.border_focused)
-            .text_color(theme.text_primary)
-            .text_size(px(FONT_SIZE_PANE_HDR))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.handle_rename_key(event, window, cx);
-            }))
-            .child(format!("{draft}▏"))
-            .into_any_element()
+    let label = if rec.title.trim().is_empty() {
+        "Terminal".to_string()
     } else {
-        let label = if rec.title.trim().is_empty() {
-            "Terminal".to_string()
-        } else {
-            rec.title.clone()
-        };
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_size(px(FONT_SIZE_PANE_HDR))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(if args.is_focused {
-                theme.accent_cyan_bright
-            } else {
-                theme.accent_cyan
-            })
-            .child(label)
-            .into_any_element()
+        rec.title.clone()
     };
+    let title_el = div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_size(px(FONT_SIZE_PANE_HDR))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if args.is_focused {
+            theme.accent_cyan_bright
+        } else {
+            theme.accent_cyan
+        })
+        .child(label);
 
     let header = div()
         .id(SharedString::from(format!("pane-hdr-{}", pane_id.as_str())))
@@ -234,18 +205,6 @@ fn render_pane_header(
         } else {
             UNFOCUSED_HEADER_OPACITY
         })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener({
-                let pid = pane_id.clone();
-                move |this, event: &MouseDownEvent, window, cx| {
-                    if event.click_count == 2 {
-                        cx.stop_propagation();
-                        this.begin_rename(&pid, window, cx);
-                    }
-                }
-            }),
-        )
         .child(icon_trigger)
         .child(title_el);
 

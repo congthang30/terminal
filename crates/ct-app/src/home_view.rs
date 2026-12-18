@@ -40,8 +40,6 @@ pub struct HomeView {
     pub(crate) theme: ThemeTokens,
     next_seq: u64,
     pub(crate) picker_pane_id: Option<PaneId>,
-    pub(crate) rename_state: Option<(PaneId, String)>,
-    pub(crate) rename_focus: FocusHandle,
     pub(crate) empty_focus: FocusHandle,
     pub(crate) active_drag: Option<ActiveDrag>,
     on_state_changed: Option<StateChangedCallback>,
@@ -79,8 +77,6 @@ impl HomeView {
             theme,
             next_seq: 1,
             picker_pane_id: None,
-            rename_state: None,
-            rename_focus: cx.focus_handle(),
             empty_focus: cx.focus_handle(),
             active_drag: None,
             on_state_changed,
@@ -185,17 +181,12 @@ impl HomeView {
         let Some(rec) = self.panes.get(idx) else {
             return div().into_any_element();
         };
-        let rename_draft = self
-            .rename_state
-            .as_ref()
-            .and_then(|(pid, draft)| (*pid == rec.id).then_some(draft.as_str()));
         render_home_pane_tile(
             PaneTileRenderArgs {
                 record: rec,
                 is_focused: self.focused_pane_id.as_ref() == Some(&rec.id),
                 is_single_pane: self.panes.len() <= 1,
                 is_picker_open: self.picker_pane_id.as_ref() == Some(&rec.id),
-                rename_draft,
                 theme: &self.theme,
             },
             cx,

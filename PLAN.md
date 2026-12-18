@@ -146,6 +146,8 @@
 
 ## Changelog
 
+- 2026-12-18: **Disable double-click pane header rename** — Removed double-click inline rename mode from `1 · Home` pane headers (`pane_tile.rs`, `home_view.rs`, `home_actions.rs`) so pane headers always stay as static titles.
+
 - 2026-12-18: **Allow closing last Home pane** — Show the pane close (`×`) button on single named/agent panes in `1 · Home` (`pane_tile.rs`), terminate and remove the last pane instead of restarting it (`home_actions.rs`), render an empty-state view with `+ New Terminal` and preserved shortcut focus (`home_layout.rs`, `home_view.rs`), and allow empty `SessionState.panes` persistence (`config.rs`, `config_types.rs`, `config_tests.rs`; `60` workspace tests green).
 
 - 2026-12-17: **Neutral white UI chrome** — Updated `ThemeTokens::from_preset` in `crates/ct-app/src/theme.rs` to derive UI borders, active text/tabs, hover/active surfaces, focus glow, and cursor from `text_primary` (soft neutral white on dark themes) instead of cyan/blue accents to reduce eye strain while preserving full ANSI terminal colors.
