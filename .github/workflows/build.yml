@@ -54,8 +54,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      CT_BUILD_WORKDIR: ${{ runner.temp }}/pkg-work
-      RPM_TOPDIR: ${{ runner.temp }}/rpmbuild
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux GPUI & packaging dependencies
@@ -76,6 +74,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build Linux packages
+        env:
+          CT_BUILD_WORKDIR: ${{ runner.temp }}/pkg-work
+          RPM_TOPDIR: ${{ runner.temp }}/rpmbuild
         run: bash ./scripts/build-linux.sh --target all
       - uses: actions/upload-artifact@v4
         with:
