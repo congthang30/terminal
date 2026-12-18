@@ -5,7 +5,6 @@ use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude:
 
 use crate::assets::{pane_icon_asset, watermark_icon_asset};
 use crate::home_view::HomeView;
-use crate::pane_picker::render_icon_watermark_picker;
 use crate::theme::{
     FONT_SIZE_PANE_HDR, ICON_MD, ICON_SM, PANE_HEADER_HEIGHT, RADIUS_CONTROL, SPACE_MD, SPACE_SM,
     SPACE_XL, SPACE_XS, ThemeTokens, UNFOCUSED_HEADER_OPACITY, WATERMARK_OPACITY, WATERMARK_SIZE,
@@ -44,7 +43,6 @@ pub struct PaneTileRenderArgs<'a> {
     pub record: &'a HomePaneRecord,
     pub is_focused: bool,
     pub is_single_pane: bool,
-    pub is_picker_open: bool,
     pub theme: &'a ThemeTokens,
 }
 
@@ -119,11 +117,7 @@ pub fn render_home_pane_tile(
     }
 
     body = body.child(rec.terminal.clone());
-    slot = slot.child(body);
-    if args.is_picker_open {
-        slot = slot.child(render_icon_watermark_picker(rec, theme, cx));
-    }
-    slot
+    slot.child(body)
 }
 
 fn render_pane_header(
@@ -134,26 +128,12 @@ fn render_pane_header(
     let theme = args.theme;
     let pane_id = rec.id.clone();
 
-    let icon_trigger = div()
-        .id(SharedString::from(format!("icon-btn-{}", pane_id.as_str())))
+    let icon_el = div()
         .flex()
         .items_center()
         .justify_center()
         .w(px(ICON_MD + 4.0))
         .h(px(ICON_MD + 4.0))
-        .rounded(px(RADIUS_CONTROL))
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.bg_hover))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener({
-                let pid = pane_id.clone();
-                move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.toggle_icon_picker(&pid, cx);
-                }
-            }),
-        )
         .child(match pane_icon_asset(&rec.icon) {
             Some(asset) => svg()
                 .path(asset)
@@ -205,7 +185,7 @@ fn render_pane_header(
         } else {
             UNFOCUSED_HEADER_OPACITY
         })
-        .child(icon_trigger)
+        .child(icon_el)
         .child(title_el);
 
     header.child(

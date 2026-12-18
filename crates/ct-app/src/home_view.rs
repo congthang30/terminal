@@ -39,7 +39,6 @@ pub struct HomeView {
     pub(crate) shortcuts: ShortcutsConfig,
     pub(crate) theme: ThemeTokens,
     next_seq: u64,
-    pub(crate) picker_pane_id: Option<PaneId>,
     pub(crate) empty_focus: FocusHandle,
     pub(crate) active_drag: Option<ActiveDrag>,
     on_state_changed: Option<StateChangedCallback>,
@@ -76,7 +75,6 @@ impl HomeView {
             shortcuts,
             theme,
             next_seq: 1,
-            picker_pane_id: None,
             empty_focus: cx.focus_handle(),
             active_drag: None,
             on_state_changed,
@@ -88,7 +86,6 @@ impl HomeView {
 
     pub fn focus_pane_by_id(&mut self, pid: &PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.focused_pane_id = Some(pid.clone());
-        self.picker_pane_id = None;
         self.focus_active(window, cx);
         self.notify_state_changed();
         cx.notify();
@@ -186,7 +183,6 @@ impl HomeView {
                 record: rec,
                 is_focused: self.focused_pane_id.as_ref() == Some(&rec.id),
                 is_single_pane: self.panes.len() <= 1,
-                is_picker_open: self.picker_pane_id.as_ref() == Some(&rec.id),
                 theme: &self.theme,
             },
             cx,

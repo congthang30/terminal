@@ -9,7 +9,6 @@ mod home_actions;
 mod home_layout;
 mod home_view;
 mod nav;
-mod pane_picker;
 mod pane_tile;
 mod popovers;
 mod statusbar;

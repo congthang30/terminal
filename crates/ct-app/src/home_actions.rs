@@ -64,7 +64,6 @@ impl HomeView {
             })
             .or_else(|| self.panes.first().map(|p| p.id.clone()));
         self.is_zoomed = false;
-        self.picker_pane_id = None;
         cx.notify();
     }
 
@@ -123,48 +122,6 @@ impl HomeView {
             };
         }
         self.is_zoomed = false;
-        self.picker_pane_id = None;
-        self.focus_active(window, cx);
-        self.notify_state_changed();
-        cx.notify();
-    }
-
-    pub(crate) fn toggle_icon_picker(&mut self, pid: &PaneId, cx: &mut Context<Self>) {
-        self.picker_pane_id = if self.picker_pane_id.as_ref() == Some(pid) {
-            None
-        } else {
-            Some(pid.clone())
-        };
-        cx.notify();
-    }
-
-    pub(crate) fn set_pane_icon(
-        &mut self,
-        pid: &PaneId,
-        icon: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(pane) = self.panes.iter_mut().find(|p| &p.id == pid) {
-            pane.icon = icon;
-        }
-        self.picker_pane_id = None;
-        self.focus_active(window, cx);
-        self.notify_state_changed();
-        cx.notify();
-    }
-
-    pub(crate) fn set_pane_watermark(
-        &mut self,
-        pid: &PaneId,
-        watermark: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(pane) = self.panes.iter_mut().find(|p| &p.id == pid) {
-            pane.watermark = watermark;
-        }
-        self.picker_pane_id = None;
         self.focus_active(window, cx);
         self.notify_state_changed();
         cx.notify();
