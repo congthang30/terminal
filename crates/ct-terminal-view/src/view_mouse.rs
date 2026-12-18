@@ -3,8 +3,7 @@ use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use ct_core::opener::open_external_url;
 use gpui::{
-    ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Window,
+    Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
 };
 
 use crate::input_encode::encode_sgr_mouse;
@@ -78,11 +77,7 @@ impl TerminalPaneView {
     }
 
     fn paste_primary_or_clipboard(&mut self, cx: &mut Context<Self>) {
-        let text = cx
-            .read_from_primary()
-            .or_else(|| cx.read_from_clipboard())
-            .and_then(|item| item.text());
-        if let Some(text) = text {
+        if let Some(text) = read_selection_clipboard(cx) {
             self.session.clear_selection();
             self.session.scroll_to_bottom();
             self.paste_text(&text);
@@ -172,13 +167,33 @@ impl TerminalPaneView {
     fn finish_selection(&mut self, cx: &mut Context<Self>) {
         self.is_selecting = false;
         if let Some(text) = self.session.selected_text() {
-            cx.write_to_primary(ClipboardItem::new_string(text));
+            write_primary_selection(cx, text);
         } else {
             self.session.clear_selection();
         }
         cx.notify();
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn read_selection_clipboard(cx: &mut Context<TerminalPaneView>) -> Option<String> {
+    cx.read_from_primary()
+        .or_else(|| cx.read_from_clipboard())
+        .and_then(|item| item.text())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn read_selection_clipboard(cx: &mut Context<TerminalPaneView>) -> Option<String> {
+    cx.read_from_clipboard().and_then(|item| item.text())
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn write_primary_selection(cx: &mut Context<TerminalPaneView>, text: String) {
+    cx.write_to_primary(gpui::ClipboardItem::new_string(text));
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn write_primary_selection(_cx: &mut Context<TerminalPaneView>, _text: String) {}
 
 fn mouse_button_code(button: MouseButton) -> Option<u8> {
     match button {

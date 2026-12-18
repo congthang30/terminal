@@ -118,7 +118,7 @@ package_rpm() {
     echo "==> Skipping RPM (rpmbuild not installed)"
     return 0
   fi
-  "$ROOT_DIR/scripts/build-rpm.sh"
+  bash "$ROOT_DIR/scripts/build-rpm.sh"
 }
 
 package_deb() {

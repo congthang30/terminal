@@ -6,10 +6,10 @@ OS="$(uname -s)"
 
 case "$OS" in
   Linux)
-    exec "$ROOT_DIR/scripts/build-linux.sh" "$@"
+    exec bash "$ROOT_DIR/scripts/build-linux.sh" "$@"
     ;;
   Darwin)
-    exec "$ROOT_DIR/scripts/build-macos.sh" "$@"
+    exec bash "$ROOT_DIR/scripts/build-macos.sh" "$@"
     ;;
   MINGW*|MSYS*|CYGWIN*)
     exec powershell.exe -ExecutionPolicy Bypass -File "$ROOT_DIR/scripts/build-windows.ps1" "$@"

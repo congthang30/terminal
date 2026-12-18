@@ -86,7 +86,7 @@ impl PtySession {
         if self.is_exited.load(Ordering::Acquire) {
             return None;
         }
-        self.master.process_group_leader()
+        master_process_group_leader(self.master.as_ref())
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<(), AppError> {
@@ -123,7 +123,7 @@ impl PtySession {
         if self.is_exited.load(Ordering::Acquire) {
             return false;
         }
-        let fg_pgid = self.master.process_group_leader();
+        let fg_pgid = master_process_group_leader(self.master.as_ref());
         platform::has_foreground_child(fg_pgid, self.shell_pid)
     }
 
@@ -131,14 +131,14 @@ impl PtySession {
         if self.is_exited.load(Ordering::Acquire) {
             return None;
         }
-        let fg_pgid = self.master.process_group_leader();
+        let fg_pgid = master_process_group_leader(self.master.as_ref());
         platform::process_cwd(self.shell_pid, fg_pgid)
     }
 
     pub fn terminate(mut self) {
         self.is_terminating.store(true, Ordering::Release);
         self.stop_signal.trigger();
-        let fg_pgid = self.master.process_group_leader();
+        let fg_pgid = master_process_group_leader(self.master.as_ref());
         if self.shell_pid > 0 && !self.is_exited.load(Ordering::Acquire) {
             platform::terminate_process_groups(self.shell_pid, fg_pgid);
         }
@@ -149,6 +149,16 @@ impl PtySession {
         join_thread(self.batcher_handle.take(), "batcher", &self.pane_id);
         tracing::info!(pane_id = %self.pane_id.as_str(), pid = self.shell_pid, "terminated PTY session");
     }
+}
+
+#[cfg(unix)]
+fn master_process_group_leader(master: &(dyn MasterPty + Send)) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+fn master_process_group_leader(_master: &(dyn MasterPty + Send)) -> Option<i32> {
+    None
 }
 
 #[cfg(unix)]
