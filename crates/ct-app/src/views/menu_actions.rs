@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ct_core::config::{save_config, validate_config};
-use ct_core::config_types::{PaneTemplateConfig, ShortcutsConfig, WorkspaceProfileConfig};
+use ct_core::config_types::{ShortcutsConfig, WorkspaceProfileConfig};
 use ct_core::shortcuts::{set_shortcut_by_key, shortcut_entries};
 use gpui::{Context, PathPromptOptions};
 
@@ -111,30 +111,6 @@ impl MenuView {
         cx.notify();
     }
 
-    pub(crate) fn add_default_pane_from_inputs(&mut self, cx: &mut Context<Self>) {
-        let title = self.new_pane_title.read(cx).value().trim().to_string();
-        let cmd_raw = self.new_pane_cmd.read(cx).value().trim().to_string();
-        self.draft.default_panes.push(PaneTemplateConfig {
-            title,
-            icon: "terminal".to_string(),
-            watermark: "none".to_string(),
-            cwd: None,
-            startup_cmd: (!cmd_raw.is_empty()).then_some(cmd_raw),
-            ratio: 25.0,
-        });
-        self.new_pane_title.update(cx, |f, cx| f.clear(cx));
-        self.new_pane_cmd.update(cx, |f, cx| f.clear(cx));
-        cx.notify();
-    }
-
-    pub(crate) fn remove_default_pane(&mut self, idx: usize, cx: &mut Context<Self>) {
-        if self.draft.default_panes.len() <= 1 || idx >= self.draft.default_panes.len() {
-            return;
-        }
-        self.draft.default_panes.remove(idx);
-        cx.notify();
-    }
-
     pub(crate) fn save_draft(&mut self, cx: &mut Context<Self>) {
         self.draft.profile_name = self.profile_input.read(cx).value().trim().to_string();
         self.draft.app_title = self.title_input.read(cx).value().trim().to_string();
@@ -153,8 +129,7 @@ impl MenuView {
             cx.notify();
             return;
         }
-        let needs_restart = self.draft.force_dom_renderer != self.saved_config.force_dom_renderer
-            || self.draft.default_panes != self.saved_config.default_panes;
+        let needs_restart = self.draft.force_dom_renderer != self.saved_config.force_dom_renderer;
         self.saved_config = self.draft.clone();
         let cb = Arc::clone(&self.on_save_config);
         cb(self.draft.clone(), cx);

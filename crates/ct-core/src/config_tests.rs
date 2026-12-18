@@ -1,5 +1,19 @@
 use super::*;
-use crate::config_types::{SavedTerminalGroupState, SavedTerminalTabState, SavedTerminalViewState};
+use crate::config_types::{
+    SavedPaneState, SavedTerminalGroupState, SavedTerminalTabState, SavedTerminalViewState,
+};
+
+fn sample_pane(id: &str, title: &str, cwd: &str, ratio: f64) -> SavedPaneState {
+    SavedPaneState {
+        id: id.to_string(),
+        title: title.to_string(),
+        icon: "terminal".to_string(),
+        watermark: "none".to_string(),
+        cwd: cwd.to_string(),
+        startup_cmd: None,
+        ratio,
+    }
+}
 
 fn unique_temp_dir(label: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -15,7 +29,6 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 fn config_and_session_roundtrip_atomically() {
     let dir = unique_temp_dir("roundtrip");
     let mut config = load_or_create_config_in(&dir).unwrap();
-    assert_eq!(config.default_panes.len(), 1);
     assert_eq!(config.shortcuts.focus_prev_pane, "Ctrl+Shift+Left");
 
     config.font_size = 15;
@@ -25,9 +38,11 @@ fn config_and_session_roundtrip_atomically() {
     assert_eq!(reloaded_cfg, config);
 
     let mut session = load_or_create_session_in(&dir, &reloaded_cfg).unwrap();
+    assert!(session.panes.is_empty());
     session.layout_preset = "main-stack".to_string();
-    session.panes[0].title = "Agent A".to_string();
-    session.panes[0].ratio = 31.5;
+    session
+        .panes
+        .push(sample_pane("pane-1", "Agent A", "/tmp", 31.5));
     save_session_in(&dir, &session).unwrap();
     let reloaded_sess = load_or_create_session_in(&dir, &reloaded_cfg).unwrap();
     assert_eq!(reloaded_sess, session);
@@ -116,7 +131,10 @@ fn per_workspace_sessions_and_terminal_tabs_are_isolated() {
     };
 
     let mut sess_a = load_workspace_session_in(&dir, &cfg, &ws_a).unwrap();
-    sess_a.panes[0].title = "Alpha Claude".to_string();
+    assert!(sess_a.panes.is_empty());
+    sess_a
+        .panes
+        .push(sample_pane("pane-1", "Alpha Claude", "/tmp/alpha", 100.0));
     sess_a.terminal = Some(SavedTerminalViewState {
         layout_preset: "grid-2x2".to_string(),
         main_split_ratio: 62.0,
@@ -143,7 +161,9 @@ fn per_workspace_sessions_and_terminal_tabs_are_isolated() {
 
     let mut sess_b = load_workspace_session_in(&dir, &cfg, &ws_b).unwrap();
     assert_eq!(sess_b.workspace_root, "/tmp/beta");
-    sess_b.panes[0].title = "Beta Shell".to_string();
+    sess_b
+        .panes
+        .push(sample_pane("pane-1", "Beta Shell", "/tmp/beta", 100.0));
     save_session_in(&dir, &sess_b).unwrap();
 
     // Switching back to Alpha must restore Alpha's exact panes & 4 · Terminal state.

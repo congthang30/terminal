@@ -12,7 +12,6 @@ pub struct AppConfig {
     pub force_dom_renderer: bool,
     pub workspaces: Vec<WorkspaceProfileConfig>,
     pub shortcuts: ShortcutsConfig,
-    pub default_panes: Vec<PaneTemplateConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,17 +47,6 @@ pub struct ShortcutsConfig {
     pub newline_sequence: String,
     #[serde(default = "default_next_waiting_agent")]
     pub next_waiting_agent: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PaneTemplateConfig {
-    pub title: String,
-    pub icon: String,
-    pub watermark: String,
-    pub cwd: Option<String>,
-    pub startup_cmd: Option<String>,
-    pub ratio: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -185,7 +173,6 @@ impl Default for AppConfig {
                 root_path: root,
             }],
             shortcuts: ShortcutsConfig::default(),
-            default_panes: default_initial_panes(),
         }
     }
 }
@@ -200,38 +187,15 @@ impl SessionState {
     }
 
     pub fn for_workspace(config: &AppConfig, workspace: &WorkspaceProfileConfig) -> Self {
-        let templates = if config.default_panes.is_empty() {
-            default_initial_panes()
-        } else {
-            config.default_panes.clone()
-        };
-        let panes: Vec<SavedPaneState> = templates
-            .into_iter()
-            .enumerate()
-            .map(|(index, tpl)| SavedPaneState {
-                id: format!("pane-{}", index + 1),
-                title: tpl.title,
-                icon: tpl.icon,
-                watermark: tpl.watermark,
-                cwd: tpl.cwd.unwrap_or_else(|| workspace.root_path.clone()),
-                startup_cmd: tpl.startup_cmd,
-                ratio: tpl.ratio,
-            })
-            .collect();
-        let focused = panes
-            .get(1)
-            .or_else(|| panes.first())
-            .map(|pane| pane.id.clone())
-            .unwrap_or_else(|| "pane-1".to_string());
         Self {
             active_workspace: workspace.name.clone(),
             workspace_root: workspace.root_path.clone(),
             layout_preset: "columns".to_string(),
             main_split_ratio: 55.0,
-            focused_pane_id: focused,
+            focused_pane_id: String::new(),
             font_size: Some(config.font_size),
             theme: Some(config.theme.clone()),
-            panes,
+            panes: Vec::new(),
             terminal: None,
             review: None,
         }
@@ -244,19 +208,4 @@ fn default_workspace_root() -> String {
         .or_else(dirs::home_dir)
         .map(|dir| dir.to_string_lossy().into_owned())
         .unwrap_or_else(|| "/".to_string())
-}
-
-fn default_initial_panes() -> Vec<PaneTemplateConfig> {
-    vec![pane_template("", "terminal", "none", 100.0)]
-}
-
-fn pane_template(title: &str, icon: &str, watermark: &str, ratio: f64) -> PaneTemplateConfig {
-    PaneTemplateConfig {
-        title: title.to_string(),
-        icon: icon.to_string(),
-        watermark: watermark.to_string(),
-        cwd: None,
-        startup_cmd: None,
-        ratio,
-    }
 }

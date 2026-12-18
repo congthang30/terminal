@@ -9,7 +9,7 @@ use crate::theme::{
     ThemeTokens,
 };
 use crate::views::menu_general::{header_btn, render_general_section};
-use crate::views::menu_lists::{render_panes_section, render_workspaces_section};
+use crate::views::menu_lists::render_workspaces_section;
 use crate::views::menu_palette::render_palette_section;
 use crate::views::menu_shortcuts::render_shortcuts_section;
 use crate::views::text_field::InlineTextField;
@@ -22,7 +22,6 @@ pub enum MenuSection {
     Palette,
     General,
     Workspaces,
-    DefaultPanes,
     Shortcuts,
 }
 
@@ -30,7 +29,6 @@ const SECTIONS: &[(MenuSection, &str)] = &[
     (MenuSection::Palette, "Palette"),
     (MenuSection::General, "General"),
     (MenuSection::Workspaces, "Workspaces"),
-    (MenuSection::DefaultPanes, "Default Panes"),
     (MenuSection::Shortcuts, "Shortcuts"),
 ];
 
@@ -46,8 +44,6 @@ pub struct MenuView {
     pub(crate) avatar_input: Entity<InlineTextField>,
     pub(crate) new_ws_name: Entity<InlineTextField>,
     pub(crate) new_ws_root: Entity<InlineTextField>,
-    pub(crate) new_pane_title: Entity<InlineTextField>,
-    pub(crate) new_pane_cmd: Entity<InlineTextField>,
     pub(crate) shortcut_fields: Vec<(&'static str, Entity<InlineTextField>)>,
     pub(crate) status_banner: Option<(bool, String)>,
     pub(crate) theme: ThemeTokens,
@@ -95,8 +91,6 @@ impl MenuView {
             ),
             new_ws_name: make_input("ws-new-name", "Workspace name", "", &theme, cx),
             new_ws_root: make_input("ws-new-root", "/path/to/workspace", "", &theme, cx),
-            new_pane_title: make_input("pane-new-title", "Pane title", "", &theme, cx),
-            new_pane_cmd: make_input("pane-new-cmd", "Startup cmd (optional)", "", &theme, cx),
             shortcut_fields,
             saved_config: config.clone(),
             draft: config,
@@ -125,8 +119,6 @@ impl MenuView {
             self.avatar_input.clone(),
             self.new_ws_name.clone(),
             self.new_ws_root.clone(),
-            self.new_pane_title.clone(),
-            self.new_pane_cmd.clone(),
         ];
         for (_, f) in &self.shortcut_fields {
             all.push(f.clone());
@@ -143,7 +135,6 @@ impl Render for MenuView {
             MenuSection::Palette => render_palette_section(self, cx).into_any_element(),
             MenuSection::General => render_general_section(self, cx).into_any_element(),
             MenuSection::Workspaces => render_workspaces_section(self, cx).into_any_element(),
-            MenuSection::DefaultPanes => render_panes_section(self, cx).into_any_element(),
             MenuSection::Shortcuts => render_shortcuts_section(self, cx).into_any_element(),
         };
 

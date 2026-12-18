@@ -233,16 +233,6 @@ pub fn validate_config(config: &AppConfig) -> Result<(), AppError> {
             ));
         }
     }
-    if config.default_panes.is_empty() {
-        return Err(AppError::Validation(
-            "at least one default pane is required".to_string(),
-        ));
-    }
-    if config.default_panes.iter().any(|p| p.ratio <= 0.0) {
-        return Err(AppError::Validation(
-            "default pane ratios must be greater than 0".to_string(),
-        ));
-    }
     let conflicts = find_shortcut_conflicts(&config.shortcuts);
     if let Some((a, b, combo)) = conflicts.first() {
         return Err(AppError::Validation(format!(

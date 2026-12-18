@@ -146,6 +146,8 @@
 
 ## Changelog
 
+- 2026-12-18: **Remove Default Panes completely** — Removed `default_panes` / `PaneTemplateConfig` from `AppConfig` and validation (`config_types.rs`, `config.rs`, `config_tests.rs`), deleted the `Default Panes` settings tab (`menu_view.rs`, `menu_lists.rs`, `menu_actions.rs`), and made new workspaces start with zero panes (clean empty `1 · Home` state; legacy `[[defaultPanes]]` in existing `config.toml` ignored harmlessly).
+
 - 2026-12-18: **Clean Home empty state** — Removed the `+ New Terminal` button from `1 · Home`'s empty state (`home_layout.rs`) and updated the message to reflect agent launching.
 
 - 2026-12-18: **Add Workspace folder picker** — Added `+ Add Workspace…` in the topbar workspace popover (`workspace_picker.rs`, `popovers.rs`) and `Browse…` in `0 · Menu -> Workspaces` (`menu_lists.rs`, `menu_actions.rs`) backed by GPUI's native `prompt_for_paths` directory chooser, auto-deriving unique workspace names, saving `config.toml` atomically, syncing `MenuView`/`ReviewView`, and switching immediately (`61` workspace tests green).
