@@ -29,6 +29,7 @@ pub(crate) struct CanvasPrepaint {
     preedit: String,
     focus_handle: FocusHandle,
     is_focused: bool,
+    is_hovering_link: bool,
 }
 
 impl Element for TerminalCanvas {
@@ -89,6 +90,7 @@ impl Element for TerminalCanvas {
             view.update_geometry(bounds, cell_width, cell_height, cols, rows);
             let palette = view.palette().clone();
             let snapshot = view.session_snapshot();
+            let is_hovering_link = view.is_hovering_link();
             CanvasPrepaint {
                 hitbox,
                 snapshot,
@@ -99,6 +101,7 @@ impl Element for TerminalCanvas {
                 preedit: view.preedit().to_string(),
                 focus_handle: view.focus_handle_ref().clone(),
                 is_focused,
+                is_hovering_link,
             }
         })
     }
@@ -113,7 +116,12 @@ impl Element for TerminalCanvas {
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.set_cursor_style(CursorStyle::IBeam, &prepaint.hitbox);
+        let cursor_style = if prepaint.is_hovering_link {
+            CursorStyle::PointingHand
+        } else {
+            CursorStyle::IBeam
+        };
+        window.set_cursor_style(cursor_style, &prepaint.hitbox);
         window.handle_input(
             &prepaint.focus_handle,
             ElementInputHandler::new(bounds, self.entity.clone()),
@@ -171,11 +179,12 @@ impl Element for TerminalCanvas {
 
         paint_cursor(bounds, prepaint, window);
         paint_preedit(bounds, prepaint, window, cx);
+        paint_scrollbar(bounds, prepaint, window);
     }
 }
 
 fn paint_cursor(bounds: Bounds<Pixels>, prepaint: &CanvasPrepaint, window: &mut Window) {
-    if prepaint.snapshot.cursor_shape == CursorShape::Hidden {
+    if !prepaint.snapshot.cursor_visible || prepaint.snapshot.cursor_shape == CursorShape::Hidden {
         return;
     }
     let cw = prepaint.cell_width;
@@ -229,6 +238,29 @@ fn paint_preedit(
     if let Err(err) = shaped.paint(point(x, y), ch, TextAlign::Left, None, window, cx) {
         tracing::debug!(error = %err, "preedit paint skipped");
     }
+}
+
+fn paint_scrollbar(bounds: Bounds<Pixels>, prepaint: &CanvasPrepaint, window: &mut Window) {
+    let history = prepaint.snapshot.history_size;
+    let offset = prepaint.snapshot.display_offset;
+    if offset == 0 || history == 0 {
+        return;
+    }
+    let visible = prepaint.snapshot.lines.len().max(1) as f32;
+    let total = visible + history as f32;
+    let track_h = f32::from(bounds.size.height);
+    let thumb_h = ((visible / total) * track_h).clamp(24.0, track_h);
+    let progress = 1.0 - (offset as f32 / history as f32).clamp(0.0, 1.0);
+    let thumb_y = f32::from(bounds.origin.y) + progress * (track_h - thumb_h);
+    let thumb_w = 4.0f32;
+    let thumb_x = f32::from(bounds.origin.x) + f32::from(bounds.size.width) - thumb_w - 2.0;
+    let mut color = prepaint.palette.foreground;
+    color.a = 0.35;
+    let rect = Bounds::new(
+        point(px(thumb_x), px(thumb_y)),
+        size(px(thumb_w), px(thumb_h)),
+    );
+    window.paint_quad(fill(rect, color));
 }
 
 fn make_font(bold: bool, italic: bool) -> Font {

@@ -1,11 +1,14 @@
 pub mod canvas;
 pub mod input_encode;
+pub mod links;
 pub mod palette;
 pub mod session;
 mod session_sink;
 pub mod snapshot;
 pub mod view;
+mod view_ime;
 mod view_input;
+mod view_mouse;
 
 #[cfg(test)]
 mod tests;

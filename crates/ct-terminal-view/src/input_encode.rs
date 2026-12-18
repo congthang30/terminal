@@ -152,36 +152,6 @@ fn shell_quote_path(raw: &str) -> String {
     quoted
 }
 
-pub fn extract_url_at_column(line_text: &str, target_col: usize) -> Option<String> {
-    let target_byte = line_text
-        .char_indices()
-        .enumerate()
-        .find(|(col, _)| *col == target_col)
-        .map(|(_, (byte_idx, _))| byte_idx)?;
-
-    for scheme in ["https://", "http://"] {
-        let mut search_from = 0usize;
-        while let Some(rel) = line_text[search_from..].find(scheme) {
-            let start = search_from + rel;
-            let rest = &line_text[start..];
-            let end_rel = rest
-                .find(|c: char| {
-                    c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | ')' | ']' | '}')
-                })
-                .unwrap_or(rest.len());
-            let end = start + end_rel;
-            if target_byte >= start && target_byte < end {
-                let trimmed = line_text[start..end].trim_end_matches(['.', ',', ';', ':']);
-                if trimmed.len() > scheme.len() {
-                    return Some(trimmed.to_string());
-                }
-            }
-            search_from = end.max(start + scheme.len());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,16 +174,8 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_ime_nbsp_and_extracts_urls() {
+    fn normalizes_ime_nbsp() {
         assert_eq!(normalize_ime_text("Tiếng\u{00a0}Việt"), "Tiếng Việt");
-        assert_eq!(
-            extract_url_at_column("visit https://gpui.rs/docs, now", 10).as_deref(),
-            Some("https://gpui.rs/docs")
-        );
-        assert_eq!(
-            extract_url_at_column("visit https://gpui.rs/docs, now", 1),
-            None
-        );
     }
 
     #[test]

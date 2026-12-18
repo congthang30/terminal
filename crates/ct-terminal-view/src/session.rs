@@ -12,7 +12,7 @@ use ct_core::pty::session::PtySession;
 use ct_core::pty::{PaneId, PtySpawnParams};
 
 use crate::DEFAULT_SCROLLBACK_LINES;
-use crate::input_encode::extract_url_at_column;
+use crate::links::{HoveredLink, find_link_at};
 use crate::palette::TerminalPalette;
 use crate::session_sink::{
     ChannelPtySink, DrainResult, GridSize, SharedSinkState, TermEventProxy, TerminalLaunchConfig,
@@ -215,19 +215,25 @@ impl TerminalSession {
         }
     }
 
-    pub fn scroll_lines(&mut self, delta: i32) {
-        self.term.scroll_display(Scroll::Delta(delta));
+    pub fn scroll_display(&mut self, scroll: Scroll) {
+        self.term.scroll_display(scroll);
     }
 
-    pub fn start_selection(&mut self, col: usize, row: usize, kind: SelectionType) {
+    pub fn scroll_to_bottom(&mut self) {
+        if self.term.grid().display_offset() > 0 {
+            self.term.scroll_display(Scroll::Bottom);
+        }
+    }
+
+    pub fn start_selection(&mut self, col: usize, row: usize, side: Side, kind: SelectionType) {
         let point = self.viewport_to_grid_point(col, row);
-        self.term.selection = Some(Selection::new(kind, point, Side::Left));
+        self.term.selection = Some(Selection::new(kind, point, side));
     }
 
-    pub fn update_selection(&mut self, col: usize, row: usize) {
+    pub fn update_selection(&mut self, col: usize, row: usize, side: Side) {
         let point = self.viewport_to_grid_point(col, row);
         if let Some(sel) = self.term.selection.as_mut() {
-            sel.update(point, Side::Right);
+            sel.update(point, side);
         }
     }
 
@@ -241,22 +247,17 @@ impl TerminalSession {
             .filter(|text| !text.is_empty())
     }
 
-    pub fn hyperlink_at(&self, col: usize, row: usize) -> Option<String> {
+    pub fn hovered_link_at(&self, col: usize, row: usize) -> Option<HoveredLink> {
         let point = self.viewport_to_grid_point(col, row);
-        if let Some(link) = self.term.grid()[point].hyperlink() {
-            return Some(link.uri().to_string());
-        }
-        let num_cols = usize::from(self.cols);
-        let mut line_text = String::with_capacity(num_cols);
-        for c in 0..num_cols {
-            let cell = &self.term.grid()[Point::new(point.line, Column(c))];
-            line_text.push(if cell.c == '\0' { ' ' } else { cell.c });
-        }
-        extract_url_at_column(&line_text, col)
+        find_link_at(&self.term, self.cols, point)
     }
 
-    pub fn snapshot(&self, palette: &TerminalPalette) -> RenderSnapshot {
-        capture_snapshot(&self.term, self.cols, self.rows, palette)
+    pub fn snapshot(
+        &self,
+        palette: &TerminalPalette,
+        hovered_link: Option<&HoveredLink>,
+    ) -> RenderSnapshot {
+        capture_snapshot(&self.term, self.cols, self.rows, palette, hovered_link)
     }
 
     fn viewport_to_grid_point(&self, col: usize, row: usize) -> Point {

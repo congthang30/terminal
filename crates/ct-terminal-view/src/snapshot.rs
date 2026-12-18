@@ -1,9 +1,11 @@
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::Flags as CellFlags;
 use alacritty_terminal::vte::ansi::CursorShape;
 use gpui::Hsla;
 
+use crate::links::HoveredLink;
 use crate::palette::TerminalPalette;
 use crate::session_sink::TermEventProxy;
 
@@ -33,6 +35,9 @@ pub struct RenderSnapshot {
     pub cursor_col: usize,
     pub cursor_row: usize,
     pub cursor_shape: CursorShape,
+    pub cursor_visible: bool,
+    pub display_offset: usize,
+    pub history_size: usize,
 }
 
 pub(crate) fn capture_snapshot(
@@ -40,6 +45,7 @@ pub(crate) fn capture_snapshot(
     cols: u16,
     rows: u16,
     palette: &TerminalPalette,
+    hovered_link: Option<&HoveredLink>,
 ) -> RenderSnapshot {
     let content = term.renderable_content();
     let num_rows = usize::from(rows);
@@ -53,12 +59,14 @@ pub(crate) fn capture_snapshot(
                 num_cols,
                 content.display_offset,
                 selection,
+                hovered_link,
                 palette,
             )
         })
         .collect();
-    let cursor_row = (content.cursor.point.line.0 + content.display_offset as i32)
-        .clamp(0, num_rows.saturating_sub(1) as i32) as usize;
+    let raw_cursor_row = content.cursor.point.line.0 + content.display_offset as i32;
+    let cursor_visible = raw_cursor_row >= 0 && raw_cursor_row < num_rows as i32;
+    let cursor_row = raw_cursor_row.clamp(0, num_rows.saturating_sub(1) as i32) as usize;
     let cursor_col = content
         .cursor
         .point
@@ -70,6 +78,9 @@ pub(crate) fn capture_snapshot(
         cursor_col,
         cursor_row,
         cursor_shape: content.cursor.shape,
+        cursor_visible,
+        display_offset: content.display_offset,
+        history_size: term.grid().history_size(),
     }
 }
 
@@ -79,6 +90,7 @@ fn build_painted_line(
     num_cols: usize,
     display_offset: usize,
     selection: Option<alacritty_terminal::selection::SelectionRange>,
+    hovered_link: Option<&HoveredLink>,
     palette: &TerminalPalette,
 ) -> PaintedLine {
     let grid_line = Line(row_idx as i32 - display_offset as i32);
@@ -120,7 +132,10 @@ fn build_painted_line(
         let added = text.len() - before;
         let bold = cell.flags.contains(CellFlags::BOLD);
         let italic = cell.flags.contains(CellFlags::ITALIC);
-        let underline = cell.flags.contains(CellFlags::UNDERLINE) || cell.hyperlink().is_some();
+        let is_hovered_link = hovered_link.is_some_and(|link| link.contains(grid_line, col));
+        let underline = cell.flags.contains(CellFlags::UNDERLINE)
+            || cell.hyperlink().is_some()
+            || is_hovered_link;
         push_styled_span(&mut spans, added, fg, bold, italic, underline);
         col += width_cols;
     }

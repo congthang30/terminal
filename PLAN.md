@@ -73,7 +73,7 @@
     │       ├── pty/{mod,platform,session,workers,tests}.rs
     │       └── views/{mod,agents,agents_monitor,agents_proc,agents_records,docker,files,git,git_parse,ports,review,review_tests,tasks,tasks_parse}.rs
     ├── ct-terminal-view/               # alacritty_terminal wrapper + GPUI canvas & IME
-    │   └── src/{lib,canvas,input_encode,palette,session,session_sink,snapshot,view,view_input,tests}.rs
+    │   └── src/{lib,canvas,input_encode,links,palette,session,session_sink,snapshot,view,view_ime,view_input,view_mouse,tests}.rs
     └── ct-app/                         # Thin GPUI desktop application
         └── src/
             ├── {main,app,app_agents,app_nav,app_shortcuts,app_workspaces,assets,chrome,nav,topbar,popovers,statusbar,theme,theme_presets,theme_presets_classic,theme_presets_modern}.rs
@@ -145,6 +145,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-18: **Fix terminal selection stickiness, link hover underline, and terminal UX** — Fixed stuck mouse selection after releasing outside the pane/window via `on_mouse_up_out` and `MouseMoveEvent::dragging()` guard (`view.rs`, `view_mouse.rs`); added `links.rs` to detect and underline hovered `http://`/`https://` and OSC 8 links with `CursorStyle::PointingHand` (`links.rs`, `snapshot.rs`, `canvas.rs`); added accurate `Side::Left`/`Side::Right` cell-half selection, Linux PRIMARY selection copy on drag finish, `Shift+drag` mouse-mode bypass, clear-selection + scroll-to-bottom on typing/IME commit, `Shift+PageUp/PageDown/Home/End` keyboard scrollback, fractional pixel scroll accumulator, SGR right-click/drag/motion forwarding, subtle right-edge scrollback thumb, and fixed off-screen cursor painting when scrolled up (`65` workspace tests green).
 
 - 2026-12-18: **Remove Default Panes completely** — Removed `default_panes` / `PaneTemplateConfig` from `AppConfig` and validation (`config_types.rs`, `config.rs`, `config_tests.rs`), deleted the `Default Panes` settings tab (`menu_view.rs`, `menu_lists.rs`, `menu_actions.rs`), and made new workspaces start with zero panes (clean empty `1 · Home` state; legacy `[[defaultPanes]]` in existing `config.toml` ignored harmlessly).
 

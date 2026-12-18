@@ -4,12 +4,13 @@ use std::time::Duration;
 use ct_core::config_types::ShortcutsConfig;
 use ct_core::pty::PaneId;
 use gpui::{
-    App, Bounds, Context, ExternalPaths, FocusHandle, Focusable, MouseButton, Pixels, Point,
-    SharedString, Window, div, prelude::*, px,
+    App, Bounds, Context, ExternalPaths, FocusHandle, Focusable, MouseButton, Pixels, SharedString,
+    Window, div, prelude::*, px,
 };
 
 use crate::canvas::{LINE_HEIGHT_RATIO, TerminalCanvas};
 use crate::input_encode::wrap_paste_bytes;
+use crate::links::HoveredLink;
 use crate::palette::TerminalPalette;
 use crate::session::TerminalSession;
 use crate::session_sink::{TerminalLaunchConfig, TerminalRuntimeInfo};
@@ -37,10 +38,13 @@ pub struct TerminalPaneView {
     pub(crate) focus_handle: FocusHandle,
     font_size_px: f32,
     pub(crate) preedit: String,
-    last_bounds: Bounds<Pixels>,
+    pub(crate) last_bounds: Bounds<Pixels>,
     pub(crate) cell_width: Pixels,
     pub(crate) cell_height: Pixels,
     pub(crate) is_selecting: bool,
+    pub(crate) hovered_link: Option<HoveredLink>,
+    pub(crate) scroll_pixel_remainder: f32,
+    pub(crate) mouse_drag_button: Option<u8>,
 }
 
 impl TerminalPaneView {
@@ -93,6 +97,9 @@ impl TerminalPaneView {
             cell_width: px(8.0),
             cell_height: px((font_size_px * LINE_HEIGHT_RATIO).ceil()),
             is_selecting: false,
+            hovered_link: None,
+            scroll_pixel_remainder: 0.0,
+            mouse_drag_button: None,
         }
     }
 
@@ -168,7 +175,12 @@ impl TerminalPaneView {
     }
 
     pub(crate) fn session_snapshot(&self) -> RenderSnapshot {
-        self.session.snapshot(&self.palette)
+        self.session
+            .snapshot(&self.palette, self.hovered_link.as_ref())
+    }
+
+    pub(crate) fn is_hovering_link(&self) -> bool {
+        !self.is_selecting && self.hovered_link.is_some()
     }
 
     pub(crate) fn update_geometry(
@@ -199,14 +211,6 @@ impl TerminalPaneView {
         let bytes = wrap_paste_bytes(text, self.session.mode());
         self.write_fifo(bytes);
     }
-
-    pub(crate) fn position_to_cell(&self, pos: Point<Pixels>) -> (usize, usize) {
-        let rel_x = (f32::from(pos.x) - f32::from(self.last_bounds.origin.x)).max(0.0);
-        let rel_y = (f32::from(pos.y) - f32::from(self.last_bounds.origin.y)).max(0.0);
-        let col = (rel_x / f32::from(self.cell_width).max(1.0)).floor() as usize;
-        let row = (rel_y / f32::from(self.cell_height).max(1.0)).floor() as usize;
-        (col, row)
-    }
 }
 
 impl Focusable for TerminalPaneView {
@@ -231,8 +235,14 @@ impl Render for TerminalPaneView {
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_mouse_up))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::on_mouse_up))
+            .on_hover(cx.listener(Self::on_hover_change))
             .on_scroll(cx.listener(Self::on_scroll))
             .drag_over::<ExternalPaths>(move |style, _, _, _| {
                 style.border_2().border_color(drop_border)
