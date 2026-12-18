@@ -146,6 +146,8 @@
 
 ## Changelog
 
+- 2026-12-18: **Clean Home empty state** — Removed the `+ New Terminal` button from `1 · Home`'s empty state (`home_layout.rs`) and updated the message to reflect agent launching.
+
 - 2026-12-18: **Add Workspace folder picker** — Added `+ Add Workspace…` in the topbar workspace popover (`workspace_picker.rs`, `popovers.rs`) and `Browse…` in `0 · Menu -> Workspaces` (`menu_lists.rs`, `menu_actions.rs`) backed by GPUI's native `prompt_for_paths` directory chooser, auto-deriving unique workspace names, saving `config.toml` atomically, syncing `MenuView`/`ReviewView`, and switching immediately (`61` workspace tests green).
 
 - 2026-12-18: **Remove pane icon/watermark picker** — Deleted `crates/ct-app/src/pane_picker.rs` and removed the header icon click popover and icon/watermark picker state (`pane_tile.rs`, `home_view.rs`, `home_actions.rs`, `main.rs`).

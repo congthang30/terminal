@@ -4,10 +4,10 @@ use gpui::{
     px, relative,
 };
 
-use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};
+use crate::home_view::{ActiveDrag, HomeView};
 use crate::theme::{
-    FONT_SIZE_PANE_HDR, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM,
-    SPLITTER_HIT_SIZE, SPLITTER_VISIBLE_SIZE,
+    FONT_SIZE_PANE_HDR, FONT_SIZE_STATUS, SPACE_LG, SPACE_MD, SPLITTER_HIT_SIZE,
+    SPLITTER_VISIBLE_SIZE,
 };
 
 pub(crate) fn render_home_layout_body(
@@ -16,7 +16,7 @@ pub(crate) fn render_home_layout_body(
     cx: &mut Context<HomeView>,
 ) -> gpui::AnyElement {
     if view.panes.is_empty() {
-        return render_empty_home(view, cx);
+        return render_empty_home(view);
     }
     match plan.preset {
         LayoutPreset::Single => {
@@ -33,10 +33,10 @@ pub(crate) fn render_home_layout_body(
     }
 }
 
-fn render_empty_home(view: &HomeView, cx: &mut Context<HomeView>) -> gpui::AnyElement {
+fn render_empty_home(view: &HomeView) -> gpui::AnyElement {
     let theme = &view.theme;
     let hint = format!(
-        "Click + in the top bar or press {} to open an agent or terminal",
+        "Click + in the top bar or press {} to launch an agent",
         view.shortcuts.new_pane
     );
     div()
@@ -54,45 +54,13 @@ fn render_empty_home(view: &HomeView, cx: &mut Context<HomeView>) -> gpui::AnyEl
                 .text_size(px(FONT_SIZE_PANE_HDR))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_primary)
-                .child("No open panes"),
+                .child("No active agents"),
         )
         .child(
             div()
                 .text_size(px(FONT_SIZE_STATUS))
                 .text_color(theme.text_dim)
                 .child(hint),
-        )
-        .child(
-            div()
-                .id("home-empty-new-terminal")
-                .px(px(SPACE_MD))
-                .py(px(SPACE_SM))
-                .rounded(px(RADIUS_CONTROL))
-                .border_1()
-                .border_color(theme.border_cyan)
-                .bg(theme.bg_active_surface)
-                .text_size(px(FONT_SIZE_STATUS))
-                .text_color(theme.accent_cyan_bright)
-                .cursor_pointer()
-                .hover(|s| s.bg(theme.bg_hover))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.add_pane(
-                            NewPaneSpec {
-                                title: String::new(),
-                                icon: "terminal".to_string(),
-                                watermark: "none".to_string(),
-                                cwd: Some(this.workspace_root.clone()),
-                                startup_cmd: None,
-                            },
-                            window,
-                            cx,
-                        );
-                    }),
-                )
-                .child("+ New Terminal"),
         )
         .into_any_element()
 }
