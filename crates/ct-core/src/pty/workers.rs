@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use portable_pty::Child;
 
-use crate::pty::platform::{self, ReadWait, StopWatcher};
+use crate::pty::platform::StopWatcher;
+#[cfg(unix)]
+use crate::pty::platform::{self, ReadWait};
 use crate::pty::{PaneId, PtyEventSink};
 
 const READ_BUFFER_BYTES: usize = 16_384;

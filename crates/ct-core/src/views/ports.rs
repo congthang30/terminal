@@ -1,13 +1,19 @@
+#[cfg(target_os = "linux")]
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "linux")]
 use std::fs;
+#[cfg(any(target_os = "linux", test))]
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use serde::Serialize;
 
 use crate::error::AppError;
 
+#[cfg(target_os = "linux")]
 const TCP_LISTEN_STATE: &str = "0A";
+#[cfg(target_os = "linux")]
 const UDP_BOUND_STATE: &str = "07";
+#[cfg(target_os = "linux")]
 const MAX_CMDLINE_LEN: usize = 160;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -22,6 +28,7 @@ pub struct PortEntry {
     pub command_line: Option<String>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 struct RawSocketRow {
     protocol: &'static str,
     address: String,
@@ -30,6 +37,7 @@ struct RawSocketRow {
     inode: u64,
 }
 
+#[cfg(target_os = "linux")]
 struct ProcessInfo {
     pid: u32,
     name: String,
@@ -108,6 +116,7 @@ pub fn kill_process_by_pid(pid: u32) -> Result<(), AppError> {
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn parse_proc_net_table(
     contents: &str,
     protocol: &'static str,
@@ -144,6 +153,7 @@ fn parse_proc_net_table(
     rows
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn parse_hex_endpoint(endpoint: &str, is_ipv6: bool) -> Option<(String, u16)> {
     let (addr_hex, port_hex) = endpoint.split_once(':')?;
     let port = u16::from_str_radix(port_hex, 16).ok()?;
@@ -155,6 +165,7 @@ fn parse_hex_endpoint(endpoint: &str, is_ipv6: bool) -> Option<(String, u16)> {
     Some((address, port))
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn parse_ipv4_hex(hex: &str) -> Option<String> {
     if hex.len() != 8 {
         return None;
@@ -163,6 +174,7 @@ fn parse_ipv4_hex(hex: &str) -> Option<String> {
     Some(Ipv4Addr::from(raw.to_be()).to_string())
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn parse_ipv6_hex(hex: &str) -> Option<String> {
     if hex.len() != 32 {
         return None;
@@ -177,6 +189,7 @@ fn parse_ipv6_hex(hex: &str) -> Option<String> {
     Some(Ipv6Addr::from(bytes).to_string())
 }
 
+#[cfg(target_os = "linux")]
 fn scan_proc_socket_owners(wanted_inodes: &HashSet<u64>) -> HashMap<u64, ProcessInfo> {
     let mut owners = HashMap::new();
     if wanted_inodes.is_empty() {
@@ -211,11 +224,13 @@ fn scan_proc_socket_owners(wanted_inodes: &HashSet<u64>) -> HashMap<u64, Process
     owners
 }
 
+#[cfg(target_os = "linux")]
 fn extract_socket_inode(link_target: &str) -> Option<u64> {
     let inner = link_target.strip_prefix("socket:[")?.strip_suffix(']')?;
     inner.parse::<u64>().ok()
 }
 
+#[cfg(target_os = "linux")]
 fn read_process_info(pid: u32, proc_path: &std::path::Path) -> ProcessInfo {
     let name = fs::read_to_string(proc_path.join("comm"))
         .map(|text| text.trim().to_string())

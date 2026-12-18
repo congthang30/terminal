@@ -53,6 +53,7 @@
 ```text
 .
 ├── .cargo/config.toml                  # btrfs CARGO_TARGET_DIR
+├── .github/workflows/build.yml         # CI build & release for Windows, macOS, and Linux
 ├── Cargo.toml / Cargo.lock             # 3-crate Rust workspace (excl. spikes/gpui)
 ├── clippy.toml / rustfmt.toml          # Workspace lint & formatting config
 ├── AGENTS.md / CLAUDE.md / PLAN.md     # Project instructions & plan
@@ -148,6 +149,8 @@
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 
 ## Changelog
+
+- 2026-12-18: **Add GitHub Actions multi-OS build & release workflow** — Added `.github/workflows/build.yml` to build Windows (`ct-terminal.exe` in `.zip` + optional installer), macOS (`.dmg` + `.tar.gz`), and Linux (`.deb`, `.rpm`, `.pkg.tar.zst`, `.tar.gz`) on push/dispatch/tags, and fixed non-Linux `#[cfg]` unused-import/dead-code guards in `pty/platform.rs`, `pty/workers.rs`, `views/ports.rs`, and `views/agents_proc.rs`.
 
 - 2026-12-18: **Add cross-platform build & packaging scripts (Linux, macOS, Windows)** — Added unified `scripts/build.sh` plus `scripts/build-linux.sh` (universal `.tar.gz` with `install.sh`/`uninstall.sh`, `.rpm`, `.deb`, and Arch `.pkg.tar.zst`), `packaging/arch/PKGBUILD`, `scripts/build-macos.sh` + `packaging/macos/Info.plist` (`.app` + `.dmg` + `.tar.gz`), and `scripts/build-windows.ps1` + `packaging/windows/ct-terminal.iss` (portable `.zip` + optional Inno Setup `.exe`); verified all 4 Linux packages build cleanly into `dist/`.
 

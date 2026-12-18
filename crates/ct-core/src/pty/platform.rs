@@ -1,15 +1,18 @@
 #[cfg(unix)]
-use std::fs::File;
-#[cfg(unix)]
-use std::io;
-#[cfg(unix)]
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+    fs::File,
+    io,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+    thread,
+    time::{Duration, Instant},
+};
 
+#[cfg(unix)]
 const GRACE_PERIOD: Duration = Duration::from_millis(200);
+#[cfg(unix)]
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadWait {
     Readable,
