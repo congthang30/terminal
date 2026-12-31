@@ -39,7 +39,7 @@ pub(crate) fn render_agents_view(
             .when(view.show_details, |el| {
                 el.child(render_options(view, theme, cx))
             })
-            .child(render_catalog_strip(view, theme, cx))
+            .child(render_catalog_strip(view, theme))
             .child(render_grouped_panes(view, theme, cx)),
         AgentsMode::SharedContext => root.child(view.context_panel.clone()),
     }
@@ -211,11 +211,7 @@ fn render_options(
         ))
 }
 
-fn render_catalog_strip(
-    view: &AgentsView,
-    theme: &ThemeTokens,
-    cx: &mut Context<AgentsView>,
-) -> impl IntoElement + use<> {
+fn render_catalog_strip(view: &AgentsView, theme: &ThemeTokens) -> impl IntoElement + use<> {
     let mut row = div().flex().flex_wrap().items_center().gap(px(SPACE_SM));
     let mut has_agents = false;
     for preset in view
@@ -224,7 +220,11 @@ fn render_catalog_strip(
         .filter(|item| item.id != "shell" && item.is_installed)
     {
         has_agents = true;
-        row = row.child(launch_button(preset.clone(), theme, cx));
+        row = row.child(launch_button(
+            preset.clone(),
+            theme,
+            Arc::clone(&view.on_launch),
+        ));
     }
     div()
         .flex()
@@ -252,7 +252,7 @@ fn render_catalog_strip(
 fn launch_button(
     item: ct_core::views::agents::AgentCliPreset,
     theme: &ThemeTokens,
-    cx: &mut Context<AgentsView>,
+    on_launch: crate::views::agents_view::LaunchAgentCallback,
 ) -> impl IntoElement + use<> {
     div()
         .id(format!("agent-cat-{}", item.id))
@@ -267,11 +267,7 @@ fn launch_button(
         .cursor_pointer()
         .hover(|s| s.bg(theme.bg_hover))
         .child(item.name.clone())
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                let cb = Arc::clone(&this.on_launch);
-                cb(item.clone(), window, cx);
-            }),
-        )
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            on_launch(item.clone(), window, cx)
+        })
 }

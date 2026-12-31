@@ -92,10 +92,13 @@ fn render_pane_row(
         SourceFidelity::Limited => theme.status_busy,
         SourceFidelity::ProcessLevelOnly => theme.text_dim,
     };
-    let title = if snap.title.trim().is_empty() {
-        snap.pane_id.clone()
-    } else {
-        snap.title.clone()
+    let title = match (snap.title.trim(), snap.agent_label.trim()) {
+        ("", "") => snap.pane_id.clone(),
+        ("", label) => label.to_string(),
+        (title, label) if label.is_empty() || title.eq_ignore_ascii_case(label) => {
+            title.to_string()
+        }
+        (title, label) => format!("{title} · {label}"),
     };
     let surface = snap.surface;
     let pane_id = snap.pane_id.clone();
@@ -146,7 +149,7 @@ fn render_pane_row(
                                 .text_size(px(FONT_SIZE_STATUS))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_primary)
-                                .child(format!("{title} · {}", snap.agent_label)),
+                                .child(title),
                         )
                         .child(count_pill(status_label.to_string(), status_color, theme))
                         .when(show_details, |el| {
