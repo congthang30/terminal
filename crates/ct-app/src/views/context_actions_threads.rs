@@ -155,7 +155,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         self.new_thread_input.update(cx, |f, cx| f.clear(cx));
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -207,7 +207,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         let tid_c = tid.clone();
         let ws_c = ws_id.clone();
         cx.spawn(async move |this, cx| {

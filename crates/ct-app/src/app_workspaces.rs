@@ -1,3 +1,4 @@
+use ct_core::shared_runtime::SharedStateRuntime;
 use std::mem;
 use std::sync::{Arc, Mutex};
 
@@ -5,7 +6,6 @@ use ct_core::config::{
     load_workspace_session, save_workspace_session_only, workspace_session_slug,
 };
 use ct_core::config_types::{AppConfig, SavedContextState, SessionState, WorkspaceProfileConfig};
-use ct_core::context::SharedContextHost;
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Window, prelude::*};
 
@@ -66,7 +66,7 @@ pub(crate) fn build_workspace_runtime(
     session: SessionState,
     session_dirty: &Arc<Mutex<bool>>,
     pending_font_delta: &Arc<Mutex<i8>>,
-    context_host: &Arc<SharedContextHost>,
+    shared_runtime: &Arc<SharedStateRuntime>,
     cx: &mut Context<CtTerminalApp>,
 ) -> (WorkspaceRuntime, ThemeTokens) {
     let spec = find_theme_preset(session.theme.as_deref().unwrap_or(&config.theme));
@@ -77,7 +77,7 @@ pub(crate) fn build_workspace_runtime(
         .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
     let (profile_name, workspace_root) = (session.active_workspace, session.workspace_root);
     let preset = LayoutPreset::parse(&session.layout_preset);
-    let pane_closed_cb = pane_closed_callback(workspace_root.clone(), Arc::clone(context_host));
+    let pane_closed_cb = pane_closed_callback(workspace_root.clone(), Arc::clone(shared_runtime));
     let home_view = cx.new(|cx| {
         let mut h = HomeView::new(
             session.panes,
@@ -185,7 +185,7 @@ impl CtTerminalApp {
                     target,
                     &self.session_dirty,
                     &self.pending_font_delta,
-                    &self.context_host,
+                    &self.shared_runtime,
                     cx,
                 );
                 (outgoing_key, fresh)

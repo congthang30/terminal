@@ -1,7 +1,7 @@
+use ct_core::shared_runtime::SharedStateRuntime;
 use std::sync::{Arc, Mutex};
 
 use ct_core::config_types::{SavedReviewState, WorkspaceProfileConfig};
-use ct_core::context::SharedContextHost;
 use ct_core::pty::PaneId;
 use ct_core::views::agents_monitor::{PaneProbeInput, PaneSurface, inspect_agent_panes};
 use gpui::{Context, Entity, Window, prelude::*};
@@ -87,7 +87,7 @@ pub(crate) fn build_agents_view(
     workspace_name: String,
     workspace_root: String,
     saved_context: Option<ct_core::config_types::SavedContextState>,
-    context_host: Arc<SharedContextHost>,
+    shared_runtime: Arc<SharedStateRuntime>,
     theme: &ThemeTokens,
     cx: &mut Context<CtTerminalApp>,
 ) -> Entity<AgentsView> {
@@ -103,7 +103,7 @@ pub(crate) fn build_agents_view(
             workspace_name,
             workspace_root,
             saved_context,
-            context_host,
+            shared_runtime,
             t,
             Arc::new(move |surface, pane_id, group_id, window, cx| {
                 let weak = weak_jump.clone();

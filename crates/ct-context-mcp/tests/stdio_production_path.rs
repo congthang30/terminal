@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use ct_core::context::{AuthorizationMode, ProviderId, SharedContextHost, ThreadId, WorkspaceId};
+use ct_core::context::{AuthorizationMode, ProviderId, SharedStateRuntime, ThreadId, WorkspaceId};
 use serde_json::{Value, json};
 
 struct LiveMcp {
@@ -74,11 +74,16 @@ fn err_code(res: &Value) -> String {
 fn setup_host(
     tmp: &Path,
     ws_raw: &str,
-) -> (SharedContextHost, WorkspaceId, std::path::PathBuf, ThreadId) {
+) -> (
+    SharedStateRuntime,
+    WorkspaceId,
+    std::path::PathBuf,
+    ThreadId,
+) {
     let sock = tmp.join("run").join("bootstrap.sock");
     let db = tmp.join(ws_raw).join("context.sqlite");
     let ws = WorkspaceId::parse(ws_raw).expect("ws");
-    let host = SharedContextHost::new(sock).expect("host");
+    let host = SharedStateRuntime::new(sock).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let thr = host
         .run_on_workspace(&ws, &db, 256, |s| s.create_thread("Hand Tracking"))

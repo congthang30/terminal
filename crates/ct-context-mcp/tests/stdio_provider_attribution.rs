@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use ct_core::context::{
     AuthorizationMode, BootstrapIpcServer, BootstrapRegistry, ContextClock, ContextErrorCode,
-    ProviderId, SharedContextHost, WorkspaceId,
+    ProviderId, SharedStateRuntime, WorkspaceId,
 };
 use serde_json::{Value, json};
 
@@ -82,7 +82,7 @@ fn p1_02_manual_pairing_provider_attribution_enables_filtered_collaboration() {
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_attr").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p1_02_attr").expect("ws");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let tid = host
         .run_on_workspace(&ws, &db, 256, |s| s.create_thread("Hand Tracking"))
@@ -234,8 +234,8 @@ fn p1_01_multi_host_discovery_selects_sole_open_host_and_fails_closed_on_ambigui
     let ws_a = WorkspaceId::parse("ws_multi_a").expect("ws_a");
     let ws_b = WorkspaceId::parse("ws_multi_b").expect("ws_b");
 
-    let host_a = SharedContextHost::new(base_sock.clone()).expect("host a");
-    let host_b = SharedContextHost::new(base_sock.clone()).expect("host b");
+    let host_a = SharedStateRuntime::new(base_sock.clone()).expect("host a");
+    let host_b = SharedStateRuntime::new(base_sock.clone()).expect("host b");
     host_a.enable_workspace(&ws_a, &db_a).expect("en a");
     host_b.enable_workspace(&ws_b, &db_b).expect("en b");
 

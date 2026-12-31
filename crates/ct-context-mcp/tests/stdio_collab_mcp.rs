@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use ct_core::context::{
     Actor, AuthorizationMode, CreateTaskInput, DEFAULT_TASK_OFFER_TTL_MS, EntryKind,
-    OperationIdentity, ProviderId, PublishInput, SharedContextHost, TaskPriority, TaskStatus,
+    OperationIdentity, ProviderId, PublishInput, SharedStateRuntime, TaskPriority, TaskStatus,
     ThreadId, WorkspaceId,
 };
 use serde_json::{Value, json};
@@ -67,7 +67,7 @@ impl LiveMcp {
 }
 
 fn dispatch_sample_task(
-    host: &SharedContextHost,
+    host: &SharedStateRuntime,
     ws: &WorkspaceId,
     db: &Path,
     tid: &ThreadId,
@@ -120,7 +120,7 @@ fn scenarios_i_j_mcp_handoff_lifecycle_and_two_agent_advisory_claims() {
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_ij").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_prod_ij").expect("ws");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let tid = host
         .run_on_workspace(&ws, &db, 256, |s| s.create_thread("Hand Tracking"))

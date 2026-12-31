@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use ct_core::config::workspace_session_slug;
-use ct_core::context::{ProviderId, SharedContextHost};
+use ct_core::context::ProviderId;
+use ct_core::shared_runtime::SharedStateRuntime;
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Window};
 
@@ -15,7 +16,7 @@ pub(crate) fn managed_pane_key(workspace_root: &str, pane_id: &str) -> String {
 
 pub(crate) fn pane_closed_callback(
     workspace_root: String,
-    host: Arc<SharedContextHost>,
+    host: Arc<SharedStateRuntime>,
 ) -> PaneClosedCallback {
     Arc::new(move |pane_id| {
         let key = managed_pane_key(&workspace_root, &pane_id);
@@ -29,14 +30,14 @@ pub(crate) fn pane_closed_callback(
     })
 }
 
-pub(crate) fn make_context_host() -> Arc<SharedContextHost> {
+pub(crate) fn make_shared_runtime() -> Arc<SharedStateRuntime> {
     let uid = ct_core::pty::platform_ipc::current_uid();
     let fallback = std::env::temp_dir()
         .join(format!("ct-terminal-uid-{uid}"))
         .join("bootstrap.sock");
-    let host = SharedContextHost::default_location()
-        .or_else(|_| SharedContextHost::new(fallback.clone()))
-        .unwrap_or_else(|_| match SharedContextHost::new(fallback) {
+    let host = SharedStateRuntime::default_location()
+        .or_else(|_| SharedStateRuntime::new(fallback.clone()))
+        .unwrap_or_else(|_| match SharedStateRuntime::new(fallback) {
             Ok(h) => h,
             Err(_) => std::process::abort(),
         });
@@ -107,7 +108,7 @@ impl CtTerminalApp {
             .update(cx, |home, cx| home.add_pane(spec, window, cx));
         if !preset.command.is_empty() && shell_pid > 0 {
             let prov = ProviderId::parse(preset.id.to_ascii_lowercase()).ok();
-            let host = Arc::clone(&self.context_host);
+            let host = Arc::clone(&self.shared_runtime);
             let pid_str = pane_id.as_str().to_string();
             let pane_key = managed_pane_key(&self.workspace_root, &pid_str);
             let label = preset.name.clone();

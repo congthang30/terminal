@@ -4,7 +4,7 @@ use crate::context::bootstrap::{
     BootstrapGrantPayload, ConnectionVerificationLevel, ManagedPaneLaunch, PaneGrantOwnership,
 };
 use crate::context::error::ContextError;
-use crate::context::host::SharedContextHost;
+use crate::context::host::SharedStateRuntime;
 use crate::context::identity::{
     AgentInstanceId, ConnectionId, GrantId, PaneGeneration, ProviderId, ThreadId, WorkspaceId,
 };
@@ -12,7 +12,7 @@ use crate::context::policy::{AuthorizationMode, resolve_grant_policy};
 use crate::context::store_grants::CreateGrantInput;
 use crate::pty::platform_ipc::read_linux_process_start_time;
 
-impl SharedContextHost {
+impl SharedStateRuntime {
     pub fn pane_generation(&self, pane_id: &str) -> u64 {
         self.registry
             .lock()

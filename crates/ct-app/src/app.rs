@@ -1,9 +1,9 @@
+use ct_core::shared_runtime::SharedStateRuntime;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ct_core::config_types::{AppConfig, SavedContextState, SessionState};
-use ct_core::context::SharedContextHost;
 use ct_core::pty::platform::local_clock_hhmm;
 use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
@@ -59,7 +59,7 @@ pub struct CtTerminalApp {
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
     pub(crate) shared_context_state: Option<SavedContextState>,
-    pub(crate) context_host: Arc<SharedContextHost>,
+    pub(crate) shared_runtime: Arc<SharedStateRuntime>,
     pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
 }
 
@@ -72,14 +72,14 @@ impl CtTerminalApp {
     ) -> Self {
         let session_dirty = Arc::new(Mutex::new(false));
         let pending_font_delta = Arc::new(Mutex::new(0i8));
-        let context_host = crate::app_context::make_context_host();
+        let shared_runtime = crate::app_context::make_shared_runtime();
 
         let (ws, theme) = build_workspace_runtime(
             &config,
             session,
             &session_dirty,
             &pending_font_delta,
-            &context_host,
+            &shared_runtime,
             cx,
         );
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
@@ -88,7 +88,7 @@ impl CtTerminalApp {
             ws.profile_name.clone(),
             ws.workspace_root.clone(),
             ws.shared_context.clone(),
-            Arc::clone(&context_host),
+            Arc::clone(&shared_runtime),
             &theme,
             cx,
         );
@@ -168,7 +168,7 @@ impl CtTerminalApp {
             pending_font_delta,
             session_dirty,
             shared_context_state: ws.shared_context,
-            context_host,
+            shared_runtime,
             cached_workspaces: HashMap::new(),
         }
     }

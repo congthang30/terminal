@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
 use ct_core::context::{
-    AuthorizationMode, EntryKind, EntryRef, ProviderId, PublishInput, SharedContextHost, ThreadId,
+    AuthorizationMode, EntryKind, EntryRef, ProviderId, PublishInput, SharedStateRuntime, ThreadId,
     WorkspaceId,
 };
 use serde_json::{Value, json};
@@ -92,7 +92,7 @@ pub fn err_code(res: &Value) -> String {
 }
 
 pub struct PairTarget<'a> {
-    pub host: &'a SharedContextHost,
+    pub host: &'a SharedStateRuntime,
     pub ws: &'a WorkspaceId,
     pub db: &'a Path,
     pub tid: &'a ThreadId,

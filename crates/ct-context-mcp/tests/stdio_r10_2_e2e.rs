@@ -4,7 +4,7 @@ mod common;
 
 use ct_core::context::{
     Actor, AuthorizationMode, EntryId, EntryKind, EntryRef, OperationIdentity, ProviderId,
-    SharedContextHost, WorkspaceId,
+    SharedStateRuntime, WorkspaceId,
 };
 use serde_json::json;
 
@@ -22,7 +22,7 @@ fn scenarios_a_and_e_four_step_mn_mocap_collaboration_restricted_fallback_and_re
     let db = tmp.path().join("mn_mocap").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_mn_mocap").expect("ws");
 
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let tid = host
         .run_on_workspace(&ws, &db, 512, |s| {
@@ -215,7 +215,7 @@ fn scenarios_a_and_e_four_step_mn_mocap_collaboration_restricted_fallback_and_re
     host.shutdown();
     drop(host);
 
-    let host2 = SharedContextHost::new(sock).expect("host2");
+    let host2 = SharedStateRuntime::new(sock).expect("host2");
     host2.enable_workspace(&ws, &db).expect("re-enable");
     let count = host2
         .run_on_workspace(&ws, &db, 512, move |s| {

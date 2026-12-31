@@ -27,7 +27,7 @@ impl ContextPanelView {
         let wt_key = ws_id.as_str().to_string();
         let epoch = self.workspace_epoch;
         let t_epoch = self.thread_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -90,7 +90,7 @@ impl ContextPanelView {
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
         let t_epoch = self.thread_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -139,7 +139,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         let scope_label = provider_id
             .clone()
             .unwrap_or_else(|| "all providers".into());
@@ -187,7 +187,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         let prov_label = provider_id.clone();
         cx.spawn(async move |this, cx| {
             let res = cx

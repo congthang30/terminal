@@ -29,7 +29,7 @@ impl ContextPanelView {
             parse_provider_filter(self.provider_filter.as_deref());
         let query = self.applied_search_query.clone();
         let actor = self.human_actor();
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -87,7 +87,7 @@ impl ContextPanelView {
         let last_rev = self.current_revision;
         let last_epoch = self.current_store_epoch.clone();
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -165,7 +165,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         self.new_thread_input.update(cx, |f, cx| f.clear(cx));
         cx.spawn(async move |this, cx| {
             let res = cx

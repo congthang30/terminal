@@ -4,9 +4,10 @@ use std::sync::Arc;
 use ct_core::config_types::{SavedContextState, SavedPaneThreadPin};
 use ct_core::context::{
     AgentTask, AutoPublishProviderPolicy, EntryKind, EntryMeta, EntryVersionSummary, FileClaim,
-    GrantBinding, LiveConnectionRecord, PendingPairSummary, ReadOutput, SharedContextHost,
-    StoreEpoch, ThreadId, ThreadRecord, WorkspaceId,
+    GrantBinding, LiveConnectionRecord, PendingPairSummary, ReadOutput, StoreEpoch, ThreadId,
+    ThreadRecord, WorkspaceId,
 };
+use ct_core::shared_runtime::SharedStateRuntime;
 use ct_core::views::agents_monitor::AgentPaneSnapshot;
 use gpui::{Context, Entity, Window, prelude::*};
 
@@ -42,7 +43,7 @@ pub struct ContextPanelView {
     pub(crate) workspace_root: String,
     pub(crate) is_enabled: bool,
     pub(crate) toggle_phase: ContextTogglePhase,
-    pub(crate) context_host: Arc<SharedContextHost>,
+    pub(crate) shared_runtime: Arc<SharedStateRuntime>,
     pub(crate) workspace_id: Option<WorkspaceId>,
     pub(crate) db_path: Option<PathBuf>,
     pub(crate) current_store_epoch: Option<StoreEpoch>,
@@ -103,7 +104,7 @@ impl ContextPanelView {
         workspace_name: String,
         workspace_root: String,
         saved: Option<SavedContextState>,
-        context_host: Arc<SharedContextHost>,
+        shared_runtime: Arc<SharedStateRuntime>,
         theme: ThemeTokens,
         on_pull_selection: PullSelectionCallback,
         on_state_changed: ContextStateDirtyCallback,
@@ -134,7 +135,7 @@ impl ContextPanelView {
             } else {
                 ContextTogglePhase::Disabled
             },
-            context_host,
+            shared_runtime,
             workspace_id: None,
             db_path: None,
             current_store_epoch: None,

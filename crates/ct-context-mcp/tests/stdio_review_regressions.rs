@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use ct_core::context::{
     Actor, AgentInstanceId, ConnectionId, ContextStore, CreateGrantInput, DEFAULT_GRANT_TTL_MS,
-    EntryKind, EntryRef, GrantScope, OperationIdentity, PublishInput, SharedContextHost,
+    EntryKind, EntryRef, GrantScope, OperationIdentity, PublishInput, SharedStateRuntime,
     StoreConfig, WorkspaceId,
 };
 use serde_json::{Value, json};
@@ -88,7 +88,7 @@ fn cli_started_before_enable_can_pair_recover_after_reject_and_enforce_single_do
     assert_eq!(err_code(&mcp.call("context_search", json!({}))), "UNBOUND");
 
     // 2. Now user enables Shared Context, creates a thread & entry, and opens pairing window.
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let (tid, doc_ref) = host
         .run_on_workspace(&ws, &db, 512, |s| {

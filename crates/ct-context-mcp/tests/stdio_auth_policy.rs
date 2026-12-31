@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use ct_core::context::{
     Actor, AuthorizationMode, EntryKind, OperationIdentity, ProviderId, PublishInput,
-    SharedContextHost, WorkspaceId,
+    SharedStateRuntime, WorkspaceId,
 };
 use serde_json::{Value, json};
 
@@ -82,7 +82,7 @@ fn p0_02_default_managed_and_manual_bindings_are_read_only_until_explicitly_appr
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_p0_02").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p0_02_ro").expect("ws");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
 
     let (tid, req_ref) = host

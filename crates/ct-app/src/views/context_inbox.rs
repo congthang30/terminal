@@ -118,7 +118,7 @@ impl ContextPanelView {
     ) {
         let epoch = self.workspace_epoch;
         let t_epoch = self.thread_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -230,7 +230,7 @@ impl ContextPanelView {
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
         let t_epoch = self.thread_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()

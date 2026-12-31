@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ct_core::config_types::SavedContextState;
-use ct_core::context::{SharedContextHost, ThreadId, WorkspaceId};
+use ct_core::context::{ThreadId, WorkspaceId};
+use ct_core::shared_runtime::SharedStateRuntime;
 use ct_core::views::agents::{AgentCliPreset, list_agent_presets};
 use ct_core::views::agents_monitor::{
     AgentPaneSnapshot, AgentStatus, PaneSurface, send_local_desktop_notification,
@@ -52,7 +53,7 @@ impl AgentsView {
         workspace_name: String,
         workspace_root: String,
         saved_context: Option<SavedContextState>,
-        context_host: Arc<SharedContextHost>,
+        shared_runtime: Arc<SharedStateRuntime>,
         theme: ThemeTokens,
         on_jump: JumpToPaneCallback,
         on_launch: LaunchAgentCallback,
@@ -68,7 +69,7 @@ impl AgentsView {
                 workspace_name,
                 workspace_root,
                 saved_context,
-                context_host,
+                shared_runtime,
                 panel_theme,
                 on_pull_selection,
                 on_context_changed,

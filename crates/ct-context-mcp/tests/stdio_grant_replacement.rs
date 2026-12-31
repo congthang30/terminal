@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use ct_core::context::{AuthorizationMode, ProviderId, SharedContextHost, WorkspaceId};
+use ct_core::context::{AuthorizationMode, ProviderId, SharedStateRuntime, WorkspaceId};
 use serde_json::{Value, json};
 
 struct LiveMcp {
@@ -74,7 +74,7 @@ fn err_code(res: &Value) -> String {
 }
 
 fn reg_pane(
-    host: &SharedContextHost,
+    host: &SharedStateRuntime,
     pane: &str,
     prov: &str,
     ws: &WorkspaceId,
@@ -101,7 +101,7 @@ fn p0_01_replaced_managed_pane_grants_are_revoked_immediately_and_on_unregister(
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_p0_01").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p0_01_rebind").expect("ws");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
 
     let (tid_a, tid_b, tid_c) = host
@@ -214,7 +214,7 @@ fn p0_01_old_cursor_receipt_and_post_exit_descendant_fail_closed() {
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_p0_01_extra").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p0_01_extra").expect("ws");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
 
     let (tid_a, tid_b) = host

@@ -3,7 +3,7 @@
 use std::sync::{Arc, Barrier};
 
 use ct_core::context::{
-    BootstrapIpcRequest, BootstrapIpcResponse, SharedContextHost, WorkspaceId,
+    BootstrapIpcRequest, BootstrapIpcResponse, SharedStateRuntime, WorkspaceId,
     send_bootstrap_request,
 };
 
@@ -16,13 +16,13 @@ fn p1_01_second_host_never_unlinks_or_hijacks_live_first_host_socket() {
     let ws_a = WorkspaceId::parse("ws_ipc_a").expect("ws_a");
     let ws_b = WorkspaceId::parse("ws_ipc_b").expect("ws_b");
 
-    let host_a = SharedContextHost::new(base_sock.clone()).expect("host a");
+    let host_a = SharedStateRuntime::new(base_sock.clone()).expect("host a");
     host_a.enable_workspace(&ws_a, &db_a).expect("enable a");
     assert!(host_a.is_ipc_running());
     assert!(host_a.socket_path().exists());
 
     // Start second host B on the SAME base socket path.
-    let host_b = SharedContextHost::new(base_sock.clone()).expect("host b");
+    let host_b = SharedStateRuntime::new(base_sock.clone()).expect("host b");
     host_b.enable_workspace(&ws_b, &db_b).expect("enable b");
     assert!(host_b.is_ipc_running());
     assert!(host_b.socket_path().exists());
@@ -75,14 +75,14 @@ fn p1_01_shutdown_first_host_keeps_second_host_alive_and_concurrent_startup_safe
         let sock_c = base_sock.clone();
         let b = Arc::clone(&barrier);
         handles.push(std::thread::spawn(move || {
-            let host = SharedContextHost::new(sock_c).expect("host");
+            let host = SharedStateRuntime::new(sock_c).expect("host");
             b.wait();
             host.ensure_ipc_started().expect("start ipc");
             assert!(host.is_ipc_running());
             host
         }));
     }
-    let hosts: Vec<SharedContextHost> = handles
+    let hosts: Vec<SharedStateRuntime> = handles
         .into_iter()
         .map(|h| h.join().expect("join"))
         .collect();

@@ -17,7 +17,7 @@ use crate::context::store::{ContextStore, StoreConfig};
 use crate::context::worker::ContextWorker;
 use crate::pty::platform_ipc::current_uid;
 
-pub struct SharedContextHost {
+pub struct SharedStateRuntime {
     pub(crate) app_run_id: AppRunId,
     pub(crate) base_socket_path: PathBuf,
     pub(crate) instance_socket_path: PathBuf,
@@ -31,7 +31,7 @@ pub struct SharedContextHost {
     enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
 }
 
-impl SharedContextHost {
+impl SharedStateRuntime {
     pub fn new(base_socket_path: PathBuf) -> Result<Self, ContextError> {
         let app_run_id = AppRunId::generate()?;
         let instance_socket_path = instance_socket_path_for(&base_socket_path, &app_run_id);
@@ -241,7 +241,7 @@ impl SharedContextHost {
     }
 }
 
-impl Drop for SharedContextHost {
+impl Drop for SharedStateRuntime {
     fn drop(&mut self) {
         self.shutdown();
     }

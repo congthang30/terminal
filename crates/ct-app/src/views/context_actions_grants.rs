@@ -15,7 +15,7 @@ impl ContextPanelView {
         }
         let close = self.pairing_window_open;
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -74,7 +74,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -115,8 +115,8 @@ impl ContextPanelView {
     }
 
     pub fn reject_pending_pair(&mut self, pair_id: String, cx: &mut Context<Self>) {
-        if self.context_host.reject_pending_pair(&pair_id) {
-            self.pending_pairs = self.context_host.list_pending_pairs();
+        if self.shared_runtime.reject_pending_pair(&pair_id) {
+            self.pending_pairs = self.shared_runtime.list_pending_pairs();
             self.status_notice = Some("Rejected pending pairing request.".into());
         }
         cx.notify();
@@ -158,7 +158,7 @@ impl ContextPanelView {
         let is_isolated =
             prov.as_ref().is_none_or(|p| p.as_str() != "agy") || lower.contains("no-server");
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         let pane_key = managed_pane_key(&self.workspace_root, &pane_id);
         let tid_str = tid.as_str().to_string();
         let mode_label = match &mode {
@@ -227,7 +227,7 @@ impl ContextPanelView {
             return;
         };
         let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()

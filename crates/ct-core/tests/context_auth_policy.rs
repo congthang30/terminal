@@ -4,7 +4,7 @@ use ct_core::context::{
     Actor, AgentInstanceId, AuthorizationMode, ConnectionId, ConnectionVerificationLevel,
     ContextErrorCode, ContextStore, ConversationKey, CreateGrantInput, DEFAULT_GRANT_TTL_MS,
     EntryKind, EntryRef, EntrySource, GrantScope, OperationIdentity, ProviderId, PublishInput,
-    SharedContextHost, StoreConfig, WorkspaceId, resolve_grant_policy,
+    SharedStateRuntime, StoreConfig, WorkspaceId, resolve_grant_policy,
 };
 
 #[test]
@@ -210,7 +210,7 @@ fn p0_02_double_confirm_manual_pair_fails_closed_without_orphan_grant() {
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_dbl").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p0_02_dbl").expect("ws");
-    let host = SharedContextHost::new(sock).expect("host");
+    let host = SharedStateRuntime::new(sock).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let tid = host
         .run_on_workspace(&ws, &db, 256, |s| s.create_thread("Pair Thread"))

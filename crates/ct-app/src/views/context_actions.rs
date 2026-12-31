@@ -62,7 +62,7 @@ impl ContextPanelView {
         let epoch = self.workspace_epoch;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -111,7 +111,7 @@ impl ContextPanelView {
         let epoch = self.workspace_epoch;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
         let panes_to_clear: Vec<String> = self
             .pane_pins
             .iter()
@@ -179,7 +179,7 @@ impl ContextPanelView {
             crate::views::context_state::parse_provider_filter(self.provider_filter.as_deref());
         let query = self.search_input.read(cx).value().trim().to_string();
         let actor = self.human_actor();
-        let host = Arc::clone(&self.context_host);
+        let host = Arc::clone(&self.shared_runtime);
 
         cx.spawn(async move |this, cx| {
             let res = cx

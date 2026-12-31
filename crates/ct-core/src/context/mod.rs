@@ -90,7 +90,7 @@ pub use handoff::{
     AgentTask, CreateTaskInput, DEFAULT_TASK_LEASE_MS, DEFAULT_TASK_OFFER_TTL_MS,
     MAX_HANDOFF_DEPTH, TaskEvent, TaskPriority, TaskStatus,
 };
-pub use host::SharedContextHost;
+pub use host::SharedStateRuntime;
 pub use identity::{
     AgentInstanceId, AppRunId, ConnectionId, ConversationIdentity, ConversationKey, EntryId,
     EvidenceLevel, GrantId, OperationKey, PaneGeneration, ProviderId, SeriesId, StoreEpoch,

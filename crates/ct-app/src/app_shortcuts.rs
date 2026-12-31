@@ -40,8 +40,8 @@ impl CtTerminalApp {
     pub fn force_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_confirm_busy = None;
         self.save_all_sessions_now(cx);
-        self.context_host.unregister_all_managed_panes();
-        self.context_host.shutdown();
+        self.shared_runtime.unregister_all_managed_panes();
+        self.shared_runtime.shutdown();
         self.sysstats_handle.stop();
         self.home_view.update(cx, |home, cx| home.terminate_all(cx));
         self.terminal_view
@@ -82,7 +82,7 @@ impl CtTerminalApp {
             tracing::warn!(error = %err, "failed to save unloaded workspace session");
         }
         let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
-        self.context_host.unregister_workspace_panes(&prefix);
+        self.shared_runtime.unregister_workspace_panes(&prefix);
         ws.home_view.update(cx, |home, cx| home.terminate_all(cx));
         ws.terminal_view
             .update(cx, |term, cx| term.terminate_all(cx));

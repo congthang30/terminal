@@ -4,7 +4,7 @@ mod common;
 
 use ct_core::context::{
     Actor, AuthorizationMode, CreateTaskInput, DEFAULT_TASK_OFFER_TTL_MS, EntryKind,
-    OperationIdentity, SharedContextHost, TaskPriority, WorkspaceId,
+    OperationIdentity, SharedStateRuntime, TaskPriority, WorkspaceId,
 };
 use serde_json::json;
 
@@ -18,7 +18,7 @@ fn scenarios_b_and_l_same_provider_isolation_draft_hiding_and_zero_canary_leakag
     let db_b = tmp.path().join("ws_b").join("context.sqlite");
     let ws_a = WorkspaceId::parse("ws_canary_a").expect("ws_a");
     let ws_b = WorkspaceId::parse("ws_canary_b").expect("ws_b");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws_a, &db_a).expect("en a");
     host.enable_workspace(&ws_b, &db_b).expect("en b");
 

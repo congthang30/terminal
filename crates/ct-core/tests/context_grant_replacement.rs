@@ -4,7 +4,7 @@ use std::sync::{Arc, Barrier};
 
 use ct_core::context::{
     Actor, ContextErrorCode, ContextStore, EntryKind, OperationIdentity, ProviderId, PublishInput,
-    SharedContextHost, StoreConfig, WorkspaceId,
+    SharedStateRuntime, StoreConfig, WorkspaceId,
 };
 
 #[test]
@@ -13,7 +13,7 @@ fn p0_01_cas_generation_fencing_rollback_and_concurrent_rebind_leave_zero_orphan
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_cas").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p0_01_cas").expect("ws");
-    let host = Arc::new(SharedContextHost::new(sock).expect("host"));
+    let host = Arc::new(SharedStateRuntime::new(sock).expect("host"));
     host.enable_workspace(&ws, &db).expect("enable");
 
     let (tid_a, tid_b, tid_archived) = host
@@ -167,7 +167,7 @@ fn p0_01_cross_workspace_rebind_and_revoke_during_rebind_leave_zero_orphans() {
     let db_b = tmp.path().join("ws_b").join("context.sqlite");
     let ws_a = WorkspaceId::parse("ws_p0_01_xa").expect("ws_a");
     let ws_b = WorkspaceId::parse("ws_p0_01_xb").expect("ws_b");
-    let host = SharedContextHost::new(sock).expect("host");
+    let host = SharedStateRuntime::new(sock).expect("host");
     host.enable_workspace(&ws_a, &db_a).expect("en a");
     host.enable_workspace(&ws_b, &db_b).expect("en b");
 

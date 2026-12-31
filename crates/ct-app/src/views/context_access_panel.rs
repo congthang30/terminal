@@ -16,9 +16,9 @@ pub(crate) fn render_access_panel(
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
     let pair_open = view.pairing_window_open;
-    let ipc_live = view.context_host.is_ipc_running();
+    let ipc_live = view.shared_runtime.is_ipc_running();
     let sock_display = view
-        .context_host
+        .shared_runtime
         .socket_path()
         .to_string_lossy()
         .into_owned();

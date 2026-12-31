@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use ct_core::context::{AuthorizationMode, ProviderId, SharedContextHost, WorkspaceId};
+use ct_core::context::{AuthorizationMode, ProviderId, SharedStateRuntime, WorkspaceId};
 use serde_json::{Value, json};
 
 struct LiveMcp {
@@ -111,7 +111,7 @@ fn p1_04_tools_catalog_is_stable_across_pairing_and_cached_host_can_invoke_colla
     let sock = tmp.path().join("run").join("bootstrap.sock");
     let db = tmp.path().join("ws_proto").join("context.sqlite");
     let ws = WorkspaceId::parse("ws_p1_04_proto").expect("ws");
-    let host = SharedContextHost::new(sock.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock.clone()).expect("host");
     host.enable_workspace(&ws, &db).expect("enable");
     let tid = host
         .run_on_workspace(&ws, &db, 256, |s| s.create_thread("Protocol Thread"))

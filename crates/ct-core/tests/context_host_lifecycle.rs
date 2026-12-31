@@ -1,8 +1,8 @@
 #![allow(clippy::expect_used, reason = "integration test assertions")]
 
 use ct_core::context::{
-    Actor, ContextStore, EntryKind, OperationIdentity, ProviderId, PublishInput, SharedContextHost,
-    StoreConfig, WorkspaceId,
+    Actor, ContextStore, EntryKind, OperationIdentity, ProviderId, PublishInput,
+    SharedStateRuntime, StoreConfig, WorkspaceId,
 };
 
 #[test]
@@ -16,7 +16,7 @@ fn host_ipc_starts_lazily_recovers_stale_socket_and_stops_on_disable() {
     std::fs::create_dir_all(sock_path.parent().expect("parent")).expect("mkdir");
     std::fs::write(&sock_path, b"stale").expect("stale");
 
-    let host = SharedContextHost::new(sock_path.clone()).expect("host");
+    let host = SharedStateRuntime::new(sock_path.clone()).expect("host");
     assert!(
         !host.is_ipc_running(),
         "IPC must not start before workspace enable or pairing"
@@ -48,7 +48,7 @@ fn cross_workspace_isolation_rapid_toggle_and_managed_pane_cleanup() {
     let canary_a = "CANARY_WS_ALPHA_9981";
     let canary_b = "CANARY_WS_BETA_7742";
 
-    let host = SharedContextHost::new(sock_path).expect("host");
+    let host = SharedStateRuntime::new(sock_path).expect("host");
     host.enable_workspace(&ws_a, &db_a).expect("en a");
     host.enable_workspace(&ws_b, &db_b).expect("en b");
 

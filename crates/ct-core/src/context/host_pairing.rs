@@ -7,14 +7,14 @@ use crate::context::bootstrap::{
 };
 use crate::context::entry::EntryRef;
 use crate::context::error::ContextError;
-use crate::context::host::SharedContextHost;
+use crate::context::host::SharedStateRuntime;
 use crate::context::identity::{
     AgentInstanceId, GrantId, PaneGeneration, ProviderId, ThreadId, WorkspaceId,
 };
 use crate::context::policy::{AuthorizationMode, resolve_grant_policy};
 use crate::context::store_grants::CreateGrantInput;
 
-impl SharedContextHost {
+impl SharedStateRuntime {
     pub fn open_pairing_window(&self) -> Result<i64, ContextError> {
         self.ensure_ipc_started()?;
         let mut reg = self
