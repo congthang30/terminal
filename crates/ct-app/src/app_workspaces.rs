@@ -12,6 +12,7 @@ use gpui::{Context, Entity, Window, prelude::*};
 use crate::app::CtTerminalApp;
 use crate::app_agents::{build_review_view, build_tasks_view, dirty_callback, font_delta_callback};
 use crate::app_context::pane_closed_callback;
+use crate::app_context_restore::prepare_restored_panes_for_runtime;
 use crate::app_shortcuts::build_session_state;
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
@@ -63,7 +64,7 @@ pub(crate) fn plan_workspace_switch(
 
 pub(crate) fn build_workspace_runtime(
     config: &AppConfig,
-    session: SessionState,
+    mut session: SessionState,
     session_dirty: &Arc<Mutex<bool>>,
     pending_font_delta: &Arc<Mutex<i8>>,
     shared_runtime: &Arc<SharedStateRuntime>,
@@ -75,7 +76,9 @@ pub(crate) fn build_workspace_runtime(
         .font_size
         .unwrap_or(config.font_size)
         .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
+    prepare_restored_panes_for_runtime(&mut session, shared_runtime);
     let (profile_name, workspace_root) = (session.active_workspace, session.workspace_root);
+    let shared_ctx = session.shared_context;
     let preset = LayoutPreset::parse(&session.layout_preset);
     let pane_closed_cb = pane_closed_callback(workspace_root.clone(), Arc::clone(shared_runtime));
     let home_view = cx.new(|cx| {
@@ -107,8 +110,10 @@ pub(crate) fn build_workspace_runtime(
             cx,
         )
     });
-    let files_view = cx.new(|cx| FilesView::new(workspace_root.clone(), theme.clone(), cx));
-    let git_view = cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx));
+    let (files_view, git_view) = (
+        cx.new(|cx| FilesView::new(workspace_root.clone(), theme.clone(), cx)),
+        cx.new(|cx| GitView::new(workspace_root.clone(), theme.clone(), cx)),
+    );
     let tasks_view = build_tasks_view(workspace_root.clone(), theme.clone(), cx);
     let review_view = build_review_view(
         profile_name.clone(),
@@ -131,7 +136,7 @@ pub(crate) fn build_workspace_runtime(
             git_view,
             tasks_view,
             review_view,
-            shared_context: session.shared_context,
+            shared_context: shared_ctx,
         },
         theme,
     )

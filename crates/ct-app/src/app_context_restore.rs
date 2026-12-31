@@ -1,0 +1,186 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ct_core::config_types::SessionState;
+use ct_core::context::{
+    AgentId, AgentInstanceId, ContextClock, ProviderId, SessionId, WorkspaceId, WorkspaceRegistry,
+};
+use ct_core::shared_runtime::{
+    AgentPermissionScope, AgentRuntimeStatus, NativeIdentityStatus, RegisterAgentInstance,
+    SharedStateRuntime, StartSessionInput,
+};
+
+use crate::app_context_launch::build_agent_startup_cmd;
+
+/// Collapses transient session-only runtime launch flags back to their canonical base command
+/// so `session.toml` never stores stale `/tmp` paths or oversized inline instructions.
+pub(crate) fn canonical_saved_agent_cmd(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed == "agy" || trimmed == "agy --no-server" || trimmed.starts_with("agy --no-server ") {
+        return Some("agy".to_string());
+    }
+    if trimmed == "codex" || trimmed.starts_with("codex -c 'developer_instructions=") {
+        return Some("codex".to_string());
+    }
+    if trimmed == "claude" || trimmed.starts_with("claude --append-system-prompt ") {
+        return Some("claude".to_string());
+    }
+    Some(trimmed.to_string())
+}
+
+struct RestoredAgentRegistration {
+    provider_id: ProviderId,
+    instance_id: AgentInstanceId,
+    pane_id: String,
+    display_name: String,
+}
+
+/// Rehydrates restored `agy`/`codex`/`claude` panes with fresh session-only Shared State Runtime
+/// launch commands and registers their instances in the workspace SQLite store.
+pub(crate) fn prepare_restored_panes_for_runtime(
+    session: &mut SessionState,
+    shared_runtime: &Arc<SharedStateRuntime>,
+) {
+    let enabled = session
+        .shared_context
+        .as_ref()
+        .is_some_and(|s| s.is_enabled);
+    for pane in &mut session.panes {
+        pane.startup_cmd = canonical_saved_agent_cmd(pane.startup_cmd.as_deref());
+    }
+    if !enabled {
+        return;
+    }
+    let Some((ws_id, db_path)) =
+        resolve_workspace_db(&session.active_workspace, &session.workspace_root)
+    else {
+        return;
+    };
+    let runtime_ws = (ws_id.clone(), db_path.clone());
+    let workspace_root = session.workspace_root.clone();
+    let mut to_register = Vec::new();
+    for pane in &mut session.panes {
+        let Some(base_cmd) = pane.startup_cmd.clone() else {
+            continue;
+        };
+        if !matches!(base_cmd.as_str(), "agy" | "codex" | "claude") {
+            continue;
+        }
+        let Ok(provider_id) = ProviderId::parse(&base_cmd) else {
+            continue;
+        };
+        let Ok(instance_id) = AgentInstanceId::generate() else {
+            continue;
+        };
+        pane.startup_cmd = build_agent_startup_cmd(
+            &base_cmd,
+            &base_cmd,
+            Some(&runtime_ws),
+            &workspace_root,
+            Some(&instance_id),
+        );
+        let display_name = if pane.title.trim().is_empty() {
+            base_cmd
+        } else {
+            pane.title.clone()
+        };
+        to_register.push(RestoredAgentRegistration {
+            provider_id,
+            instance_id,
+            pane_id: pane.id.clone(),
+            display_name,
+        });
+    }
+    if to_register.is_empty() {
+        return;
+    }
+    let host = Arc::clone(shared_runtime);
+    if let Err(err) = std::thread::Builder::new()
+        .name("ct-restore-runtime-agents".into())
+        .spawn(move || register_restored_agents(&host, &ws_id, &db_path, to_register))
+    {
+        tracing::debug!(error = %err, "restored agent registration thread spawn failed");
+    }
+}
+
+fn resolve_workspace_db(name: &str, root: &str) -> Option<(WorkspaceId, PathBuf)> {
+    let reg = WorkspaceRegistry::default_location().ok()?;
+    let ws = reg
+        .register_or_resolve(name, root, ContextClock::System.now_ms())
+        .ok()?;
+    Some((ws.id.clone(), reg.db_path_for(&ws.id)))
+}
+
+fn register_restored_agents(
+    runtime: &SharedStateRuntime,
+    ws_id: &WorkspaceId,
+    db_path: &Path,
+    agents: Vec<RestoredAgentRegistration>,
+) {
+    if let Err(err) = runtime.run_on_workspace(ws_id, db_path, 512, move |store| {
+        let now_ms = store.now_ms();
+        for item in agents {
+            let agent_id = AgentId::generate()?;
+            store.register_agent_instance(RegisterAgentInstance {
+                agent_id,
+                instance_id: item.instance_id.clone(),
+                provider_id: item.provider_id,
+                display_name: item.display_name,
+                terminal_id: item.pane_id.clone(),
+                capabilities: Vec::new(),
+                permission_scope: AgentPermissionScope::FullConversationShared,
+                runtime_status: AgentRuntimeStatus::Active,
+                now_ms,
+            })?;
+            let session_id = SessionId::generate()?;
+            store.start_runtime_session(StartSessionInput {
+                session_id,
+                instance_id: item.instance_id,
+                provider_session_id: None,
+                terminal_id: item.pane_id,
+                parent_session_id: None,
+                current_thread_id: None,
+                identity_status: NativeIdentityStatus::Unverified,
+                started_at: now_ms,
+            })?;
+        }
+        if let Err(err) = store.checkpoint_wal() {
+            tracing::debug!(error = %err, "wal checkpoint after restored agents skipped");
+        }
+        Ok(())
+    }) {
+        tracing::debug!(error = %err, "register restored runtime agents failed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_saved_agent_cmd;
+
+    #[test]
+    fn canonicalizes_transient_agent_launch_commands() {
+        assert_eq!(
+            canonical_saved_agent_cmd(Some("agy --no-server")).as_deref(),
+            Some("agy")
+        );
+        assert_eq!(
+            canonical_saved_agent_cmd(Some("agy --no-server --add-dir '/tmp/ct/agy'")).as_deref(),
+            Some("agy")
+        );
+        assert_eq!(
+            canonical_saved_agent_cmd(Some("codex -c 'developer_instructions=\"hi\"'")).as_deref(),
+            Some("codex")
+        );
+        assert_eq!(
+            canonical_saved_agent_cmd(Some("claude --append-system-prompt 'hi'")).as_deref(),
+            Some("claude")
+        );
+        assert_eq!(
+            canonical_saved_agent_cmd(Some("htop")).as_deref(),
+            Some("htop")
+        );
+    }
+}

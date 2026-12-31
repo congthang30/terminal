@@ -19,7 +19,13 @@ impl HomeView {
         self.panes
             .iter()
             .enumerate()
-            .map(|(idx, p)| p.to_saved(ratios.get(idx).copied().unwrap_or(100.0), cx))
+            .map(|(idx, p)| {
+                let mut saved = p.to_saved(ratios.get(idx).copied().unwrap_or(100.0), cx);
+                saved.startup_cmd = crate::app_context_restore::canonical_saved_agent_cmd(
+                    saved.startup_cmd.as_deref(),
+                );
+                saved
+            })
             .collect()
     }
 
