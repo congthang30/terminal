@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::context::bootstrap::{BootstrapGrantPayload, BootstrapRegistry, ManualPairFingerprint};
+use crate::context::bootstrap_discovery::is_unix_socket_live;
 use crate::context::error::{ContextError, WireContextError};
 use crate::context::identity::{AppRunId, ConnectionId};
 
@@ -29,6 +31,7 @@ pub fn default_bootstrap_socket_path() -> Result<PathBuf, ContextError> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum BootstrapIpcRequest {
+    PingStatus,
     Redeem {
         app_run_id: AppRunId,
         launch_id: String,
@@ -51,6 +54,7 @@ pub enum BootstrapIpcRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum BootstrapIpcResponse {
+    Status { pair_window_open: bool },
     Granted { payload: BootstrapGrantPayload },
     NotManaged,
     PairFingerprint { info: ManualPairFingerprint },
@@ -61,7 +65,9 @@ pub enum BootstrapIpcResponse {
 #[cfg(unix)]
 pub struct BootstrapIpcServer {
     socket_path: PathBuf,
-    stop: Arc<std::sync::atomic::AtomicBool>,
+    owned_inode: Option<u64>,
+    stop: Arc<AtomicBool>,
+    alive: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -71,27 +77,45 @@ impl BootstrapIpcServer {
         socket_path: PathBuf,
         registry: Arc<Mutex<BootstrapRegistry>>,
     ) -> Result<Self, ContextError> {
+        Self::start_with_liveness(socket_path, registry, Arc::new(AtomicBool::new(false)))
+    }
+
+    pub fn start_with_liveness(
+        socket_path: PathBuf,
+        registry: Arc<Mutex<BootstrapRegistry>>,
+        alive: Arc<AtomicBool>,
+    ) -> Result<Self, ContextError> {
+        use std::os::unix::fs::MetadataExt;
         use std::os::unix::net::UnixListener;
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Duration;
 
         if let Some(parent) = socket_path.parent() {
             crate::context::registry::ensure_private_dir(parent)?;
         }
-        if socket_path.exists()
-            && let Err(err) = std::fs::remove_file(&socket_path)
-        {
-            tracing::debug!(error = %err, "cleanup stale bootstrap socket failed");
+        if std::fs::symlink_metadata(&socket_path).is_ok() {
+            if is_unix_socket_live(&socket_path) {
+                return Err(ContextError::conflict(
+                    "bootstrap socket is already owned by a live process",
+                ));
+            }
+            if let Err(err) = std::fs::remove_file(&socket_path) {
+                tracing::debug!(error = %err, "cleanup stale bootstrap socket failed");
+            }
         }
         let listener = UnixListener::bind(&socket_path)
             .map_err(|_| ContextError::denied("failed to bind bootstrap socket"))?;
         crate::context::registry::set_private_file_mode(&socket_path)?;
+        let owned_inode = std::fs::symlink_metadata(&socket_path)
+            .ok()
+            .map(|m| m.ino());
         listener
             .set_nonblocking(true)
             .map_err(|_| ContextError::invalid("failed to configure bootstrap listener"))?;
 
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
+        let alive_bg = Arc::clone(&alive);
+        alive.store(true, Ordering::Release);
         let handle = std::thread::Builder::new()
             .name("ct-ctx-bootstrap".to_string())
             .spawn(move || {
@@ -108,12 +132,18 @@ impl BootstrapIpcServer {
                         Err(_) => break,
                     }
                 }
+                alive_bg.store(false, Ordering::Release);
             })
-            .map_err(|_| ContextError::busy("failed to spawn bootstrap server"))?;
+            .map_err(|_| {
+                alive.store(false, Ordering::Release);
+                ContextError::busy("failed to spawn bootstrap server")
+            })?;
 
         Ok(Self {
             socket_path,
+            owned_inode,
             stop,
+            alive,
             handle: Some(handle),
         })
     }
@@ -123,15 +153,21 @@ impl BootstrapIpcServer {
     }
 
     pub fn stop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        use std::os::unix::fs::MetadataExt;
+        self.stop.store(true, Ordering::SeqCst);
         if let Some(handle) = self.handle.take()
             && handle.join().is_err()
         {
             tracing::debug!("bootstrap server thread panicked on stop");
         }
-        if self.socket_path.exists()
-            && let Err(err) = std::fs::remove_file(&self.socket_path)
-        {
+        self.alive.store(false, Ordering::Release);
+        // Only unlink the socket if its inode still matches the socket we created.
+        let same_inode = self.owned_inode.is_some_and(|ino| {
+            std::fs::symlink_metadata(&self.socket_path)
+                .ok()
+                .is_some_and(|m| m.ino() == ino)
+        });
+        if same_inode && let Err(err) = std::fs::remove_file(&self.socket_path) {
             tracing::debug!(error = %err, "cleanup bootstrap socket failed");
         }
     }
@@ -199,6 +235,16 @@ fn dispatch_bootstrap_request(
         };
     };
     match req {
+        BootstrapIpcRequest::PingStatus => {
+            if peer_uid != reg.expected_uid {
+                return BootstrapIpcResponse::Error {
+                    error: ContextError::denied("peer uid mismatch").to_wire(),
+                };
+            }
+            BootstrapIpcResponse::Status {
+                pair_window_open: reg.is_pair_window_open(),
+            }
+        }
         BootstrapIpcRequest::Redeem {
             app_run_id,
             launch_id,
@@ -239,44 +285,4 @@ fn dispatch_bootstrap_request(
     }
 }
 
-#[cfg(unix)]
-pub fn send_bootstrap_request(
-    socket_path: &Path,
-    request: &BootstrapIpcRequest,
-) -> Result<BootstrapIpcResponse, ContextError> {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::os::unix::net::UnixStream;
-    use std::time::Duration;
-
-    let mut stream = UnixStream::connect(socket_path)
-        .map_err(|_| ContextError::unbound("bootstrap endpoint unavailable"))?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .map_err(|_| ContextError::unbound("bootstrap read timeout config failed"))?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(3)))
-        .map_err(|_| ContextError::unbound("bootstrap write timeout config failed"))?;
-    let mut payload =
-        serde_json::to_vec(request).map_err(|_| ContextError::invalid("encode failed"))?;
-    payload.push(b'\n');
-    stream
-        .write_all(&payload)
-        .map_err(|_| ContextError::unbound("bootstrap write failed"))?;
-    let mut line = String::new();
-    let mut reader = BufReader::new(stream.take(MAX_BOOTSTRAP_FRAME_BYTES as u64));
-    reader
-        .read_line(&mut line)
-        .map_err(|_| ContextError::unbound("bootstrap read failed"))?;
-    serde_json::from_str(line.trim())
-        .map_err(|_| ContextError::incompatible("invalid bootstrap reply"))
-}
-
-#[cfg(not(unix))]
-pub fn send_bootstrap_request(
-    _socket_path: &Path,
-    _request: &BootstrapIpcRequest,
-) -> Result<BootstrapIpcResponse, ContextError> {
-    Err(ContextError::incompatible(
-        "bootstrap UDS requires Unix; use manual pairing",
-    ))
-}
+pub use crate::context::bootstrap_discovery::send_bootstrap_request;

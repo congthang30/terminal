@@ -4,5 +4,6 @@ pub mod schema_collab;
 pub mod server;
 pub mod tools;
 pub mod tools_collab;
+pub mod tools_pair;
 pub mod transport;
 pub mod validate;

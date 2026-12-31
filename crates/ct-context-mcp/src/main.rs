@@ -9,7 +9,8 @@ use ct_context_mcp::server::McpServer;
 use ct_context_mcp::tools::AdapterSession;
 use ct_core::context::{
     AppRunId, BootstrapIpcRequest, BootstrapIpcResponse, ConnectionId, ContextClock, GrantId,
-    OperationKey, default_bootstrap_socket_path, send_bootstrap_request,
+    OperationKey, default_bootstrap_socket_path, discover_bootstrap_endpoints,
+    send_bootstrap_request,
 };
 use ct_core::pty::platform_ipc::read_inherited_pipe_fd;
 
@@ -99,12 +100,12 @@ fn build_session(opts: &CliOptions) -> AdapterSession {
     }
 
     if let Some(ref sock) = resolved_socket {
-        if sock.exists() {
+        for endpoint in discover_bootstrap_endpoints(sock) {
             let req = BootstrapIpcRequest::TryManagedBind {
                 provider_hint: opts.provider_hint.clone(),
             };
             if let Ok(BootstrapIpcResponse::Granted { payload }) =
-                send_bootstrap_request(sock, &req)
+                send_bootstrap_request(&endpoint, &req)
                 && let Ok(bound) = AdapterSession::from_bound(payload)
             {
                 return bound;

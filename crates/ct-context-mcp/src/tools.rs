@@ -2,14 +2,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ct_core::context::{
-    Actor, BootstrapGrantPayload, BootstrapIpcRequest, BootstrapIpcResponse, ContextError,
-    ContextErrorCode, ContextStore, EntrySource, ManualPairFingerprint, OperationIdentity,
-    OperationKey, StoreConfig, send_bootstrap_request,
+    Actor, BootstrapGrantPayload, ContextError, ContextErrorCode, ContextStore, EntrySource,
+    ManualPairFingerprint, OperationIdentity, OperationKey, StoreConfig,
 };
 use serde_json::{Value, json};
 
 use crate::tools_collab::{handle_claim, handle_task_list, handle_task_update};
-use crate::validate::{parse_empty_args, parse_publish_args, parse_read_args, parse_search_args};
+use crate::validate::{parse_publish_args, parse_read_args, parse_search_args};
 
 const MAX_BUSY_RETRY_WINDOW: Duration = Duration::from_millis(1000);
 const BUSY_BACKOFF_STEP: Duration = Duration::from_millis(40);
@@ -25,6 +24,7 @@ pub struct AdapterSession {
     pub bootstrap_socket: Option<PathBuf>,
     pub provider_hint: Option<String>,
     pub pending_pair: Option<ManualPairFingerprint>,
+    pub pending_pair_socket: Option<PathBuf>,
     pub pair_mode_enabled: bool,
     pub stable_op_key: Option<OperationKey>,
 }
@@ -45,6 +45,7 @@ impl AdapterSession {
             bootstrap_socket: None,
             provider_hint: None,
             pending_pair: None,
+            pending_pair_socket: None,
             pair_mode_enabled: false,
             stable_op_key: None,
         })
@@ -56,6 +57,7 @@ impl AdapterSession {
             bootstrap_socket,
             provider_hint: None,
             pending_pair: None,
+            pending_pair_socket: None,
             pair_mode_enabled,
             stable_op_key: None,
         }
@@ -178,116 +180,9 @@ impl AdapterSession {
             }
         }
     }
-
-    fn handle_pair_info(&mut self, args: Value) -> Result<Value, ContextError> {
-        parse_empty_args(&args)?;
-        if self.bound.is_some() || !self.pair_mode_enabled {
-            return Err(ContextError::denied("pairing not active"));
-        }
-        let now_ms = ct_core::context::ContextClock::System.now_ms();
-        if let Some(ref fp) = self.pending_pair {
-            if fp.expires_ms > now_ms {
-                return Ok(json!({
-                    "fingerprint": fp.fingerprint,
-                    "expires_ms": fp.expires_ms
-                }));
-            }
-            self.pending_pair = None;
-        }
-        let Some(ref sock) = self.bootstrap_socket else {
-            return Err(ContextError::unbound("no pairing endpoint configured"));
-        };
-        let conn_id = ct_core::context::ConnectionId::generate()?;
-        let resp = send_bootstrap_request(
-            sock,
-            &BootstrapIpcRequest::RegisterManualPair {
-                connection_id: conn_id,
-                provider_hint: self.provider_hint.clone(),
-            },
-        )?;
-        match resp {
-            BootstrapIpcResponse::PairFingerprint { info } => {
-                let out = json!({
-                    "fingerprint": info.fingerprint,
-                    "expires_ms": info.expires_ms
-                });
-                self.pending_pair = Some(info);
-                Ok(out)
-            }
-            BootstrapIpcResponse::Error { error } => {
-                Err(ContextError::new(error.code, "pairing rejected"))
-            }
-            _ => Err(ContextError::incompatible("unexpected pairing response")),
-        }
-    }
-
-    fn try_promote_manual_pair(&mut self) {
-        let (Some(sock), Some(pair)) = (&self.bootstrap_socket, &self.pending_pair) else {
-            return;
-        };
-        let now_ms = ct_core::context::ContextClock::System.now_ms();
-        if pair.expires_ms <= now_ms {
-            self.pending_pair = None;
-            return;
-        }
-        match send_bootstrap_request(
-            sock,
-            &BootstrapIpcRequest::PollManualPair {
-                pair_id: pair.pair_id.clone(),
-            },
-        ) {
-            Ok(BootstrapIpcResponse::Granted { payload }) => {
-                if let Ok(store) = ContextStore::open(
-                    &payload.db_path,
-                    StoreConfig::for_adapter(payload.workspace_id.clone()),
-                ) {
-                    let actor = actor_from_payload(&payload);
-                    self.bound = Some(BoundAdapterContext {
-                        payload,
-                        store,
-                        actor,
-                    });
-                    self.pending_pair = None;
-                }
-            }
-            Ok(BootstrapIpcResponse::Error { .. }) => {
-                // Rejected or expired server-side: clear cached pair so user can re-pair without restart.
-                self.pending_pair = None;
-            }
-            _ => {}
-        }
-    }
-
-    fn try_managed_descendant_bind(&mut self) {
-        let Some(ref sock) = self.bootstrap_socket else {
-            return;
-        };
-        if !sock.exists() {
-            return;
-        }
-        let Ok(BootstrapIpcResponse::Granted { payload }) = send_bootstrap_request(
-            sock,
-            &BootstrapIpcRequest::TryManagedBind {
-                provider_hint: self.provider_hint.clone(),
-            },
-        ) else {
-            return;
-        };
-        if let Ok(store) = ContextStore::open(
-            &payload.db_path,
-            StoreConfig::for_adapter(payload.workspace_id.clone()),
-        ) {
-            let actor = actor_from_payload(&payload);
-            self.bound = Some(BoundAdapterContext {
-                payload,
-                store,
-                actor,
-            });
-        }
-    }
 }
 
-fn actor_from_payload(payload: &BootstrapGrantPayload) -> Actor {
+pub(crate) fn actor_from_payload(payload: &BootstrapGrantPayload) -> Actor {
     Actor::bound_agent(
         payload.grant_id.clone(),
         payload.principal.clone(),

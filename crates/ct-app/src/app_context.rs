@@ -30,17 +30,15 @@ pub(crate) fn pane_closed_callback(
 }
 
 pub(crate) fn make_context_host() -> Arc<SharedContextHost> {
+    let uid = ct_core::pty::platform_ipc::current_uid();
+    let fallback = std::env::temp_dir()
+        .join(format!("ct-terminal-uid-{uid}"))
+        .join("bootstrap.sock");
     let host = SharedContextHost::default_location()
-        .or_else(|_| {
-            SharedContextHost::new(std::env::temp_dir().join("ct-terminal-bootstrap.sock"))
-        })
-        .unwrap_or_else(|_| {
-            match SharedContextHost::new(std::path::PathBuf::from(
-                "/tmp/ct-terminal-bootstrap.sock",
-            )) {
-                Ok(h) => h,
-                Err(_) => std::process::abort(),
-            }
+        .or_else(|_| SharedContextHost::new(fallback.clone()))
+        .unwrap_or_else(|_| match SharedContextHost::new(fallback) {
+            Ok(h) => h,
+            Err(_) => std::process::abort(),
         });
     Arc::new(host)
 }

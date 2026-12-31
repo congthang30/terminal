@@ -1,4 +1,5 @@
 pub mod bootstrap;
+pub mod bootstrap_discovery;
 pub mod bootstrap_ipc;
 pub mod bootstrap_managed;
 pub mod bootstrap_pair;
@@ -58,6 +59,9 @@ pub use bootstrap::{
     ConnectionVerificationLevel, IssueBootstrapInput, IssuedBootstrap, LiveConnectionRecord,
     MANUAL_PAIR_WINDOW_TTL_MS, ManagedPaneLaunch, ManualPairFingerprint, PaneGrantOwnership,
     PendingPairSummary, TypedLaunchRecord,
+};
+pub use bootstrap_discovery::{
+    HostEndpointRecord, discover_bootstrap_endpoints, instance_socket_path_for,
 };
 #[cfg(unix)]
 pub use bootstrap_ipc::BootstrapIpcServer;

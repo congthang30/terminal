@@ -4,6 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::context::bootstrap::BootstrapRegistry;
+use crate::context::bootstrap_discovery::{
+    instance_socket_path_for, register_host_endpoint, unregister_host_endpoint,
+};
 #[cfg(unix)]
 use crate::context::bootstrap_ipc::BootstrapIpcServer;
 use crate::context::bootstrap_ipc::default_bootstrap_socket_path;
@@ -16,11 +19,12 @@ use crate::pty::platform_ipc::current_uid;
 
 pub struct SharedContextHost {
     pub(crate) app_run_id: AppRunId,
-    pub(crate) socket_path: PathBuf,
+    pub(crate) base_socket_path: PathBuf,
+    pub(crate) instance_socket_path: PathBuf,
     pub(crate) registry: Arc<Mutex<BootstrapRegistry>>,
     #[cfg(unix)]
     ipc_server: Mutex<Option<BootstrapIpcServer>>,
-    ipc_running: AtomicBool,
+    ipc_running: Arc<AtomicBool>,
     lifecycle_lock: Mutex<()>,
     pub(crate) binding_lock: Mutex<()>,
     workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
@@ -28,19 +32,21 @@ pub struct SharedContextHost {
 }
 
 impl SharedContextHost {
-    pub fn new(socket_path: PathBuf) -> Result<Self, ContextError> {
+    pub fn new(base_socket_path: PathBuf) -> Result<Self, ContextError> {
         let app_run_id = AppRunId::generate()?;
+        let instance_socket_path = instance_socket_path_for(&base_socket_path, &app_run_id);
         let registry = Arc::new(Mutex::new(BootstrapRegistry::new(
             ContextClock::System,
             current_uid(),
         )));
         Ok(Self {
             app_run_id,
-            socket_path,
+            base_socket_path,
+            instance_socket_path,
             registry,
             #[cfg(unix)]
             ipc_server: Mutex::new(None),
-            ipc_running: AtomicBool::new(false),
+            ipc_running: Arc::new(AtomicBool::new(false)),
             lifecycle_lock: Mutex::new(()),
             binding_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
@@ -57,7 +63,11 @@ impl SharedContextHost {
     }
 
     pub fn socket_path(&self) -> &Path {
-        &self.socket_path
+        &self.instance_socket_path
+    }
+
+    pub fn base_socket_path(&self) -> &Path {
+        &self.base_socket_path
     }
 
     pub fn registry(&self) -> Arc<Mutex<BootstrapRegistry>> {
@@ -70,11 +80,32 @@ impl SharedContextHost {
             .ipc_server
             .lock()
             .map_err(|_| ContextError::busy("ipc lock poisoned"))?;
+        if guard.is_some() && !self.ipc_running.load(Ordering::Acquire) {
+            if let Some(mut dead) = guard.take() {
+                dead.stop();
+            }
+            unregister_host_endpoint(
+                &self.base_socket_path,
+                &self.instance_socket_path,
+                &self.app_run_id,
+            );
+        }
         if guard.is_none() {
-            let srv =
-                BootstrapIpcServer::start(self.socket_path.clone(), Arc::clone(&self.registry))?;
+            let srv = BootstrapIpcServer::start_with_liveness(
+                self.instance_socket_path.clone(),
+                Arc::clone(&self.registry),
+                Arc::clone(&self.ipc_running),
+            )?;
+            if let Err(err) = register_host_endpoint(
+                &self.base_socket_path,
+                &self.instance_socket_path,
+                &self.app_run_id,
+            ) {
+                let mut s = srv;
+                s.stop();
+                return Err(err);
+            }
             *guard = Some(srv);
-            self.ipc_running.store(true, Ordering::Release);
         }
         Ok(())
     }
@@ -186,6 +217,11 @@ impl SharedContextHost {
         if let Some(mut s) = srv {
             s.stop();
         }
+        unregister_host_endpoint(
+            &self.base_socket_path,
+            &self.instance_socket_path,
+            &self.app_run_id,
+        );
     }
 
     #[cfg(not(unix))]
