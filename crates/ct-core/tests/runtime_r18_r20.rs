@@ -209,13 +209,17 @@ fn bilingual_resolver_compiler_cache_and_delivery_pipeline() {
 #[test]
 fn provider_parsers_extract_visible_messages_and_ignore_hidden_thinking() {
     let agy_ndjson = r#"
+{"event":"init","conversation_id":"6f56feb0-9949-4ab0-ab78-9360871dee38","init":{"cwd":"/tmp/ws"}}
 {"type":"thought","text":"secret chain of thought","conversation_id":"agy-c1"}
-{"type":"assistant","conversation_id":"agy-c1","id":"ev1","content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"Hello! How can I help you?"}]}
+{"event":"result","result":{"conversation_id":"6f56feb0-9949-4ab0-ab78-9360871dee38","status":"SUCCESS","response":"Hello! How can I help you?"}}
 "#;
     let agy_evs = parse_agy_stream_json(agy_ndjson).expect("agy parse");
     assert_eq!(agy_evs.len(), 1);
     assert_eq!(agy_evs[0].body, "Hello! How can I help you?");
-    assert_eq!(agy_evs[0].provider_session_id.as_deref(), Some("agy-c1"));
+    assert_eq!(
+        agy_evs[0].provider_session_id.as_deref(),
+        Some("6f56feb0-9949-4ab0-ab78-9360871dee38")
+    );
 
     let codex_ndjson = r#"
 {"type":"thread.started","thread_id":"thr-codex-9"}

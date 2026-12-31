@@ -21,10 +21,15 @@ pub fn parse_agy_stream_json(ndjson: &str) -> Result<Vec<ParsedProviderEvent>, C
             continue;
         };
         if session_id.is_none() {
-            session_id = extract_str(&val, &["session_id", "conversation_id", "conversationId"]);
+            session_id = extract_str(&val, &["session_id", "conversation_id", "conversationId"])
+                .or_else(|| {
+                    val.get("result")
+                        .and_then(|r| extract_str(r, &["conversation_id", "session_id"]))
+                });
         }
         let event_type = val
             .get("type")
+            .or_else(|| val.get("event"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_ascii_lowercase();
@@ -48,7 +53,11 @@ pub fn parse_agy_stream_json(ndjson: &str) -> Result<Vec<ParsedProviderEvent>, C
             || event_type == "assistant"
             || role_field == "assistant"
         {
-            let Some(text) = extract_visible_text(&val) else {
+            let target = val
+                .get("result")
+                .filter(|r| r.is_object())
+                .unwrap_or(&val);
+            let Some(text) = extract_visible_text(target) else {
                 continue;
             };
             let is_final = event_type == "result"
