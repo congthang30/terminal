@@ -20,6 +20,7 @@ pub mod identity;
 pub mod ingest;
 pub mod maintenance;
 pub mod policy;
+pub mod policy_auth;
 pub mod provider_setup;
 pub mod registry;
 pub mod resolve;
@@ -90,8 +91,8 @@ pub use identity::{
 };
 pub use maintenance::{delete_workspace_storage, quarantine_corrupt_db, restore_verified_backup};
 pub use policy::{
-    Actor, ActorKind, ContextClock, DEFAULT_GRANT_TTL_MS, DEFAULT_IDLE_TTL_MS, DUPLICATE_WINDOW_MS,
-    GrantBinding, GrantScope, SINGLE_DOC_TTL_MS,
+    Actor, ActorKind, AuthorizationMode, ContextClock, DEFAULT_GRANT_TTL_MS, DEFAULT_IDLE_TTL_MS,
+    DUPLICATE_WINDOW_MS, GrantBinding, GrantScope, SINGLE_DOC_TTL_MS, resolve_grant_policy,
 };
 pub use provider_setup::{ProviderSetupTemplate, generate_provider_templates};
 pub use registry::{RegisteredWorkspace, WorkspaceLookupOutcome, WorkspaceRegistry};

@@ -1,7 +1,6 @@
 use crate::context::bootstrap::BootstrapRegistry;
 use crate::context::bootstrap_types::{
-    BootstrapGrantPayload, ConnectionStatus, ConnectionVerificationLevel, ManagedPaneLaunch,
-    PaneGrantOwnership,
+    BootstrapGrantPayload, ConnectionStatus, ManagedPaneLaunch, PaneGrantOwnership,
 };
 use crate::context::error::ContextError;
 use crate::context::identity::PaneGeneration;
@@ -152,14 +151,16 @@ impl BootstrapRegistry {
         m.claimed_start_time = peer_start;
         let pane_id = Some(m.pane_id.clone());
         let pane_gen = Some(m.pane_generation);
+        let level = m.verification_level;
+        let is_restricted = m.is_restricted;
         let expires_ms = m.grant_expires_ms;
         self.record_live_connection(
             &payload,
             pane_id,
             pane_gen,
             peer_pid,
-            ConnectionVerificationLevel::PaneVerified,
-            false,
+            level,
+            is_restricted,
             expires_ms,
         );
         Ok(Some(payload))

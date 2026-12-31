@@ -2,6 +2,7 @@ pub mod agents_render;
 pub mod agents_rows;
 pub mod agents_view;
 pub mod context_access_claims;
+pub mod context_access_pairs;
 pub mod context_access_panel;
 pub mod context_actions;
 pub mod context_actions_claims;

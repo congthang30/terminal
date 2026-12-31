@@ -25,6 +25,7 @@ impl ContextPanelView {
         self.is_loading = false;
         self.is_sync_in_flight = false;
         self.pairing_window_open = false;
+        self.pair_provider_override = None;
         self.applied_search_query.clear();
         self.threads.clear();
         self.entries.clear();

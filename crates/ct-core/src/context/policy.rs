@@ -4,10 +4,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::context::bootstrap_types::ConnectionVerificationLevel;
 use crate::context::entry::{EntryKind, EntryRef, EntrySource};
-use crate::context::error::ContextError;
 use crate::context::identity::{
     AgentInstanceId, ConnectionId, ConversationKey, GrantId, ProviderId, ThreadId,
+};
+pub use crate::context::policy_auth::{
+    AuthorizationMode, resolve_grant_policy, scope_allows_kind_write, validate_grant_active,
+    validate_grant_creation,
 };
 
 pub const DEFAULT_GRANT_TTL_MS: i64 = 8 * 60 * 60 * 1000;
@@ -45,6 +49,10 @@ impl ContextClock {
     }
 }
 
+fn default_scope_verification_level() -> ConnectionVerificationLevel {
+    ConnectionVerificationLevel::ConnectionVerified
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantScope {
     pub can_read_list: bool,
@@ -54,22 +62,20 @@ pub struct GrantScope {
     pub can_supersede_any: bool,
     pub single_doc_ref: Option<EntryRef>,
     pub single_doc_consumed: bool,
+    #[serde(default = "default_scope_verification_level")]
+    pub verification_level: ConnectionVerificationLevel,
 }
 
 impl GrantScope {
     pub fn read_write_all() -> Self {
-        Self {
-            can_read_list: true,
-            can_read_metadata: true,
-            can_read_body: true,
-            allowed_write_kinds: EntryKind::all().to_vec(),
-            can_supersede_any: false,
-            single_doc_ref: None,
-            single_doc_consumed: false,
-        }
+        Self::read_write_at(ConnectionVerificationLevel::ConnectionVerified)
     }
 
     pub fn read_only() -> Self {
+        Self::read_only_at(ConnectionVerificationLevel::ProcessVerified)
+    }
+
+    pub fn read_only_at(verification_level: ConnectionVerificationLevel) -> Self {
         Self {
             can_read_list: true,
             can_read_metadata: true,
@@ -78,6 +84,20 @@ impl GrantScope {
             can_supersede_any: false,
             single_doc_ref: None,
             single_doc_consumed: false,
+            verification_level,
+        }
+    }
+
+    pub fn read_write_at(verification_level: ConnectionVerificationLevel) -> Self {
+        Self {
+            can_read_list: true,
+            can_read_metadata: true,
+            can_read_body: true,
+            allowed_write_kinds: EntryKind::all().to_vec(),
+            can_supersede_any: false,
+            single_doc_ref: None,
+            single_doc_consumed: false,
+            verification_level,
         }
     }
 
@@ -90,15 +110,16 @@ impl GrantScope {
             can_supersede_any: false,
             single_doc_ref: Some(entry_ref),
             single_doc_consumed: false,
+            verification_level: ConnectionVerificationLevel::SingleDocApproved,
         }
     }
 
     pub fn allows_write(&self, kind: EntryKind) -> bool {
-        self.allowed_write_kinds.contains(&kind)
+        scope_allows_kind_write(self, kind)
     }
 
     pub fn allows_read_ref(&self, entry_ref: &EntryRef) -> bool {
-        if !self.can_read_body {
+        if !self.can_read_body || self.verification_level == ConnectionVerificationLevel::Unknown {
             return false;
         }
         if let Some(pinned) = &self.single_doc_ref {
@@ -206,52 +227,6 @@ impl Actor {
     pub fn is_human(&self) -> bool {
         matches!(self.kind, ActorKind::HumanUi { .. })
     }
-}
-
-pub fn validate_grant_active(
-    grant: &GrantBinding,
-    actor: &Actor,
-    workspace_policy_epoch: i64,
-    now_ms: i64,
-) -> Result<(), ContextError> {
-    if grant.revoked_ms.is_some() {
-        return Err(ContextError::denied("grant revoked"));
-    }
-    if grant.expires_ms <= now_ms {
-        return Err(ContextError::denied("grant expired"));
-    }
-    if grant.policy_epoch != workspace_policy_epoch {
-        return Err(ContextError::denied("policy epoch mismatch"));
-    }
-    if grant.scope.single_doc_ref.is_some() && grant.scope.single_doc_consumed {
-        return Err(ContextError::denied(
-            "single-document grant already consumed",
-        ));
-    }
-    let ActorKind::BoundAgent {
-        principal,
-        connection_id,
-        conversation_key,
-        source,
-        ..
-    } = &actor.kind
-    else {
-        return Ok(());
-    };
-    if grant.principal != *principal || grant.connection_id != *connection_id {
-        return Err(ContextError::unbound("connection binding mismatch"));
-    }
-    if *source == EntrySource::Hook && grant.conversation_key.is_none() {
-        return Err(ContextError::denied(
-            "hook auto-publish requires conversation-bound grant",
-        ));
-    }
-    if let Some(expected_conv) = &grant.conversation_key
-        && conversation_key.as_ref() != Some(expected_conv)
-    {
-        return Err(ContextError::denied("conversation proof mismatch"));
-    }
-    Ok(())
 }
 
 pub fn is_visible_to_actor(audience_principals: Option<&[String]>, actor: &Actor) -> bool {

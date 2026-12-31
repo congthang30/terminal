@@ -5,8 +5,9 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use ct_core::context::{
-    Actor, CreateTaskInput, DEFAULT_TASK_OFFER_TTL_MS, EntryKind, OperationIdentity, ProviderId,
-    PublishInput, SharedContextHost, TaskPriority, TaskStatus, ThreadId, WorkspaceId,
+    Actor, AuthorizationMode, CreateTaskInput, DEFAULT_TASK_OFFER_TTL_MS, EntryKind,
+    OperationIdentity, ProviderId, PublishInput, SharedContextHost, TaskPriority, TaskStatus,
+    ThreadId, WorkspaceId,
 };
 use serde_json::{Value, json};
 
@@ -127,12 +128,14 @@ fn scenarios_i_j_mcp_handoff_lifecycle_and_two_agent_advisory_claims() {
         .id;
 
     let _ = host
-        .register_managed_pane(
+        .register_managed_pane_authorized(
             "pane-agy-01".into(),
             std::process::id(),
             Some(ProviderId::parse("agy").expect("agy")),
             true,
             Some((&ws, &db, &tid, "Agy 01".into())),
+            AuthorizationMode::ExplicitUserThreadWrite,
+            None,
         )
         .expect("reg managed");
     let mut agy = LiveMcp::spawn_zero_flag(&sock);
@@ -206,8 +209,16 @@ fn scenarios_i_j_mcp_handoff_lifecycle_and_two_agent_advisory_claims() {
     codex.initialize();
     let _ = codex.call("context_pair_info", json!({}));
     let pair = host.list_pending_pairs().remove(0);
-    host.approve_pending_pair(&ws, &db, &tid, &pair.pair_id, None, "Codex 01".into())
-        .expect("approve codex");
+    host.approve_pending_pair_with_policy(
+        &ws,
+        &db,
+        &tid,
+        &pair.pair_id,
+        AuthorizationMode::ExplicitUserThreadWrite,
+        Some(ProviderId::parse("codex").expect("codex")),
+        "Codex 01".into(),
+    )
+    .expect("approve codex");
     let c2 = codex.call(
         "context_claim",
         json!({"action": "acquire", "rel_path": "src/hand.rs", "worktree_key": "wt-main"}),

@@ -6,8 +6,9 @@ use std::process::{Command, Stdio};
 
 use ct_core::context::ingest::AutoPublishConsent;
 use ct_core::context::{
-    Actor, AgentInstanceId, ConnectionId, ContextStore, ConversationKey, CreateGrantInput,
-    DEFAULT_GRANT_TTL_MS, EntryKind, GrantScope, SearchInput, StoreConfig, WorkspaceId,
+    Actor, AgentInstanceId, ConnectionId, ConnectionVerificationLevel, ContextStore,
+    ConversationKey, CreateGrantInput, DEFAULT_GRANT_TTL_MS, EntryKind, GrantScope, SearchInput,
+    StoreConfig, WorkspaceId,
 };
 use serde_json::json;
 
@@ -68,7 +69,7 @@ fn hook_cli_persists_to_sqlite_replays_idempotently_and_fails_closed_on_negative
             instance_id: inst,
             connection_id: conn.clone(),
             conversation_key: Some(conv.clone()),
-            scope: GrantScope::read_write_all(),
+            scope: GrantScope::read_write_at(ConnectionVerificationLevel::ConversationVerified),
             ttl_ms: DEFAULT_GRANT_TTL_MS,
         })
         .expect("grant");

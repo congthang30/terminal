@@ -11,9 +11,9 @@ use ct_core::context::ingest::{
     gemini::evaluate_gemini_after_agent_hook,
 };
 use ct_core::context::{
-    Actor, AgentInstanceId, ConnectionId, ContextClock, ContextStore, ConversationKey,
-    CreateGrantInput, DEFAULT_GRANT_TTL_MS, EntryKind, EntrySource, GrantScope, ProviderId,
-    StoreConfig, ThreadId, WorkspaceId,
+    Actor, AgentInstanceId, ConnectionId, ConnectionVerificationLevel, ContextClock, ContextStore,
+    ConversationKey, CreateGrantInput, DEFAULT_GRANT_TTL_MS, EntryKind, EntrySource, GrantScope,
+    ProviderId, StoreConfig, ThreadId, WorkspaceId,
 };
 use serde_json::json;
 
@@ -77,7 +77,7 @@ fn r9_1_codex_stop_hook_dedup_kill_switch_and_negative_filters() {
             instance_id: inst,
             connection_id: conn.clone(),
             conversation_key: Some(conv.clone()),
-            scope: GrantScope::read_write_all(),
+            scope: GrantScope::read_write_at(ConnectionVerificationLevel::ConversationVerified),
             ttl_ms: DEFAULT_GRANT_TTL_MS,
         })
         .expect("grant");

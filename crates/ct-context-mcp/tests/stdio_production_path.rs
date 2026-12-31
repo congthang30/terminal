@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use ct_core::context::{ProviderId, SharedContextHost, ThreadId, WorkspaceId};
+use ct_core::context::{AuthorizationMode, ProviderId, SharedContextHost, ThreadId, WorkspaceId};
 use serde_json::{Value, json};
 
 struct LiveMcp {
@@ -104,7 +104,15 @@ fn scenario_l_zero_flag_binary_pairs_via_host_publishes_and_enforces_revoke() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].fingerprint, fp);
     let live = host
-        .approve_pending_pair(&ws, &db, &tid, &pending[0].pair_id, None, "Codex 01".into())
+        .approve_pending_pair_with_policy(
+            &ws,
+            &db,
+            &tid,
+            &pending[0].pair_id,
+            AuthorizationMode::ExplicitUserThreadWrite,
+            Some(ProviderId::parse("codex").expect("codex")),
+            "Codex 01".into(),
+        )
         .expect("approve");
 
     let pub_res = mcp.call(
@@ -164,12 +172,14 @@ fn scenario_c_shared_server_agy_fails_closed_while_isolated_managed_pane_binds()
 
     // Isolated Agy (--no-server, is_isolated_server = true) binds cleanly via ancestry check.
     let _ = host
-        .register_managed_pane(
+        .register_managed_pane_authorized(
             "pane-agy-iso".into(),
             std::process::id(),
             Some(ProviderId::parse("agy").expect("agy")),
             true,
             Some((&ws, &db, &tid, "Agy Isolated".into())),
+            AuthorizationMode::ExplicitUserThreadWrite,
+            None,
         )
         .expect("reg isolated");
     let mut iso_agy = LiveMcp::spawn_zero_flag(host.socket_path());

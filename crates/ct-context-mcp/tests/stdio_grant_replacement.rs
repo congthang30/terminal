@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use ct_core::context::{ProviderId, SharedContextHost, WorkspaceId};
+use ct_core::context::{AuthorizationMode, ProviderId, SharedContextHost, WorkspaceId};
 use serde_json::{Value, json};
 
 struct LiveMcp {
@@ -82,14 +82,17 @@ fn reg_pane(
     tid: &ct_core::context::ThreadId,
     label: &str,
 ) {
-    host.register_managed_pane(
-        pane.into(),
-        std::process::id(),
-        Some(ProviderId::parse(prov).expect("prov")),
-        true,
-        Some((ws, db, tid, label.into())),
-    )
-    .expect("register managed pane");
+    let _ = host
+        .register_managed_pane_authorized(
+            pane.into(),
+            std::process::id(),
+            Some(ProviderId::parse(prov).expect("prov")),
+            true,
+            Some((ws, db, tid, label.into())),
+            AuthorizationMode::ExplicitUserThreadWrite,
+            None,
+        )
+        .expect("register managed pane");
 }
 
 #[test]

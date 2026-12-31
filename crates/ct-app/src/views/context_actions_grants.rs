@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ct_core::config_types::SavedPaneThreadPin;
-use ct_core::context::{EntryRef, GrantId, ProviderId};
+use ct_core::context::{AuthorizationMode, GrantId, ProviderId};
 use gpui::Context;
 
 use crate::app_context::managed_pane_key;
@@ -56,7 +56,8 @@ impl ContextPanelView {
     pub fn approve_pending_pair_async(
         &mut self,
         pair_id: String,
-        single_doc: Option<EntryRef>,
+        mode: AuthorizationMode,
+        confirmed_provider: Option<ProviderId>,
         label: String,
         cx: &mut Context<Self>,
     ) {
@@ -77,8 +78,16 @@ impl ContextPanelView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    host.approve_pending_pair(&ws_id, &path, &tid, &pair_id, single_doc, label)
-                        .map_err(|e| e.to_string())
+                    host.approve_pending_pair_with_policy(
+                        &ws_id,
+                        &path,
+                        &tid,
+                        &pair_id,
+                        mode,
+                        confirmed_provider,
+                        label,
+                    )
+                    .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -117,6 +126,7 @@ impl ContextPanelView {
         pane_id: String,
         shell_pid: u32,
         agent_label: String,
+        mode: AuthorizationMode,
         cx: &mut Context<Self>,
     ) {
         if self.toggle_phase != ContextTogglePhase::Enabled {
@@ -150,16 +160,24 @@ impl ContextPanelView {
         let host = Arc::clone(&self.context_host);
         let pane_key = managed_pane_key(&self.workspace_root, &pane_id);
         let tid_str = tid.as_str().to_string();
+        let mode_label = match &mode {
+            AuthorizationMode::ReadOnly => "Read-Only",
+            AuthorizationMode::ExplicitUserThreadWrite => "Read+Write",
+            AuthorizationMode::ConversationBound(_) => "Conversation-Bound",
+            AuthorizationMode::SingleDocument(_) => "1-Doc",
+        };
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    host.register_managed_pane(
+                    host.register_managed_pane_authorized(
                         pane_key,
                         shell_pid,
                         prov,
                         is_isolated,
                         Some((&ws_id, &path, &tid, agent_label)),
+                        mode,
+                        None,
                     )
                     .map_err(|e| e.to_string())
                 })
@@ -179,7 +197,7 @@ impl ContextPanelView {
                         let cb = Arc::clone(&v.on_pane_badge);
                         cb(pane_id, Some(thread_title.clone()), cx);
                         v.status_notice = Some(format!(
-                            "Authorized pane (PID {shell_pid}) for '{thread_title}'."
+                            "Authorized pane (PID {shell_pid}, {mode_label}) for '{thread_title}'."
                         ));
                         v.refresh_workspace_async(cx);
                     }

@@ -99,7 +99,8 @@ impl BootstrapRegistry {
         &mut self,
         pair_id: &str,
         payload: BootstrapGrantPayload,
-        is_single_doc: bool,
+        verification_level: ConnectionVerificationLevel,
+        is_restricted: bool,
         grant_expires_ms: i64,
     ) -> Result<LiveConnectionRecord, ContextError> {
         let now_ms = self.clock.now_ms();
@@ -109,24 +110,20 @@ impl BootstrapRegistry {
         if entry.revoked || entry.fingerprint.expires_ms <= now_ms {
             return Err(ContextError::denied("pairing session expired"));
         }
+        if entry.confirmed {
+            return Err(ContextError::conflict("pairing session already confirmed"));
+        }
         entry.confirmed = true;
         entry.approved_payload = Some(payload.clone());
         let pane_id = entry.matched_pane_id.clone();
         let peer_pid = entry.peer_pid;
-        let level = if is_single_doc {
-            ConnectionVerificationLevel::SingleDocApproved
-        } else if pane_id.is_some() {
-            ConnectionVerificationLevel::PaneVerified
-        } else {
-            ConnectionVerificationLevel::ConnectionVerified
-        };
         Ok(self.record_live_connection(
             &payload,
             pane_id,
             Some(payload.pane_generation),
             peer_pid,
-            level,
-            is_single_doc,
+            verification_level,
+            is_restricted,
             grant_expires_ms,
         ))
     }
@@ -156,9 +153,7 @@ impl BootstrapRegistry {
         if entry.revoked || entry.fingerprint.expires_ms <= now_ms {
             return Err(ContextError::denied("pairing session expired"));
         }
-        if entry.peer_pid != peer_pid
-            || entry.peer_start_time != read_linux_process_start_time(peer_pid)
-        {
+        if entry.peer_pid != peer_pid || !peer_start_time_matches(entry.peer_start_time, peer_pid) {
             return Err(ContextError::denied(
                 "pairing poll caller does not match original peer process",
             ));
@@ -201,5 +196,20 @@ impl BootstrapRegistry {
             .filter(|c| workspace_id.is_none_or(|ws| &c.workspace_id == ws))
             .cloned()
             .collect()
+    }
+}
+
+fn peer_start_time_matches(expected: Option<u64>, peer_pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        matches!(
+            (expected, read_linux_process_start_time(peer_pid)),
+            (Some(a), Some(b)) if a == b
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (expected, peer_pid);
+        true
     }
 }

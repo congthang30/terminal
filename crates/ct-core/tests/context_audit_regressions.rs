@@ -213,10 +213,7 @@ fn p1_security_bypasses_secret_paths_serde_ids_and_acl_oracles_closed() {
         can_read_list: true,
         can_read_metadata: false,
         can_read_body: false,
-        allowed_write_kinds: Vec::new(),
-        can_supersede_any: false,
-        single_doc_ref: None,
-        single_doc_consumed: false,
+        ..GrantScope::read_only()
     };
     let probe = bind_scope(&mut s, &tid, "probe-01", list_only);
     let q_err = s

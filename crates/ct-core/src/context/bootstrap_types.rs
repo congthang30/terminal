@@ -14,6 +14,7 @@ pub const MANUAL_PAIR_WINDOW_TTL_MS: i64 = 120 * 1000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionVerificationLevel {
+    Unknown,
     ProcessVerified,
     ConnectionVerified,
     PaneVerified,
@@ -24,6 +25,7 @@ pub enum ConnectionVerificationLevel {
 impl ConnectionVerificationLevel {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Unknown => "Unknown (unverified)",
             Self::ProcessVerified => "Process verified",
             Self::ConnectionVerified => "Connection verified",
             Self::PaneVerified => "Pane verified",
@@ -151,6 +153,8 @@ pub struct ManagedPaneLaunch {
     pub provider: Option<ProviderId>,
     pub is_isolated_server: bool,
     pub payload: Option<BootstrapGrantPayload>,
+    pub verification_level: ConnectionVerificationLevel,
+    pub is_restricted: bool,
     pub grant_expires_ms: i64,
     pub claimed_pid: Option<u32>,
     pub claimed_start_time: Option<u64>,

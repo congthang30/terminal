@@ -2,7 +2,7 @@ use rusqlite::TransactionBehavior;
 
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::identity::{ConversationKey, GrantId};
-use crate::context::policy::GrantBinding;
+use crate::context::policy::{GrantBinding, validate_grant_creation};
 use crate::context::store::{
     ContextStore, allocate_revision_tx, emit_notice_tx, read_workspace_state,
 };
@@ -17,6 +17,7 @@ impl ContextStore {
         if input.ttl_ms <= 0 {
             return Err(ContextError::invalid("grant ttl must be positive"));
         }
+        validate_grant_creation(&input.scope, input.conversation_key.as_ref())?;
         let now_ms = self.now_ms();
         let grant_id = GrantId::generate()?;
         let scope_json = serde_json::to_string(&input.scope)

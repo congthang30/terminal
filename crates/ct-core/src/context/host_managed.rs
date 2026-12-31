@@ -1,13 +1,14 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::context::bootstrap::{BootstrapGrantPayload, ManagedPaneLaunch, PaneGrantOwnership};
+use crate::context::bootstrap::{
+    BootstrapGrantPayload, ConnectionVerificationLevel, ManagedPaneLaunch, PaneGrantOwnership,
+};
 use crate::context::error::ContextError;
 use crate::context::host::SharedContextHost;
 use crate::context::identity::{
     AgentInstanceId, ConnectionId, GrantId, PaneGeneration, ProviderId, ThreadId, WorkspaceId,
 };
-use crate::context::policy::{DEFAULT_GRANT_TTL_MS, GrantScope};
+use crate::context::policy::{AuthorizationMode, resolve_grant_policy};
 use crate::context::store_grants::CreateGrantInput;
 use crate::pty::platform_ipc::read_linux_process_start_time;
 
@@ -20,7 +21,7 @@ impl SharedContextHost {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "registers managed pane ancestry and replaces any prior binding atomically"
+        reason = "registers managed pane ancestry with safe read-only default when unverified"
     )]
     pub fn register_managed_pane(
         &self,
@@ -30,12 +31,13 @@ impl SharedContextHost {
         is_isolated_server: bool,
         workspace_auth: Option<(&WorkspaceId, &Path, &ThreadId, String)>,
     ) -> Result<Option<GrantId>, ContextError> {
-        let (_, gid) = self.register_managed_pane_cas(
+        let (_, gid) = self.register_managed_pane_authorized(
             pane_id,
             shell_pid,
             provider,
             is_isolated_server,
             workspace_auth,
+            AuthorizationMode::ReadOnly,
             None,
         )?;
         Ok(gid)
@@ -43,7 +45,7 @@ impl SharedContextHost {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "CAS-guarded managed pane binding replacement revoking all prior grants"
+        reason = "CAS-guarded managed pane binding replacement with safe read-only default"
     )]
     pub fn register_managed_pane_cas(
         &self,
@@ -52,6 +54,31 @@ impl SharedContextHost {
         provider: Option<ProviderId>,
         is_isolated_server: bool,
         workspace_auth: Option<(&WorkspaceId, &Path, &ThreadId, String)>,
+        expected_generation: Option<u64>,
+    ) -> Result<(PaneGeneration, Option<GrantId>), ContextError> {
+        self.register_managed_pane_authorized(
+            pane_id,
+            shell_pid,
+            provider,
+            is_isolated_server,
+            workspace_auth,
+            AuthorizationMode::ReadOnly,
+            expected_generation,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "CAS-guarded managed pane binding replacement enforcing explicit authorization policy"
+    )]
+    pub fn register_managed_pane_authorized(
+        &self,
+        pane_id: String,
+        shell_pid: u32,
+        provider: Option<ProviderId>,
+        is_isolated_server: bool,
+        workspace_auth: Option<(&WorkspaceId, &Path, &ThreadId, String)>,
+        mode: AuthorizationMode,
         expected_generation: Option<u64>,
     ) -> Result<(PaneGeneration, Option<GrantId>), ContextError> {
         let _bind_guard = self
@@ -76,29 +103,21 @@ impl SharedContextHost {
         let start_time = read_linux_process_start_time(shell_pid);
 
         let Some((ws_id, db_path, tid, author_label)) = workspace_auth else {
-            let replaced = {
-                let mut reg = self
-                    .registry
-                    .lock()
-                    .map_err(|_| ContextError::busy("registry lock poisoned"))?;
-                let (_, old) = reg.register_managed_pane(ManagedPaneLaunch {
-                    pane_id,
-                    pane_generation: next_gen,
-                    shell_pid,
-                    shell_start_time: start_time,
-                    provider,
-                    is_isolated_server,
-                    payload: None,
-                    grant_expires_ms: 0,
-                    claimed_pid: None,
-                    claimed_start_time: None,
-                    revoked: false,
-                });
-                old
-            };
+            let replaced = self.register_unauthenticated_pane(
+                pane_id,
+                next_gen,
+                shell_pid,
+                start_time,
+                provider,
+                is_isolated_server,
+            )?;
             self.revoke_owned_grants(&replaced)?;
             return Ok((next_gen, None));
         };
+
+        let (scope, conv_key, ttl_ms, is_restricted) =
+            resolve_grant_policy(ConnectionVerificationLevel::PaneVerified, mode)?;
+        let eff_level = scope.verification_level;
 
         self.ensure_ipc_started()?;
         let same_ws_ids: Vec<GrantId> = prior_grants
@@ -119,8 +138,7 @@ impl SharedContextHost {
         let tid_c = tid.clone();
         let principal_c = principal.clone();
         let conn_c = conn_id.clone();
-        // Atomic single-TX replacement for same-workspace prior grants; rollback on failure leaves
-        // prior grants and registry completely untouched.
+        let conv_c = conv_key.clone();
         let grant = self.run_on_workspace(ws_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
             store.replace_grants_and_grant_access(
@@ -130,9 +148,9 @@ impl SharedContextHost {
                     principal: principal_c,
                     instance_id: inst,
                     connection_id: conn_c,
-                    conversation_key: None,
-                    scope: GrantScope::read_write_all(),
-                    ttl_ms: DEFAULT_GRANT_TTL_MS,
+                    conversation_key: conv_c,
+                    scope,
+                    ttl_ms,
                 },
             )
         })?;
@@ -148,7 +166,7 @@ impl SharedContextHost {
             author_label,
             provider: provider.clone(),
             connection_id: conn_id,
-            conversation_key: None,
+            conversation_key: conv_key,
             pane_generation: next_gen,
         };
 
@@ -161,6 +179,8 @@ impl SharedContextHost {
                 provider,
                 is_isolated_server,
                 payload: Some(payload),
+                verification_level: eff_level,
+                is_restricted,
                 grant_expires_ms,
                 claimed_pid: None,
                 claimed_start_time: None,
@@ -170,17 +190,11 @@ impl SharedContextHost {
         let (assigned_gen, replaced_all) = match swap_res {
             Ok(pair) => pair,
             Err(_) => {
-                let comp = new_gid.clone();
-                if let Err(err) =
-                    self.run_on_workspace(ws_id, db_path, 256, move |s| s.revoke_grant(&comp))
-                {
-                    tracing::debug!(error = %err, "compensating grant revoke failed");
-                }
+                self.compensate_revoke_single(ws_id, db_path, new_gid);
                 return Err(ContextError::busy("registry lock poisoned"));
             }
         };
 
-        // Revoke any cross-workspace prior grants and any unexpected leftover grants.
         let mut extra_to_revoke = other_ws_grants;
         for g in replaced_all {
             if &g.workspace_id != ws_id && !extra_to_revoke.iter().any(|x| x.grant_id == g.grant_id)
@@ -190,12 +204,7 @@ impl SharedContextHost {
         }
         if let Err(err) = self.revoke_owned_grants(&extra_to_revoke) {
             tracing::warn!(error = %err, "cross-workspace prior grant revoke failed; rolling back");
-            let comp = new_gid.clone();
-            if let Err(comp_err) =
-                self.run_on_workspace(ws_id, db_path, 256, move |s| s.revoke_grant(&comp))
-            {
-                tracing::debug!(error = %comp_err, "compensating rollback revoke failed");
-            }
+            self.compensate_revoke_single(ws_id, db_path, new_gid);
             if let Ok(mut reg) = self.registry.lock() {
                 let _ = reg.revoke_managed_pane(&pane_id);
             }
@@ -204,70 +213,41 @@ impl SharedContextHost {
         Ok((assigned_gen, Some(new_gid)))
     }
 
-    pub fn unregister_managed_pane(&self, pane_id: &str) {
-        let _ = self.unregister_managed_pane_cas(pane_id, None);
-    }
-
-    pub fn unregister_managed_pane_cas(
-        &self,
-        pane_id: &str,
-        expected_generation: Option<u64>,
-    ) -> bool {
-        let Ok(_bind_guard) = self.binding_lock.lock() else {
-            return false;
-        };
-        let drained = {
-            let Ok(mut reg) = self.registry.lock() else {
-                return false;
-            };
-            match expected_generation {
-                Some(exp) => match reg.revoke_managed_pane_if_generation(pane_id, exp) {
-                    Some(list) => list,
-                    None => return false,
-                },
-                None => reg.revoke_managed_pane(pane_id),
-            }
-        };
-        if let Err(err) = self.revoke_owned_grants(&drained) {
-            tracing::debug!(error = %err, "managed pane SQLite grant revoke failed");
+    fn compensate_revoke_single(&self, ws_id: &WorkspaceId, db_path: &Path, gid: GrantId) {
+        if let Err(err) = self.run_on_workspace(ws_id, db_path, 256, move |s| s.revoke_grant(&gid))
+        {
+            tracing::debug!(error = %err, "compensating grant revoke failed");
         }
-        true
     }
 
-    pub fn unregister_all_managed_panes(&self) {
-        let Ok(_bind_guard) = self.binding_lock.lock() else {
-            return;
-        };
-        let drained = self
+    fn register_unauthenticated_pane(
+        &self,
+        pane_id: String,
+        pane_generation: PaneGeneration,
+        shell_pid: u32,
+        shell_start_time: Option<u64>,
+        provider: Option<ProviderId>,
+        is_isolated_server: bool,
+    ) -> Result<Vec<PaneGrantOwnership>, ContextError> {
+        let mut reg = self
             .registry
             .lock()
-            .map(|mut reg| reg.revoke_all_managed_panes())
-            .unwrap_or_default();
-        if let Err(err) = self.revoke_owned_grants(&drained) {
-            tracing::debug!(error = %err, "unregister all managed panes SQLite revoke failed");
-        }
-    }
-
-    fn revoke_owned_grants(&self, grants: &[PaneGrantOwnership]) -> Result<(), ContextError> {
-        let mut by_ws: BTreeMap<(WorkspaceId, PathBuf), Vec<GrantId>> = BTreeMap::new();
-        for g in grants {
-            by_ws
-                .entry((g.workspace_id.clone(), g.db_path.clone()))
-                .or_default()
-                .push(g.grant_id.clone());
-        }
-        let mut first_err = None;
-        for ((ws_id, db_path), ids) in by_ws {
-            if let Err(err) =
-                self.run_on_workspace(&ws_id, &db_path, 256, move |s| s.revoke_grants_batch(&ids))
-                && first_err.is_none()
-            {
-                first_err = Some(err);
-            }
-        }
-        match first_err {
-            Some(err) => Err(err),
-            None => Ok(()),
-        }
+            .map_err(|_| ContextError::busy("registry lock poisoned"))?;
+        let (_, old) = reg.register_managed_pane(ManagedPaneLaunch {
+            pane_id,
+            pane_generation,
+            shell_pid,
+            shell_start_time,
+            provider,
+            is_isolated_server,
+            payload: None,
+            verification_level: ConnectionVerificationLevel::PaneVerified,
+            is_restricted: true,
+            grant_expires_ms: 0,
+            claimed_pid: None,
+            claimed_start_time: None,
+            revoked: false,
+        });
+        Ok(old)
     }
 }

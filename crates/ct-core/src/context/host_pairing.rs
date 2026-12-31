@@ -1,13 +1,17 @@
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-use crate::context::bootstrap::{BootstrapGrantPayload, LiveConnectionRecord, PendingPairSummary};
+use crate::context::bootstrap::{
+    BootstrapGrantPayload, ConnectionVerificationLevel, LiveConnectionRecord, PaneGrantOwnership,
+    PendingPairSummary,
+};
 use crate::context::entry::EntryRef;
 use crate::context::error::ContextError;
 use crate::context::host::SharedContextHost;
 use crate::context::identity::{
     AgentInstanceId, GrantId, PaneGeneration, ProviderId, ThreadId, WorkspaceId,
 };
-use crate::context::policy::{DEFAULT_GRANT_TTL_MS, GrantScope, SINGLE_DOC_TTL_MS};
+use crate::context::policy::{AuthorizationMode, resolve_grant_policy};
 use crate::context::store_grants::CreateGrantInput;
 
 impl SharedContextHost {
@@ -57,7 +61,7 @@ impl SharedContextHost {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "commits SQLite grant and binds exact live MCP connection in one host call"
+        reason = "commits safe read-only or single-doc SQLite grant for manual pairing"
     )]
     pub fn approve_pending_pair(
         &self,
@@ -68,20 +72,53 @@ impl SharedContextHost {
         single_doc_ref: Option<EntryRef>,
         author_label: String,
     ) -> Result<LiveConnectionRecord, ContextError> {
+        let mode = match single_doc_ref {
+            Some(eref) => AuthorizationMode::SingleDocument(eref),
+            None => AuthorizationMode::ReadOnly,
+        };
+        self.approve_pending_pair_with_policy(
+            workspace_id,
+            db_path,
+            thread_id,
+            pair_id,
+            mode,
+            None,
+            author_label,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "commits policy-checked SQLite grant with explicit provider attribution"
+    )]
+    pub fn approve_pending_pair_with_policy(
+        &self,
+        workspace_id: &WorkspaceId,
+        db_path: &Path,
+        thread_id: &ThreadId,
+        pair_id: &str,
+        mode: AuthorizationMode,
+        confirmed_provider: Option<ProviderId>,
+        author_label: String,
+    ) -> Result<LiveConnectionRecord, ContextError> {
         let pending = self
             .list_pending_pairs()
             .into_iter()
             .find(|p| p.pair_id == pair_id)
             .ok_or_else(|| ContextError::not_found("pending pairing request not found"))?;
-        let provider = pending
-            .provider_hint
-            .as_deref()
-            .and_then(|raw| ProviderId::parse(raw.to_ascii_lowercase()).ok());
-        let is_single_doc = single_doc_ref.is_some();
-        let (scope, ttl_ms) = match single_doc_ref {
-            Some(eref) => (GrantScope::single_document(eref), SINGLE_DOC_TTL_MS),
-            None => (GrantScope::read_write_all(), DEFAULT_GRANT_TTL_MS),
+        let provider = confirmed_provider.or_else(|| {
+            pending
+                .provider_hint
+                .as_deref()
+                .and_then(|raw| ProviderId::parse(raw.to_ascii_lowercase()).ok())
+        });
+        let base_level = if pending.matched_pane_id.is_some() {
+            ConnectionVerificationLevel::PaneVerified
+        } else {
+            ConnectionVerificationLevel::ConnectionVerified
         };
+        let (scope, conv_key, ttl_ms, is_restricted) = resolve_grant_policy(base_level, mode)?;
+        let eff_level = scope.verification_level;
         let principal = format!(
             "{}:{}",
             provider.as_ref().map_or("agent", |p| p.as_str()),
@@ -90,6 +127,7 @@ impl SharedContextHost {
         let conn_id = pending.connection_id.clone();
         let tid_c = thread_id.clone();
         let principal_c = principal.clone();
+        let conv_c = conv_key.clone();
         let grant = self.run_on_workspace(workspace_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
             store.grant_access(CreateGrantInput {
@@ -97,7 +135,7 @@ impl SharedContextHost {
                 principal: principal_c,
                 instance_id: inst,
                 connection_id: conn_id,
-                conversation_key: None,
+                conversation_key: conv_c,
                 scope,
                 ttl_ms,
             })
@@ -113,7 +151,7 @@ impl SharedContextHost {
             author_label,
             provider,
             connection_id: pending.connection_id,
-            conversation_key: None,
+            conversation_key: conv_key,
             pane_generation: PaneGeneration(1),
         };
         let confirm_res = {
@@ -121,7 +159,7 @@ impl SharedContextHost {
                 .registry
                 .lock()
                 .map_err(|_| ContextError::busy("registry lock poisoned"))?;
-            reg.confirm_manual_pair(pair_id, payload, is_single_doc, grant_expires_ms)
+            reg.confirm_manual_pair(pair_id, payload, eff_level, is_restricted, grant_expires_ms)
         };
         if confirm_res.is_err()
             && let Err(err) = self.revoke_grant(workspace_id, db_path, &grant_id)
@@ -161,5 +199,75 @@ impl SharedContextHost {
             .map(|mut reg| reg.mark_grant_revoked(grant_id))
             .unwrap_or_default();
         Ok((revoked, panes))
+    }
+
+    pub fn unregister_managed_pane(&self, pane_id: &str) {
+        let _ = self.unregister_managed_pane_cas(pane_id, None);
+    }
+
+    pub fn unregister_managed_pane_cas(
+        &self,
+        pane_id: &str,
+        expected_generation: Option<u64>,
+    ) -> bool {
+        let Ok(_bind_guard) = self.binding_lock.lock() else {
+            return false;
+        };
+        let drained = {
+            let Ok(mut reg) = self.registry.lock() else {
+                return false;
+            };
+            match expected_generation {
+                Some(exp) => match reg.revoke_managed_pane_if_generation(pane_id, exp) {
+                    Some(list) => list,
+                    None => return false,
+                },
+                None => reg.revoke_managed_pane(pane_id),
+            }
+        };
+        if let Err(err) = self.revoke_owned_grants(&drained) {
+            tracing::debug!(error = %err, "managed pane SQLite grant revoke failed");
+        }
+        true
+    }
+
+    pub fn unregister_all_managed_panes(&self) {
+        let Ok(_bind_guard) = self.binding_lock.lock() else {
+            return;
+        };
+        let drained = self
+            .registry
+            .lock()
+            .map(|mut reg| reg.revoke_all_managed_panes())
+            .unwrap_or_default();
+        if let Err(err) = self.revoke_owned_grants(&drained) {
+            tracing::debug!(error = %err, "unregister all managed panes SQLite revoke failed");
+        }
+    }
+
+    pub(crate) fn revoke_owned_grants(
+        &self,
+        grants: &[PaneGrantOwnership],
+    ) -> Result<(), ContextError> {
+        let mut by_ws: BTreeMap<(WorkspaceId, PathBuf), Vec<GrantId>> = BTreeMap::new();
+        for g in grants {
+            by_ws
+                .entry((g.workspace_id.clone(), g.db_path.clone()))
+                .or_default()
+                .push(g.grant_id.clone());
+        }
+        let mut first_err = None;
+        for ((ws_id, db_path), ids) in by_ws {
+            if let Err(err) =
+                self.run_on_workspace(&ws_id, &db_path, 256, move |s| s.revoke_grants_batch(&ids))
+                && first_err.is_none()
+            {
+                first_err = Some(err);
+            }
+        }
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     }
 }
