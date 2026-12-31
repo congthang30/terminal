@@ -1,0 +1,57 @@
+pub mod changes;
+pub mod cursor;
+pub mod digest;
+pub mod entry;
+pub mod error;
+pub mod export;
+pub mod identity;
+pub mod maintenance;
+pub mod policy;
+pub mod registry;
+pub mod resolve;
+pub mod safety;
+pub mod safety_details;
+pub mod schema;
+pub mod store;
+pub mod store_grants;
+pub mod store_grants_row;
+pub mod store_publish;
+pub mod store_publish_validate;
+pub mod store_read;
+pub mod store_read_row;
+pub mod store_search;
+pub mod store_search_rank;
+pub mod store_threads;
+pub mod worker;
+
+pub use changes::{ChangeNotice, EntryVersionSummary};
+pub use digest::{CanonicalDigestInput, OperationIdentity, OperationNamespace};
+pub use entry::{
+    EntryDetails, EntryKind, EntryMeta, EntryRef, EntrySource, FileChange, FileChangeAction,
+    Freshness, Lifecycle, PublishReceipt, SearchResolution, TestSummary, ThreadRecord,
+    VerificationStatus,
+};
+pub use error::{ContextError, ContextErrorCode, WireContextError};
+pub use export::ExportResult;
+pub use identity::{
+    AgentInstanceId, AppRunId, ConnectionId, ConversationIdentity, ConversationKey, EntryId,
+    EvidenceLevel, GrantId, OperationKey, PaneGeneration, ProviderId, SeriesId, StoreEpoch,
+    ThreadId, WindowId, WorkspaceId,
+};
+pub use maintenance::{delete_workspace_storage, quarantine_corrupt_db, restore_verified_backup};
+pub use policy::{
+    Actor, ActorKind, ContextClock, DEFAULT_GRANT_TTL_MS, DEFAULT_IDLE_TTL_MS, DUPLICATE_WINDOW_MS,
+    GrantBinding, GrantScope, SINGLE_DOC_TTL_MS,
+};
+pub use registry::{RegisteredWorkspace, WorkspaceLookupOutcome, WorkspaceRegistry};
+pub use safety::{check_no_secrets, sanitize_plain_text, validate_safe_rel_path};
+pub use schema::{
+    CURRENT_SCHEMA_VERSION, MIN_SQLITE_VERSION_NUMBER, sqlite_version_number,
+    sqlite_version_string, supports_wal_safely,
+};
+pub use store::{ContextStore, StorageUsage, StoreConfig, WorkspaceState};
+pub use store_grants::CreateGrantInput;
+pub use store_publish::PublishInput;
+pub use store_read::{ReadInput, ReadOutput};
+pub use store_search::{SearchInput, SearchOutput};
+pub use worker::ContextWorker;

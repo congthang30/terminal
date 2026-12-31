@@ -1,0 +1,92 @@
+use rusqlite::Connection;
+
+use crate::context::error::{ContextError, map_sqlite_error};
+use crate::context::identity::{AgentInstanceId, ConnectionId, ConversationKey, GrantId, ThreadId};
+use crate::context::policy::{GrantBinding, GrantScope};
+
+pub(crate) fn load_grant_by_id(
+    conn: &Connection,
+    grant_id: &GrantId,
+) -> Result<Option<GrantBinding>, ContextError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id,thread_id,principal,instance_id,connection_id,conversation_key,
+                    binding_epoch,policy_epoch,scope_json,expires_ms,revoked_ms
+             FROM grant_binding WHERE id=?1",
+        )
+        .map_err(map_sqlite_error)?;
+    let mut rows = stmt
+        .query(rusqlite::params![grant_id.as_str()])
+        .map_err(map_sqlite_error)?;
+    let Some(row) = rows.next().map_err(map_sqlite_error)? else {
+        return Ok(None);
+    };
+    Ok(Some(parse_grant_row(row).map_err(map_sqlite_error)??))
+}
+
+pub(crate) fn parse_grant_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<GrantBinding, ContextError>> {
+    let id: String = row.get(0)?;
+    let thread_id: String = row.get(1)?;
+    let principal: String = row.get(2)?;
+    let instance_id: String = row.get(3)?;
+    let connection_id: String = row.get(4)?;
+    let conversation_key: Option<String> = row.get(5)?;
+    let binding_epoch: i64 = row.get(6)?;
+    let policy_epoch: i64 = row.get(7)?;
+    let scope_json: String = row.get(8)?;
+    let expires_ms: i64 = row.get(9)?;
+    let revoked_ms: Option<i64> = row.get(10)?;
+    Ok(build_grant_binding(
+        id,
+        thread_id,
+        principal,
+        instance_id,
+        connection_id,
+        conversation_key,
+        binding_epoch,
+        policy_epoch,
+        scope_json,
+        expires_ms,
+        revoked_ms,
+    ))
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "maps all columns of grant_binding table row"
+)]
+fn build_grant_binding(
+    id: String,
+    thread_id: String,
+    principal: String,
+    instance_id: String,
+    connection_id: String,
+    conversation_key: Option<String>,
+    binding_epoch: i64,
+    policy_epoch: i64,
+    scope_json: String,
+    expires_ms: i64,
+    revoked_ms: Option<i64>,
+) -> Result<GrantBinding, ContextError> {
+    let conv = match conversation_key {
+        Some(raw) => Some(ConversationKey::parse(raw)?),
+        None => None,
+    };
+    let scope: GrantScope = serde_json::from_str(&scope_json)
+        .map_err(|_| ContextError::incompatible("corrupt grant scope json"))?;
+    Ok(GrantBinding {
+        id: GrantId::parse(id)?,
+        thread_id: ThreadId::parse(thread_id)?,
+        principal,
+        instance_id: AgentInstanceId::parse(instance_id)?,
+        connection_id: ConnectionId::parse(connection_id)?,
+        conversation_key: conv,
+        binding_epoch,
+        policy_epoch,
+        scope,
+        expires_ms,
+        revoked_ms,
+    })
+}

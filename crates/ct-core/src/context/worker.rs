@@ -1,0 +1,167 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::thread::{self, JoinHandle};
+
+use crate::context::error::ContextError;
+use crate::context::store::{ContextStore, StoreConfig};
+
+pub const WORKER_QUEUE_CAPACITY: usize = 64;
+pub const WORKER_MAX_QUEUED_BYTES: usize = 2 * 1024 * 1024;
+
+type JobFn = Box<dyn FnOnce(&mut ContextStore) + Send + 'static>;
+
+enum WorkerMessage {
+    Run {
+        generation: u64,
+        estimated_bytes: usize,
+        job: JobFn,
+    },
+    Shutdown,
+}
+
+pub struct ContextWorker {
+    tx: SyncSender<WorkerMessage>,
+    generation: Arc<AtomicU64>,
+    queued_bytes: Arc<AtomicUsize>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl ContextWorker {
+    pub fn spawn(db_path: PathBuf, config: StoreConfig) -> Result<Self, ContextError> {
+        let (tx, rx) = mpsc::sync_channel::<WorkerMessage>(WORKER_QUEUE_CAPACITY);
+        let generation = Arc::new(AtomicU64::new(1));
+        let queued_bytes = Arc::new(AtomicUsize::new(0));
+
+        let worker_gen = Arc::clone(&generation);
+        let worker_bytes = Arc::clone(&queued_bytes);
+        let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), ContextError>>(1);
+
+        let handle = thread::Builder::new()
+            .name("ct-context-db".to_string())
+            .spawn(move || {
+                let mut store = match ContextStore::open(&db_path, config) {
+                    Ok(s) => {
+                        if init_tx.send(Ok(())).is_err() {
+                            return;
+                        }
+                        s
+                    }
+                    Err(err) => {
+                        if init_tx.send(Err(err)).is_err() {
+                            tracing::debug!("context worker init receiver dropped");
+                        }
+                        return;
+                    }
+                };
+                while let Ok(msg) = rx.recv() {
+                    match msg {
+                        WorkerMessage::Run {
+                            generation: job_gen,
+                            estimated_bytes,
+                            job,
+                        } => {
+                            worker_bytes.fetch_sub(estimated_bytes, Ordering::SeqCst);
+                            if job_gen == worker_gen.load(Ordering::SeqCst) {
+                                job(&mut store);
+                            }
+                        }
+                        WorkerMessage::Shutdown => break,
+                    }
+                }
+            })
+            .map_err(|_| ContextError::busy("failed to spawn context worker"))?;
+
+        match init_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                tx,
+                generation,
+                queued_bytes,
+                handle: Some(handle),
+            }),
+            Ok(Err(err)) => {
+                if handle.join().is_err() {
+                    tracing::debug!("context worker thread panicked during init");
+                }
+                Err(err)
+            }
+            Err(_) => {
+                if handle.join().is_err() {
+                    tracing::debug!("context worker thread panicked during init");
+                }
+                Err(ContextError::busy("context worker terminated during init"))
+            }
+        }
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    pub fn cancel_pending(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn try_submit<T, F>(
+        &self,
+        estimated_bytes: usize,
+        f: F,
+    ) -> Result<mpsc::Receiver<Result<T, ContextError>>, ContextError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut ContextStore) -> Result<T, ContextError> + Send + 'static,
+    {
+        let current = self
+            .queued_bytes
+            .fetch_add(estimated_bytes, Ordering::SeqCst);
+        if current.saturating_add(estimated_bytes) > WORKER_MAX_QUEUED_BYTES {
+            self.queued_bytes
+                .fetch_sub(estimated_bytes, Ordering::SeqCst);
+            return Err(ContextError::busy("worker byte queue limit exceeded"));
+        }
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        let job_gen = self.generation();
+        let job: JobFn = Box::new(move |store| {
+            let res = f(store);
+            if reply_tx.send(res).is_err() {
+                tracing::debug!("context worker caller dropped reply channel");
+            }
+        });
+        match self.tx.try_send(WorkerMessage::Run {
+            generation: job_gen,
+            estimated_bytes,
+            job,
+        }) {
+            Ok(()) => Ok(reply_rx),
+            Err(TrySendError::Full(_)) => {
+                self.queued_bytes
+                    .fetch_sub(estimated_bytes, Ordering::SeqCst);
+                Err(ContextError::busy("worker queue full"))
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.queued_bytes
+                    .fetch_sub(estimated_bytes, Ordering::SeqCst);
+                Err(ContextError::busy("worker disconnected"))
+            }
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        self.cancel_pending();
+        if self.tx.try_send(WorkerMessage::Shutdown).is_err() {
+            tracing::debug!("context worker shutdown channel already closed");
+        }
+        if let Some(handle) = self.handle.take()
+            && handle.join().is_err()
+        {
+            tracing::debug!("context worker thread panicked on shutdown");
+        }
+    }
+}
+
+impl Drop for ContextWorker {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
