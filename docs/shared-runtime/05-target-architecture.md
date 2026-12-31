@@ -36,7 +36,7 @@ sequenceDiagram
     C-->>A: context package + revision + references
 ```
 
-R12 đặt runtime API và giữ đường lưu trữ v5 hiện tại. R13 thêm identity/session mapping. R14 thêm message capture/store theo migration cộng thêm. R15 nối provider events với runtime và chứng minh restart/idempotency. Chưa chuyển dữ liệu lịch sử chưa hề được lưu; các entry R7–R10 giữ nguyên.
+R12 đặt runtime API; R13 thêm identity/session mapping; R14 thêm exact conversation capture store; R15 thêm permissioned exact retrieval; R16 thêm selected durable state events. SQLite hiện ở schema v8 trên nhánh phát triển này. Provider event wiring và TEST B native E2E vẫn chưa được chứng minh; dữ liệu R7–R10 giữ nguyên.
 
 ## Nguyên tắc chuyển đổi
 

@@ -6,6 +6,8 @@ use crate::context::{
     AgentInstanceId, ContextError, ContextStore, ConversationId, MessageId, SessionId, WorkspaceId,
     check_no_secrets,
 };
+use crate::shared_runtime::event_store::append_runtime_event_tx;
+use crate::shared_runtime::events::{AppendRuntimeEvent, EventVisibility};
 
 impl ContextStore {
     pub fn capture_conversation_message(
@@ -128,6 +130,35 @@ impl ContextStore {
         ).map_err(crate::context::error::map_sqlite_error)?;
         tx.execute("UPDATE conversation SET last_activity_ms=MAX(last_activity_ms,?1) WHERE conversation_id=?2", rusqlite::params![input.captured_at, input.conversation_id.as_str()])
             .map_err(crate::context::error::map_sqlite_error)?;
+        let event_payload = serde_json::json!({
+            "conversation_id": input.conversation_id.as_str(),
+            "message_id": input.message_id.as_str(),
+            "revision": revision,
+            "role": input.role,
+            "completion": input.completion,
+            "capture_method": input.capture_method,
+        })
+        .to_string();
+        append_runtime_event_tx(
+            &tx,
+            &workspace_id,
+            AppendRuntimeEvent {
+                aggregate_id: input.message_id.to_string(),
+                aggregate_revision: revision,
+                actor_id: input.agent_instance_id.as_ref().map(ToString::to_string),
+                session_id: Some(SessionId::parse(session_id.clone())?),
+                event_type: capture_event_type(input.role, input.completion).into(),
+                schema_version: 1,
+                occurred_at: input.captured_at,
+                correlation_id: Some(input.conversation_id.to_string()),
+                causation_id: None,
+                idempotency_key: None,
+                payload_json: event_payload,
+                visibility: EventVisibility::from_conversation_scope(
+                    ConversationSharingScope::parse(&sharing_scope)?,
+                ),
+            },
+        )?;
         tx.commit()
             .map_err(crate::context::error::map_sqlite_error)?;
         Ok(CapturedMessageRecord {
@@ -145,6 +176,15 @@ impl ContextStore {
             captured_at: input.captured_at,
             was_duplicate: false,
         })
+    }
+}
+
+fn capture_event_type(role: ConversationRole, completion: MessageCompletionState) -> &'static str {
+    match (role, completion) {
+        (ConversationRole::User, _) => "UserMessageCaptured",
+        (ConversationRole::Assistant, MessageCompletionState::Final) => "AssistantMessageCompleted",
+        (ConversationRole::Assistant, _) => "AssistantMessagePartial",
+        (ConversationRole::ToolSummary, _) => "ToolSummaryCaptured",
     }
 }
 

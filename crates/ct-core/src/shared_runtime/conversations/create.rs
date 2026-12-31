@@ -1,4 +1,6 @@
 use crate::context::{ContextError, ContextStore, ProviderId, ThreadId};
+use crate::shared_runtime::event_store::append_runtime_event_tx;
+use crate::shared_runtime::events::{AppendRuntimeEvent, EventVisibility};
 
 use super::types::*;
 
@@ -13,13 +15,37 @@ impl ContextStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(crate::context::error::map_sqlite_error)?;
-        let (provider_id, identity_status, permission, current_thread): (String, String, String, Option<String>) = tx.query_row(
-            "SELECT s.provider_id,s.native_identity_status,i.permission_scope_json,i.current_thread_id
+        let (provider_id, identity_status, permission, current_thread, owner_id): (String, String, String, Option<String>, String) = tx.query_row(
+            "SELECT s.provider_id,s.native_identity_status,i.permission_scope_json,i.current_thread_id,s.instance_id
              FROM runtime_session s JOIN agent_instance i ON i.workspace_id=s.workspace_id AND i.instance_id=s.instance_id
              WHERE s.workspace_id=?1 AND s.session_id=?2 AND s.ended_at IS NULL",
             rusqlite::params![workspace_id.as_str(), input.session_id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         ).map_err(crate::context::error::map_sqlite_error)?;
+        let payload_json = serde_json::json!({
+            "conversation_id": input.conversation_id.as_str(),
+            "provider_id": provider_id,
+            "sharing_scope": input.sharing_scope.as_str(),
+        })
+        .to_string();
+        append_runtime_event_tx(
+            &tx,
+            &workspace_id,
+            AppendRuntimeEvent {
+                aggregate_id: input.conversation_id.to_string(),
+                aggregate_revision: 1,
+                actor_id: Some(owner_id),
+                session_id: Some(input.session_id.clone()),
+                event_type: "ConversationCreated".into(),
+                schema_version: 1,
+                occurred_at: input.started_at,
+                correlation_id: Some(input.conversation_id.to_string()),
+                causation_id: None,
+                idempotency_key: Some(format!("conversation-created:{}", input.conversation_id)),
+                payload_json,
+                visibility: EventVisibility::from_conversation_scope(input.sharing_scope),
+            },
+        )?;
         if input.sharing_scope != ConversationSharingScope::Private && identity_status != "verified"
         {
             return Err(ContextError::denied(

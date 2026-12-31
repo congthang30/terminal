@@ -2,7 +2,7 @@
 
 ## Trạng thái
 
-R14 bổ sung schema v7 và API capture provider-independent trong Shared State Runtime. R15 thêm API đọc message page theo conversation ID với permission checks. Hiện chưa có adapter native provider nào gọi capture API từ luồng CLI thật. Synthetic integration tests kiểm tra persistence/idempotency và direct core retrieval; kết quả đó không được tính là TEST B hay production provider support.
+R14 bổ sung schema v7 và API capture provider-independent trong Shared State Runtime. R15 thêm API đọc message page theo conversation ID với permission checks. R16 ghi selected conversation lifecycle references vào SQLite event store cùng transaction; event payload không chứa body. Hiện chưa có adapter native provider nào gọi capture API từ luồng CLI thật. Synthetic integration tests kiểm tra persistence/idempotency và direct core retrieval; kết quả đó không được tính là TEST B hay production provider support.
 
 ## Luồng dữ liệu hiện thực
 

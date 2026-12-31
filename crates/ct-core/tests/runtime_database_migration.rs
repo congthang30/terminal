@@ -7,7 +7,7 @@ use ct_core::context::{
 use tempfile::tempdir;
 
 #[test]
-fn v5_to_v7_migration_preserves_history_and_separates_same_provider_instances() {
+fn v5_to_v8_migration_preserves_history_and_separates_same_provider_instances() {
     use ct_core::context::{AgentId, AgentInstanceId, ProviderId, SessionId};
     use ct_core::shared_runtime::{
         AgentCapability, AgentPermissionScope, AgentRuntimeStatus, NativeIdentityStatus,
@@ -52,7 +52,7 @@ fn v5_to_v7_migration_preserves_history_and_separates_same_provider_instances() 
     let legacy = Connection::open(&path).expect("open synthetic v5 database");
     legacy
         .execute_batch(
-            "DROP TABLE capture_receipt; DROP TABLE message_revision;
+            "DROP TABLE runtime_event; DROP TABLE capture_receipt; DROP TABLE message_revision;
              DROP TABLE conversation_message; DROP TABLE conversation;
              DROP TABLE runtime_session; DROP TABLE agent_instance; DROP TABLE agent_registry;
              PRAGMA user_version=5;",
@@ -61,7 +61,7 @@ fn v5_to_v7_migration_preserves_history_and_separates_same_provider_instances() 
     drop(legacy);
 
     let mut store = ContextStore::open(&path, StoreConfig::for_app(workspace_id.clone()))
-        .expect("migrate v5 to v7");
+        .expect("migrate v5 to v8");
     assert_eq!(store.workspace_state().expect("state").id, workspace_id);
     let first = RegisterAgentInstance {
         agent_id: AgentId::generate().expect("first agent id"),
@@ -169,7 +169,7 @@ fn v5_to_v7_migration_preserves_history_and_separates_same_provider_instances() 
         .expect("updated second instance");
     drop(store);
     let reopened =
-        ContextStore::open(&path, StoreConfig::for_adapter(workspace_id)).expect("reopen v7");
+        ContextStore::open(&path, StoreConfig::for_adapter(workspace_id)).expect("reopen v8");
     assert_eq!(
         reopened
             .get_agent_instance(&first.instance_id)

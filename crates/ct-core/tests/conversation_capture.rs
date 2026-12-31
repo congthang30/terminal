@@ -123,6 +123,21 @@ fn exact_unicode_capture_is_ordered_revisioned_and_idempotent() {
         .expect("idempotent replay");
     assert!(duplicate.was_duplicate);
     assert_eq!(duplicate.revision, 2);
+    drop(store);
+    let events = rusqlite::Connection::open(directory.path().join("context.sqlite"))
+        .expect("inspect durable event store");
+    let event_count: i64 = events
+        .query_row("SELECT COUNT(*) FROM runtime_event", [], |row| row.get(0))
+        .expect("count committed events");
+    let body_copies: i64 = events
+        .query_row(
+            "SELECT COUNT(*) FROM runtime_event WHERE payload_json LIKE '%mình đang giúp bạn nhé%'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("event payload body check");
+    assert_eq!(event_count, 3);
+    assert_eq!(body_copies, 0);
 }
 
 #[test]
