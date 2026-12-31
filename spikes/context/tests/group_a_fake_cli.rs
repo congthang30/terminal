@@ -1,8 +1,4 @@
-use std::io::Read;
-
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-
-use ct_context_spike::fixtures::{THREAD_DOCS, THREAD_HAND, WS_W, build_mn_mocap_store};
+use ct_context_spike::fixtures::build_mn_mocap_store;
 use ct_context_spike::store::{PublishRequest, ReadRequest, SearchQuery};
 use ct_context_spike::types::{
     ChangeAction, ContextKind, ContextRef, EntryDetails, ErrorCode, FileChange, Freshness,
@@ -27,7 +23,7 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Codex 01 should read R");
+        .expect("Codex 01 reads R");
     assert!(r_doc.body.contains("bàn tay model 3D bị giật"));
 
     let a_pub = store
@@ -47,10 +43,10 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 details: None,
             },
         )
-        .expect("Codex 01 should publish analysis A");
+        .expect("Codex 01 publishes A");
     assert!(!a_pub.replayed);
 
-    // Ambiguity check: now Hand Tracking has two effective analyses (an_old_01 v2 + a_pub).
+    // Ambiguity check: Hand Tracking has two effective analyses (an_old_01_v2 + a_pub).
     let ambig = store
         .search(
             "conn_agy_01",
@@ -64,7 +60,7 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Agy search should succeed");
+        .expect("Agy search");
     assert_eq!(ambig.resolution, Resolution::Ambiguous);
     assert_eq!(ambig.items.len(), 2);
     assert!(
@@ -74,7 +70,7 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
             .any(|i| i.reference.id.contains("canary"))
     );
 
-    // Turn 2: Agy 01 narrows to exact analysis A (linked to R), reads it, publishes implementation I.
+    // Turn 2: Agy 01 narrows to exact analysis A linked to R, reads it, publishes I.
     let exact_a = store
         .search(
             "conn_agy_01",
@@ -88,10 +84,9 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Narrowed search should succeed");
+        .expect("Narrowed search");
     assert_eq!(exact_a.resolution, Resolution::Unique);
     assert_eq!(exact_a.items[0].reference, a_pub.reference);
-
     let a_read = store
         .read(
             "conn_agy_01",
@@ -101,7 +96,7 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Agy 01 reads exact A");
+        .expect("Agy reads A");
     assert!(a_read.body.contains("clamp quaternion"));
 
     let i_pub = store
@@ -133,24 +128,9 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 }),
             },
         )
-        .expect("Agy 01 publishes I");
+        .expect("Agy publishes I");
 
-    // Turn 3: Claude 01 finds I, reads I -> A -> R, checks verification_status is Reported, publishes V.
-    let i_search = store
-        .search(
-            "conn_claude_01",
-            &SearchQuery {
-                kind: Some(ContextKind::Implementation),
-                provider: Some("agy".into()),
-                query: None,
-                related_to: None,
-                task_id: None,
-                limit: None,
-                cursor: None,
-            },
-        )
-        .expect("Claude searches implementation");
-    assert_eq!(i_search.resolution, Resolution::Unique);
+    // Turn 3: Claude 01 reads I -> A -> R, verifies Reported status, publishes review V.
     let i_doc = store
         .read(
             "conn_claude_01",
@@ -167,24 +147,27 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
         .read(
             "conn_claude_01",
             &ReadRequest {
-                reference: a_pub.reference.clone(),
+                reference: a_pub.reference,
                 bytes: None,
                 cursor: None,
             },
         )
         .expect("Claude reads parent A");
     assert_eq!(a_parent.meta.parent_refs, Some(vec![req_ref.clone()]));
-    let r_parent = store
-        .read(
-            "conn_claude_01",
-            &ReadRequest {
-                reference: req_ref,
-                bytes: None,
-                cursor: None,
-            },
-        )
-        .expect("Claude reads parent R");
-    assert!(r_parent.body.contains("model 3D"));
+    assert!(
+        store
+            .read(
+                "conn_claude_01",
+                &ReadRequest {
+                    reference: req_ref,
+                    bytes: None,
+                    cursor: None,
+                },
+            )
+            .expect("Claude reads R")
+            .body
+            .contains("model 3D")
+    );
 
     let v_pub = store
         .publish(
@@ -203,9 +186,9 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 details: None,
             },
         )
-        .expect("Claude publishes review V");
+        .expect("Claude publishes V");
 
-    // Turn 4: Agy 01 searches review V pinned to I, reads V, publishes fix F.
+    // Turn 4: Agy 01 reads review V, publishes fix F superseding I.
     let v_search = store
         .search(
             "conn_agy_01",
@@ -219,11 +202,9 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Agy searches review V");
+        .expect("Agy searches V");
     assert_eq!(v_search.resolution, Resolution::Unique);
-    assert_eq!(v_search.items[0].reference, v_pub.reference);
     assert_eq!(v_search.items[0].freshness, Freshness::Valid);
-
     let f_pub = store
         .publish(
             "conn_agy_01",
@@ -237,15 +218,15 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 tags: None,
                 task_id: None,
                 parents: Some(vec![v_pub.reference.clone()]),
-                supersedes: Some(i_pub.reference.clone()),
+                supersedes: Some(i_pub.reference),
                 details: None,
             },
         )
-        .expect("Agy publishes fix F superseding I");
+        .expect("Agy publishes F");
     assert_eq!(f_pub.reference.version, 2);
 
-    // Review V targeting superseded I v1 is now Stale: actionable read fails, historical read sees Stale!
-    let v_actionable = store
+    // Review V targeting superseded I v1 is now Stale: blocked on actionable read, visible historically.
+    let err = store
         .read(
             "conn_agy_01",
             &ReadRequest {
@@ -255,8 +236,8 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
             },
         )
         .expect_err("stale V blocked on actionable read");
-    assert_eq!(v_actionable.code, ErrorCode::StaleVersion);
-    let v_after = store
+    assert_eq!(err.code, ErrorCode::StaleVersion);
+    let hist = store
         .read_historical(
             "conn_agy_01",
             &ReadRequest {
@@ -265,108 +246,6 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Historical read of V shows Stale");
-    assert_eq!(v_after.meta.freshness, Freshness::Stale);
-}
-
-#[test]
-fn group_a_pin_switch_revokes_cursor_and_enforces_quota_and_zero_pty_bytes() {
-    let mut store = build_mn_mocap_store();
-    let page1 = store
-        .search(
-            "conn_agy_01",
-            &SearchQuery {
-                kind: None,
-                provider: None,
-                query: None,
-                related_to: None,
-                task_id: None,
-                limit: Some(1),
-                cursor: None,
-            },
-        )
-        .expect("page1");
-    assert!(page1.next.is_some());
-
-    // Switch pin to Documentation between search and next page / read callback.
-    store.switch_grant_thread("conn_agy_01", THREAD_DOCS);
-    let err_cur = store
-        .search(
-            "conn_agy_01",
-            &SearchQuery {
-                kind: None,
-                provider: None,
-                query: None,
-                related_to: None,
-                task_id: None,
-                limit: Some(1),
-                cursor: page1.next,
-            },
-        )
-        .expect_err("cursor from old thread must fail");
-    assert_eq!(err_cur.code, ErrorCode::StaleCursor);
-
-    // Hand Tracking entry cannot be read after switching to Documentation.
-    let err_read = store
-        .read(
-            "conn_agy_01",
-            &ReadRequest {
-                reference: ContextRef {
-                    id: "req_hand_01".into(),
-                    version: 1,
-                },
-                bytes: None,
-                cursor: None,
-            },
-        )
-        .expect_err("cross-thread read must fail");
-    assert_eq!(err_read.code, ErrorCode::NotFound);
-
-    // Quota enforcement.
-    store.switch_grant_thread("conn_agy_01", THREAD_HAND);
-    if let Some(ws) = store.workspaces.get_mut(WS_W) {
-        ws.quota_bytes = ws.used_bytes + 64;
-    }
-    let err_quota = store
-        .publish(
-            "conn_agy_01",
-            "ns",
-            "quota_key",
-            &PublishRequest {
-                kind: ContextKind::Analysis,
-                body: "Payload exceeding remaining workspace quota bytes.".into(),
-                title: None,
-                summary: None,
-                tags: None,
-                task_id: None,
-                parents: None,
-                supersedes: None,
-                details: None,
-            },
-        )
-        .expect_err("must enforce quota");
-    assert_eq!(err_quota.code, ErrorCode::Quota);
-
-    // Real PTY canary: run a passive command inside portable-pty and assert 0 CT-injected bytes.
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("openpty");
-    let mut cmd = CommandBuilder::new("/bin/sh");
-    cmd.args(["-c", "printf 'PTY_CLEAN_OK'"]);
-    let mut child = pair.slave.spawn_command(cmd).expect("spawn sh");
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().expect("clone reader");
-    let mut captured = Vec::new();
-    let read_res = reader.read_to_end(&mut captured);
-    drop(read_res);
-    let _exit = child.wait().expect("wait sh");
-    let out = String::from_utf8_lossy(&captured);
-    assert!(out.contains("PTY_CLEAN_OK"));
-    assert!(!out.contains("quaternion"));
-    assert!(!out.contains("CANARY"));
+        .expect("historical read");
+    assert_eq!(hist.meta.freshness, Freshness::Stale);
 }

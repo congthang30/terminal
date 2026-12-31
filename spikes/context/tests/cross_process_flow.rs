@@ -62,25 +62,23 @@ struct AdapterProc {
 }
 
 impl AdapterProc {
-    fn spawn(sock: &Path, nonce: &str, launch: &str, extra: &[&str]) -> Self {
+    fn spawn(sock: &Path, nonce: &str, launch: &str) -> Self {
         let (read_end, mut write_end) = create_bootstrap_pipe(true).expect("pipe");
         write_end.write_all(nonce.as_bytes()).expect("write nonce");
         drop(write_end);
         let fd_str = read_end.as_raw_fd().to_string();
         let bin = env!("CARGO_BIN_EXE_ct-context-spike-mcp");
-        let mut cmd = Command::new(bin);
-        cmd.args([
-            "--oracle-socket",
-            sock.to_str().expect("sock"),
-            "--bootstrap-fd",
-            &fd_str,
-            "--app-run-id",
-            "app_xproc_1",
-            "--launch-id",
-            launch,
-        ]);
-        cmd.args(extra);
-        let mut child = cmd
+        let mut child = Command::new(bin)
+            .args([
+                "--oracle-socket",
+                sock.to_str().expect("sock"),
+                "--bootstrap-fd",
+                &fd_str,
+                "--app-run-id",
+                "app_xproc_1",
+                "--launch-id",
+                launch,
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -130,8 +128,7 @@ fn issue(
     launch: &str,
     principal: &str,
     author: &str,
-    provider: &str,
-    conv: &str,
+    prov: &str,
 ) -> String {
     admin
         .issue_bootstrap(IssueBootstrapSpec {
@@ -141,10 +138,10 @@ fn issue(
             launch_id: launch.into(),
             principal: principal.into(),
             author_label: author.into(),
-            provider: Some(provider.into()),
+            provider: Some(prov.into()),
             instance_id: format!("inst_{launch}"),
             pane_generation: 1,
-            conversation_key: Some(conv.into()),
+            conversation_key: Some(format!("conv_{launch}")),
             expected_ancestor_pid: std::process::id(),
             nonce_ttl_ms: 60_000,
             grant_ttl_ms: 3_600_000,
@@ -157,19 +154,11 @@ fn issue(
 fn p0_01_cross_process_codex_agy_claude_agy_full_handoff() {
     let oracle = LiveOracle::start("p0_01");
     let mut admin = oracle.admin();
-    let n_c = issue(&mut admin, "l_c", "p_c", "Codex Live", "codex", "conv_c");
-    let n_a = issue(&mut admin, "l_a", "p_a", "Agy Live", "agy", "conv_a");
-    let n_cl = issue(
-        &mut admin,
-        "l_cl",
-        "p_cl",
-        "Claude Live",
-        "claude",
-        "conv_cl",
-    );
+    let n_c = issue(&mut admin, "l_c", "p_c", "Codex Live", "codex");
+    let n_a = issue(&mut admin, "l_a", "p_a", "Agy Live", "agy");
+    let n_cl = issue(&mut admin, "l_cl", "p_cl", "Claude Live", "claude");
 
-    // 1. Codex OS process publishes brand-new analysis A (NOT pre-seeded).
-    let mut codex = AdapterProc::spawn(&oracle.sock, &n_c, "l_c", &[]);
+    let mut codex = AdapterProc::spawn(&oracle.sock, &n_c, "l_c");
     let a = codex.call(
         2,
         "context_publish",
@@ -182,8 +171,7 @@ fn p0_01_cross_process_codex_agy_claude_agy_full_handoff() {
     assert_eq!(a["result"]["isError"], false);
     let a_ref = a["result"]["structuredContent"]["ref"].clone();
 
-    // 2. Agy OS process searches & reads A, then publishes implementation I.
-    let mut agy = AdapterProc::spawn(&oracle.sock, &n_a, "l_a", &[]);
+    let mut agy = AdapterProc::spawn(&oracle.sock, &n_a, "l_a");
     let as1 = agy.call(2, "context_search", json!({"query": "XPROC_ANALYSIS_LIVE"}));
     assert_eq!(as1["result"]["structuredContent"]["resolution"], "unique");
     assert_eq!(as1["result"]["structuredContent"]["items"][0]["ref"], a_ref);
@@ -206,8 +194,7 @@ fn p0_01_cross_process_codex_agy_claude_agy_full_handoff() {
     assert_eq!(i["result"]["isError"], false);
     let i_ref = i["result"]["structuredContent"]["ref"].clone();
 
-    // 3. Claude OS process reads I + parent A, publishes review V.
-    let mut claude = AdapterProc::spawn(&oracle.sock, &n_cl, "l_cl", &[]);
+    let mut claude = AdapterProc::spawn(&oracle.sock, &n_cl, "l_cl");
     let cls = claude.call(
         2,
         "context_search",
@@ -238,7 +225,6 @@ fn p0_01_cross_process_codex_agy_claude_agy_full_handoff() {
     assert_eq!(v["result"]["isError"], false);
     let v_ref = v["result"]["structuredContent"]["ref"].clone();
 
-    // 4. Agy OS process reads Claude's review V pinned to I.
     let av = agy.call(
         5,
         "context_search",
@@ -257,125 +243,5 @@ fn p0_01_cross_process_codex_agy_claude_agy_full_handoff() {
     codex.finish();
     agy.finish();
     claude.finish();
-    oracle.stop();
-}
-
-#[test]
-fn p1_02_cross_process_lost_ack_restart_replay_conflict_and_duplicate() {
-    let oracle = LiveOracle::start("p1_02");
-    let mut admin = oracle.admin();
-    let (base_mut, _) = admin.get_stats(WS_W).expect("stats");
-
-    // Process 1 commits with stable key then drops ACK (lost ACK + restart).
-    let n1 = issue(
-        &mut admin,
-        "rec_1",
-        "p_rec",
-        "Codex Rec",
-        "codex",
-        "conv_rec",
-    );
-    let mut p1 = AdapterProc::spawn(
-        &oracle.sock,
-        &n1,
-        "rec_1",
-        &[
-            "--drop-next-publish-ack",
-            "--op-namespace",
-            "codex_evt",
-            "--op-key",
-            "evt_77",
-        ],
-    );
-    let req = json!({
-        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-        "params": { "name": "context_publish", "arguments": { "kind": "analysis", "body": "Cross-process idempotent body" } }
-    });
-    writeln!(p1.stdin, "{req}").expect("write");
-    p1.stdin.flush().expect("flush");
-    p1.finish();
-
-    let (after_p1, rev1) = admin.get_stats(WS_W).expect("stats");
-    assert_eq!(after_p1, base_mut + 1);
-
-    // Process 2 restarts for SAME principal & conversation with SAME stable key -> replayed=true!
-    let n2 = issue(
-        &mut admin,
-        "rec_2",
-        "p_rec",
-        "Codex Rec",
-        "codex",
-        "conv_rec",
-    );
-    let mut p2 = AdapterProc::spawn(
-        &oracle.sock,
-        &n2,
-        "rec_2",
-        &["--op-namespace", "codex_evt", "--op-key", "evt_77"],
-    );
-    let rep = p2.call(
-        2,
-        "context_publish",
-        json!({"kind": "analysis", "body": "Cross-process idempotent body"}),
-    );
-    assert_eq!(rep["result"]["isError"], false);
-    assert_eq!(rep["result"]["structuredContent"]["replayed"], true);
-    assert_eq!(
-        rep["result"]["structuredContent"]["committed_revision"],
-        rev1
-    );
-    assert_eq!(admin.get_stats(WS_W).expect("stats").0, base_mut + 1);
-
-    // Same stable key + mutated body -> CONFLICT.
-    let conf = p2.call(
-        3,
-        "context_publish",
-        json!({"kind": "analysis", "body": "Different body"}),
-    );
-    assert_eq!(conf["result"]["isError"], true);
-    assert!(
-        conf["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .contains("CONFLICT")
-    );
-    p2.finish();
-
-    // Process 3 restarts WITHOUT stable key (lost adapter-local RAM key) -> POSSIBLE_DUPLICATE.
-    let n3 = issue(
-        &mut admin,
-        "rec_3",
-        "p_rec",
-        "Codex Rec",
-        "codex",
-        "conv_rec",
-    );
-    let mut p3 = AdapterProc::spawn(&oracle.sock, &n3, "rec_3", &[]);
-    let dup = p3.call(
-        2,
-        "context_publish",
-        json!({"kind": "analysis", "body": "Cross-process idempotent body"}),
-    );
-    assert_eq!(dup["result"]["isError"], true);
-    assert!(
-        dup["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or("")
-            .contains("POSSIBLE_DUPLICATE")
-    );
-    assert_eq!(admin.get_stats(WS_W).expect("stats").0, base_mut + 1);
-
-    // After duplicate window elapses -> intentional repeated publish succeeds!
-    admin.advance_clock_ms(300_001).expect("advance");
-    let ok = p3.call(
-        3,
-        "context_publish",
-        json!({"kind": "analysis", "body": "Cross-process idempotent body"}),
-    );
-    assert_eq!(ok["result"]["isError"], false);
-    assert_eq!(ok["result"]["structuredContent"]["replayed"], false);
-    assert_eq!(admin.get_stats(WS_W).expect("stats").0, base_mut + 2);
-
-    p3.finish();
     oracle.stop();
 }

@@ -1,14 +1,11 @@
 use std::collections::BTreeSet;
 
-use serde_json::json;
-
-use crate::digest::canonical_json_digest;
-use crate::safety::{validate_details_safety, validate_text_safety};
 use crate::store::{OracleStore, PublishOutput, PublishRequest, StoredEntry, StoredReceipt};
 use crate::store_search::entry_visible_to;
+use crate::store_validate::{compute_publish_digest, validate_publish_payload};
 use crate::types::{
     ConnectionGrant, ContextRef, ContractError, DUPLICATE_WINDOW_MS, EntrySource, ErrorCode,
-    Freshness, Lifecycle, MAX_BODY_BYTES, VerificationStatus,
+    Freshness, Lifecycle, VerificationStatus,
 };
 
 struct SupersedePlan {
@@ -80,10 +77,7 @@ impl OracleStore {
         entry.lifecycle = Lifecycle::Deleted;
         entry.changed_revision = rev;
         entry.deleted_revision = Some(rev);
-        entry.body = None;
-        entry.details = None;
-        entry.title = None;
-        entry.summary = None;
+        (entry.body, entry.details, entry.title, entry.summary) = (None, None, None, None);
         entry.tags.clear();
         self.touch_thread_revision(workspace_id, thread_id, rev);
         Ok(rev)
@@ -301,50 +295,4 @@ impl OracleStore {
         }
         Ok(())
     }
-}
-
-fn validate_publish_payload(req: &PublishRequest) -> Result<(), ContractError> {
-    if req.body.trim().is_empty() {
-        return Err(ContractError::fatal(ErrorCode::Invalid));
-    }
-    if req.body.len() > MAX_BODY_BYTES {
-        return Err(ContractError::fatal(ErrorCode::TooLarge));
-    }
-    validate_text_safety(&req.body)?;
-    for text in [&req.title, &req.summary].into_iter().flatten() {
-        validate_text_safety(text)?;
-    }
-    for tag in req.tags.as_deref().unwrap_or(&[]) {
-        validate_text_safety(tag)?;
-    }
-    if let Some(details) = &req.details {
-        validate_details_safety(details)?;
-    }
-    Ok(())
-}
-
-fn compute_publish_digest(
-    grant: &ConnectionGrant,
-    req: &PublishRequest,
-) -> Result<String, ContractError> {
-    let mut parents = req.parents.clone().unwrap_or_default();
-    parents.sort();
-    parents.dedup();
-    let payload = json!({
-        "v": 1,
-        "workspace_id": grant.workspace_id,
-        "thread_id": grant.thread_id,
-        "principal": grant.principal,
-        "conversation_key": grant.conversation_key,
-        "task_id": req.task_id,
-        "kind": req.kind,
-        "parents": parents,
-        "supersedes": req.supersedes,
-        "body": req.body,
-        "title": req.title,
-        "summary": req.summary,
-        "tags": req.tags,
-        "details": req.details,
-    });
-    canonical_json_digest(&payload).map_err(|_| ContractError::fatal(ErrorCode::Invalid))
 }
