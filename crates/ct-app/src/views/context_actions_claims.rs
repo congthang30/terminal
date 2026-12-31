@@ -3,10 +3,13 @@ use std::sync::Arc;
 use ct_core::context::AcquireClaimInput;
 use gpui::{ClipboardItem, Context};
 
-use crate::views::context_view::ContextPanelView;
+use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
     pub fn acquire_claim_from_input(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
@@ -20,8 +23,9 @@ impl ContextPanelView {
             return;
         }
         let actor = self.human_actor();
-        let wt_key = self.workspace_root.clone();
-        let gen_id = self.generation;
+        // Match ct-context-mcp default worktree_key (`workspace_id`) so UI & MCP conflicts align.
+        let wt_key = ws_id.as_str().to_string();
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -44,7 +48,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -73,6 +77,9 @@ impl ContextPanelView {
     }
 
     pub fn release_claim_async(&mut self, claim_id: String, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
@@ -80,7 +87,7 @@ impl ContextPanelView {
             return;
         };
         let actor = self.human_actor();
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -93,7 +100,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {

@@ -206,9 +206,12 @@ pub(crate) fn render_manual_share_panel(
     }
 
     div()
+        .id("ctx-manual-share-scroll")
         .flex()
         .flex_col()
         .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
         .gap(px(SPACE_MD))
         .p(px(SPACE_LG))
         .child(

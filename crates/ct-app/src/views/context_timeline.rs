@@ -258,7 +258,10 @@ pub(crate) fn render_entries_column(
                     "Search",
                     false,
                     theme,
-                    cx.listener(|this, _, _, cx| this.refresh_workspace_async(cx)),
+                    cx.listener(|this, _, _, cx| {
+                        this.next_cursor = None;
+                        this.refresh_workspace_async(cx);
+                    }),
                 ))
                 .child(ctx_btn(
                     "ctx-search-clear",

@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use ct_core::config_types::{SavedContextState, SavedPaneThreadPin};
 use ct_core::context::{
-    Actor, AgentTask, ContextClock, EntryKind, EntryMeta, EntryRef, EntryVersionSummary, FileClaim,
-    GrantBinding, LiveConnectionRecord, PendingPairSummary, ReadOutput, SharedContextHost,
-    ThreadId, ThreadRecord, WorkspaceId, WorkspaceRegistry,
+    AgentTask, ContextClock, EntryKind, EntryMeta, EntryVersionSummary, FileClaim, GrantBinding,
+    LiveConnectionRecord, PendingPairSummary, ReadOutput, SharedContextHost, ThreadId,
+    ThreadRecord, WorkspaceId, WorkspaceRegistry,
 };
 use ct_core::views::agents_monitor::AgentPaneSnapshot;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -15,7 +15,8 @@ use crate::views::context_render::render_context_panel;
 use crate::views::text_field::InlineTextField;
 
 pub type PullSelectionCallback = Arc<dyn Fn(&gpui::App) -> Option<String> + Send + Sync>;
-pub type ContextStateDirtyCallback = Arc<dyn Fn(SavedContextState, &mut gpui::App) + Send + Sync>;
+pub type ContextStateDirtyCallback =
+    Arc<dyn Fn(String, String, SavedContextState, &mut gpui::App) + Send + Sync>;
 pub type PaneBadgeCallback = Arc<dyn Fn(String, Option<String>, &mut gpui::App) + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,8 +45,13 @@ pub struct ContextPanelView {
     pub(crate) workspace_id: Option<WorkspaceId>,
     pub(crate) db_path: Option<PathBuf>,
     pub(crate) current_revision: i64,
-    pub(crate) generation: u64,
+    pub(crate) workspace_epoch: u64,
+    pub(crate) refresh_seq: u64,
+    pub(crate) preview_seq: u64,
     pub(crate) is_loading: bool,
+    pub(crate) is_sync_in_flight: bool,
+    pub(crate) pairing_window_open: bool,
+    pub(crate) applied_search_query: String,
     pub(crate) sub_panel: ContextSubPanel,
     pub(crate) threads: Vec<ThreadRecord>,
     pub(crate) show_archived: bool,
@@ -126,8 +132,13 @@ impl ContextPanelView {
             workspace_id: None,
             db_path: None,
             current_revision: 0,
-            generation: 1,
+            workspace_epoch: 1,
+            refresh_seq: 0,
+            preview_seq: 0,
             is_loading: false,
+            is_sync_in_flight: false,
+            pairing_window_open: false,
+            applied_search_query: String::new(),
             sub_panel: ContextSubPanel::Timeline,
             threads: Vec::new(),
             show_archived: false,
@@ -190,8 +201,19 @@ impl ContextPanelView {
     }
 
     pub fn set_active_panes(&mut self, panes: Vec<AgentPaneSnapshot>, cx: &mut Context<Self>) {
+        let same = self.active_panes.len() == panes.len()
+            && self
+                .active_panes
+                .iter()
+                .zip(panes.iter())
+                .all(|(a, b)| a.pane_id == b.pane_id && a.pid == b.pid && a.status == b.status);
+        if same {
+            return;
+        }
         self.active_panes = panes;
-        cx.notify();
+        if self.is_enabled {
+            cx.notify();
+        }
     }
 
     pub fn sync_workspace(
@@ -201,12 +223,13 @@ impl ContextPanelView {
         saved: Option<SavedContextState>,
         cx: &mut Context<Self>,
     ) {
-        self.generation = self.generation.wrapping_add(1);
+        self.workspace_epoch = self.workspace_epoch.wrapping_add(1);
         self.clear_all_workspace_drafts_and_state(cx);
         self.workspace_name = workspace_name;
         self.workspace_root = workspace_root;
-        self.is_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
-        self.toggle_phase = if self.is_enabled {
+        let want_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
+        self.is_enabled = false;
+        self.toggle_phase = if want_enabled {
             ContextTogglePhase::Enabling
         } else {
             ContextTogglePhase::Disabled
@@ -217,7 +240,7 @@ impl ContextPanelView {
             .and_then(|raw| ThreadId::parse(raw).ok());
         self.selected_thread_id = self.default_thread_id.clone();
         self.pane_pins = saved.map(|s| s.pane_pins).unwrap_or_default();
-        if self.is_enabled {
+        if want_enabled {
             self.enable_and_load_workspace_async(cx);
         }
         cx.notify();
@@ -236,7 +259,12 @@ impl ContextPanelView {
 
     pub(crate) fn notify_saved_state(&self, cx: &mut gpui::App) {
         let cb = Arc::clone(&self.on_state_changed);
-        cb(self.saved_state(), cx);
+        let (n, r, s) = (
+            self.workspace_name.clone(),
+            self.workspace_root.clone(),
+            self.saved_state(),
+        );
+        cb(n, r, s, cx);
     }
 
     pub(crate) fn selected_thread_title(&self) -> Option<String> {
@@ -256,14 +284,6 @@ impl ContextPanelView {
             .register_or_resolve(name, root, ContextClock::System.now_ms())
             .map_err(|e| e.to_string())?;
         Ok((ws.id.clone(), reg.db_path_for(&ws.id)))
-    }
-
-    pub(crate) fn human_actor(&self) -> Actor {
-        Actor::human("User")
-    }
-
-    pub(crate) fn select_entry_ref(&mut self, entry_ref: EntryRef, cx: &mut Context<Self>) {
-        self.load_entry_preview_async(entry_ref, cx);
     }
 }
 

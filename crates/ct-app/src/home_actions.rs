@@ -6,10 +6,14 @@ use ct_core::layout::{
 use ct_core::pty::PaneId;
 use gpui::{Context, Focusable, MouseMoveEvent, MouseUpEvent, Window};
 
-use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};
+use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec, PaneClosedCallback};
 use crate::pane_tile::HomePaneRecord;
 
 impl HomeView {
+    pub fn set_on_pane_closed(&mut self, cb: PaneClosedCallback) {
+        self.on_pane_closed = Some(cb);
+    }
+
     pub fn saved_panes(&self, cx: &gpui::App) -> Vec<SavedPaneState> {
         let ratios = normalize_ratios(&self.pane_ratios);
         self.panes
@@ -20,8 +24,13 @@ impl HomeView {
     }
 
     pub fn terminate_all(&mut self, cx: &mut Context<Self>) {
+        let on_closed = self.on_pane_closed.clone();
         for pane in self.panes.drain(..) {
+            let pid = pane.id.as_str().to_string();
             pane.terminal.update(cx, |term, _| term.terminate_now());
+            if let Some(ref cb) = on_closed {
+                cb(pid);
+            }
         }
         self.pane_ratios.clear();
     }
@@ -120,7 +129,11 @@ impl HomeView {
             return;
         };
         let removed = self.panes.remove(idx);
+        let removed_id = removed.id.as_str().to_string();
         removed.terminal.update(cx, |term, _| term.terminate_now());
+        if let Some(ref cb) = self.on_pane_closed {
+            cb(removed_id);
+        }
         self.pane_ratios = remove_pane_ratio(&self.pane_ratios, idx);
         if self.focused_pane_id.as_ref() == Some(pid) {
             self.focused_pane_id = if self.panes.is_empty() {

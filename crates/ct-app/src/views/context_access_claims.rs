@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 
 use ct_core::context::generate_provider_templates;
 use gpui::{Context, FontWeight, SharedString, div, prelude::*, px};
@@ -57,7 +57,8 @@ pub(crate) fn render_claims_and_providers_section(
         }
     }
 
-    let templates = generate_provider_templates(Path::new("/usr/bin/ct-context-mcp"));
+    let mcp_bin = resolve_mcp_binary_path();
+    let templates = generate_provider_templates(&mcp_bin);
     let mut prov_box = div().flex().flex_col().gap(px(SPACE_XS));
     for tpl in templates {
         let cmd = tpl.register_command.clone();
@@ -138,4 +139,26 @@ pub(crate) fn render_claims_and_providers_section(
                 .child("Provider MCP Setup & Auto-Publish Capability Matrix"),
         )
         .child(prov_box)
+}
+
+fn resolve_mcp_binary_path() -> PathBuf {
+    let bin_name = if cfg!(windows) {
+        "ct-context-mcp.exe"
+    } else {
+        "ct-context-mcp"
+    };
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join(bin_name);
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    let sys = PathBuf::from("/usr/bin").join(bin_name);
+    if sys.is_file() {
+        sys
+    } else {
+        PathBuf::from(bin_name)
+    }
 }

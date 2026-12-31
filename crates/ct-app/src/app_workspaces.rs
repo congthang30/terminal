@@ -5,11 +5,13 @@ use ct_core::config::{
     load_workspace_session, save_workspace_session_only, workspace_session_slug,
 };
 use ct_core::config_types::{AppConfig, SavedContextState, SessionState, WorkspaceProfileConfig};
+use ct_core::context::SharedContextHost;
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Window, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::app_agents::{build_review_view, build_tasks_view, dirty_callback, font_delta_callback};
+use crate::app_context::pane_closed_callback;
 use crate::app_shortcuts::build_session_state;
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
@@ -64,6 +66,7 @@ pub(crate) fn build_workspace_runtime(
     session: SessionState,
     session_dirty: &Arc<Mutex<bool>>,
     pending_font_delta: &Arc<Mutex<i8>>,
+    context_host: &Arc<SharedContextHost>,
     cx: &mut Context<CtTerminalApp>,
 ) -> (WorkspaceRuntime, ThemeTokens) {
     let spec = find_theme_preset(session.theme.as_deref().unwrap_or(&config.theme));
@@ -74,8 +77,9 @@ pub(crate) fn build_workspace_runtime(
         .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
     let (profile_name, workspace_root) = (session.active_workspace, session.workspace_root);
     let preset = LayoutPreset::parse(&session.layout_preset);
+    let pane_closed_cb = pane_closed_callback(workspace_root.clone(), Arc::clone(context_host));
     let home_view = cx.new(|cx| {
-        HomeView::new(
+        let mut h = HomeView::new(
             session.panes,
             preset,
             session.main_split_ratio,
@@ -87,7 +91,9 @@ pub(crate) fn build_workspace_runtime(
             dirty_callback(session_dirty),
             font_delta_callback(pending_font_delta),
             cx,
-        )
+        );
+        h.set_on_pane_closed(pane_closed_cb);
+        h
     });
     let terminal_view = cx.new(|cx| {
         TerminalView::new(
@@ -179,11 +185,14 @@ impl CtTerminalApp {
                     target,
                     &self.session_dirty,
                     &self.pending_font_delta,
+                    &self.context_host,
                     cx,
                 );
                 (outgoing_key, fresh)
             }
         };
+        // Snapshot live context state synchronously before swapping workspaces.
+        self.shared_context_state = Some(self.agents_view.read(cx).export_context_state(cx));
         let outgoing = self.swap_active_workspace(incoming);
         self.cached_workspaces.insert(outgoing_key, outgoing);
         self.sync_shared_views_theme(cx);

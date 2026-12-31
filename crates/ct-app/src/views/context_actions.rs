@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::{
-    AgentTask, EntryMeta, FileClaim, GrantBinding, LiveConnectionRecord, PendingPairSummary,
-    ProviderId, SearchInput, ThreadId, ThreadRecord, WorkspaceId,
+    Actor, AgentTask, EntryMeta, EntryRef, FileClaim, GrantBinding, LiveConnectionRecord,
+    PendingPairSummary, ProviderId, SearchInput, ThreadId, ThreadRecord, WorkspaceId,
 };
 use gpui::Context;
 
@@ -17,14 +17,24 @@ pub(crate) struct WorkspaceContextSnapshot {
     pub selected_thread: Option<ThreadId>,
     pub entries: Vec<EntryMeta>,
     pub next_cursor: Option<String>,
+    pub applied_query: String,
     pub grants: Vec<GrantBinding>,
     pub pending_pairs: Vec<PendingPairSummary>,
     pub live_connections: Vec<LiveConnectionRecord>,
+    pub pairing_window_open: bool,
     pub claims: Vec<FileClaim>,
     pub tasks: Vec<AgentTask>,
 }
 
 impl ContextPanelView {
+    pub(crate) fn human_actor(&self) -> Actor {
+        Actor::human("User")
+    }
+
+    pub(crate) fn select_entry_ref(&mut self, entry_ref: EntryRef, cx: &mut Context<Self>) {
+        self.load_entry_preview_async(entry_ref, cx);
+    }
+
     pub fn toggle_enabled(&mut self, cx: &mut Context<Self>) {
         if matches!(
             self.toggle_phase,
@@ -35,19 +45,18 @@ impl ContextPanelView {
         if self.is_enabled {
             self.disable_workspace_async(cx);
         } else {
-            self.is_enabled = true;
+            // Keep is_enabled = false until SQLite enable & IPC startup succeed.
             self.toggle_phase = ContextTogglePhase::Enabling;
             self.error_notice = None;
             self.status_notice = Some("Enabling Shared Context & starting local IPC...".into());
-            self.notify_saved_state(cx);
             self.enable_and_load_workspace_async(cx);
             cx.notify();
         }
     }
 
     pub(crate) fn enable_and_load_workspace_async(&mut self, cx: &mut Context<Self>) {
-        self.generation = self.generation.wrapping_add(1);
-        let gen_id = self.generation;
+        self.workspace_epoch = self.workspace_epoch.wrapping_add(1);
+        let epoch = self.workspace_epoch;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
         let host = Arc::clone(&self.context_host);
@@ -63,7 +72,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -71,11 +80,14 @@ impl ContextPanelView {
                         v.workspace_id = Some(ws_id);
                         v.db_path = Some(db_path);
                         v.current_revision = rev;
+                        v.is_enabled = true;
                         v.toggle_phase = ContextTogglePhase::Enabled;
                         v.status_notice = Some(format!("Shared Context active (rev {rev})."));
+                        v.notify_saved_state(cx);
                         v.refresh_workspace_async(cx);
                     }
                     Err(msg) => {
+                        v.is_enabled = false;
                         v.toggle_phase = ContextTogglePhase::Failed;
                         v.error_notice = Some(format!("Enable failed: {msg}"));
                     }
@@ -89,11 +101,11 @@ impl ContextPanelView {
     }
 
     fn disable_workspace_async(&mut self, cx: &mut Context<Self>) {
-        self.generation = self.generation.wrapping_add(1);
+        self.workspace_epoch = self.workspace_epoch.wrapping_add(1);
         self.toggle_phase = ContextTogglePhase::Disabling;
         self.error_notice = None;
         self.status_notice = Some("Disabling Shared Context & revoking grants in SQLite...".into());
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
         let host = Arc::clone(&self.context_host);
@@ -113,7 +125,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -146,12 +158,13 @@ impl ContextPanelView {
     }
 
     pub fn refresh_workspace_async(&mut self, cx: &mut Context<Self>) {
-        if !self.is_enabled || self.toggle_phase == ContextTogglePhase::Disabling {
+        if !self.is_enabled || self.toggle_phase != ContextTogglePhase::Enabled {
             return;
         }
-        self.generation = self.generation.wrapping_add(1);
+        self.refresh_seq = self.refresh_seq.wrapping_add(1);
         self.is_loading = true;
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
+        let seq = self.refresh_seq;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
         let show_archived = self.show_archived;
@@ -173,6 +186,7 @@ impl ContextPanelView {
                     let host_c = Arc::clone(&host);
                     let ws_c = ws_id.clone();
                     let db_c = db_path.clone();
+                    let q_applied = query.clone();
                     host.run_on_workspace(&ws_id, &db_path, 4096, move |store| {
                         let threads = store.list_threads(show_archived)?;
                         let selected = preferred
@@ -206,19 +220,19 @@ impl ContextPanelView {
                             .transpose()?
                             .unwrap_or_default();
                         let revision = store.workspace_state().map_or(0, |s| s.current_revision);
-                        let pending_pairs = host_c.list_pending_pairs();
-                        let live_connections = host_c.list_connections(Some(&ws_c));
                         Ok(WorkspaceContextSnapshot {
-                            workspace_id: ws_c,
+                            workspace_id: ws_c.clone(),
                             db_path: db_c,
                             revision,
                             threads,
                             selected_thread: selected,
                             entries,
                             next_cursor,
+                            applied_query: q_applied,
                             grants,
-                            pending_pairs,
-                            live_connections,
+                            pending_pairs: host_c.list_pending_pairs(),
+                            live_connections: host_c.list_connections(Some(&ws_c)),
+                            pairing_window_open: host_c.is_pairing_window_open(),
                             claims,
                             tasks,
                         })
@@ -227,7 +241,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch || v.refresh_seq != seq {
                     return;
                 }
                 v.is_loading = false;
@@ -240,9 +254,11 @@ impl ContextPanelView {
                         v.selected_thread_id = snap.selected_thread;
                         v.entries = snap.entries;
                         v.next_cursor = snap.next_cursor;
+                        v.applied_search_query = snap.applied_query;
                         v.grants = snap.grants;
                         v.pending_pairs = snap.pending_pairs;
                         v.live_connections = snap.live_connections;
+                        v.pairing_window_open = snap.pairing_window_open;
                         v.claims = snap.claims;
                         v.tasks = snap.tasks;
                         v.error_notice = None;

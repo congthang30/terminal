@@ -134,12 +134,14 @@ pub(crate) fn build_agents_view(
                     .upgrade()
                     .and_then(|app| app.read(cx).home_view.read(cx).focused_selected_text(cx))
             }),
-            Arc::new(move |saved, cx| {
+            Arc::new(move |ws_name, ws_root, saved, cx| {
                 let weak = weak_ctx.clone();
                 cx.defer(move |cx| {
                     if let Err(err) = weak.update(cx, |app, _| {
-                        app.shared_context_state = Some(saved);
-                        app.mark_session_dirty();
+                        if app.profile_name == ws_name && app.workspace_root == ws_root {
+                            app.shared_context_state = Some(saved);
+                            app.mark_session_dirty();
+                        }
                     }) {
                         tracing::debug!(error = %err, "context state dirty dropped");
                     }
@@ -217,22 +219,26 @@ impl CtTerminalApp {
     pub(crate) fn poll_agents_now(&self, cx: &mut Context<Self>) {
         let probes = self.collect_pane_probes(cx);
         let active_tab = self.active_tab;
-        let agents_entity = self.agents_view.clone();
+        let ws_name = self.profile_name.clone();
+        let ws_root = self.workspace_root.clone();
+        let weak = cx.weak_entity();
         cx.spawn(async move |_, cx| {
             let results = cx
                 .background_executor()
                 .spawn(async move { inspect_agent_panes(probes) })
                 .await;
-            agents_entity.update(cx, |v, cx| {
-                v.apply_poll_results(results, active_tab, cx);
-            });
+            if let Err(err) = weak.update(cx, |app, cx| {
+                if app.profile_name != ws_name || app.workspace_root != ws_root {
+                    return;
+                }
+                app.agents_view.update(cx, |v, cx| {
+                    v.apply_poll_results(results, active_tab, cx);
+                });
+            }) {
+                tracing::debug!(error = %err, "poll agents callback dropped");
+            }
         })
         .detach();
-    }
-
-    pub(crate) fn poll_context_sync_now(&self, cx: &mut Context<Self>) {
-        self.agents_view
-            .update(cx, |v, cx| v.poll_context_sync_async(cx));
     }
 
     pub(crate) fn jump_to_agent_pane(
@@ -272,28 +278,6 @@ impl CtTerminalApp {
             self.jump_to_agent_pane(surface, &pane_id, group_id.as_deref(), window, cx);
         } else {
             self.select_tab(NavTabId::Agents, window, cx);
-        }
-    }
-
-    pub(crate) fn send_text_to_focused_pane(
-        &mut self,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let target_term = {
-            let home = self.home_view.read(cx);
-            let focused = home.focused_pane_id.as_ref();
-            home.panes
-                .iter()
-                .find(|p| focused == Some(&p.id))
-                .or_else(|| home.panes.first())
-                .map(|p| p.terminal.clone())
-        };
-        if let Some(term) = target_term {
-            // Paste command into pane input without auto-pressing Enter so the user can review first.
-            term.update(cx, |t, _| t.write_text_without_enter(text));
-            self.select_tab(NavTabId::Home, window, cx);
         }
     }
 }

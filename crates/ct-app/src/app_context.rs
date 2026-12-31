@@ -1,12 +1,33 @@
 use std::sync::Arc;
 
+use ct_core::config::workspace_session_slug;
 use ct_core::context::{ProviderId, SharedContextHost};
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Window};
 
 use crate::app::CtTerminalApp;
-use crate::home_view::NewPaneSpec;
+use crate::home_view::{NewPaneSpec, PaneClosedCallback};
 use crate::nav::{ActivePopover, NavTabId};
+
+pub(crate) fn managed_pane_key(workspace_root: &str, pane_id: &str) -> String {
+    format!("{}:{pane_id}", workspace_session_slug("ws", workspace_root))
+}
+
+pub(crate) fn pane_closed_callback(
+    workspace_root: String,
+    host: Arc<SharedContextHost>,
+) -> PaneClosedCallback {
+    Arc::new(move |pane_id| {
+        let key = managed_pane_key(&workspace_root, &pane_id);
+        let host_c = Arc::clone(&host);
+        if let Err(err) = std::thread::Builder::new()
+            .name("ct-pane-close-revoke".into())
+            .spawn(move || host_c.unregister_managed_pane(&key))
+        {
+            tracing::debug!(error = %err, "pane close unregister thread spawn failed");
+        }
+    })
+}
 
 pub(crate) fn make_context_host() -> Arc<SharedContextHost> {
     let host = SharedContextHost::default_location()
@@ -25,6 +46,32 @@ pub(crate) fn make_context_host() -> Arc<SharedContextHost> {
 }
 
 impl CtTerminalApp {
+    pub(crate) fn poll_context_sync_now(&self, cx: &mut Context<Self>) {
+        self.agents_view
+            .update(cx, |v, cx| v.poll_context_sync_async(cx));
+    }
+
+    pub(crate) fn send_text_to_focused_pane(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target_term = {
+            let home = self.home_view.read(cx);
+            let focused = home.focused_pane_id.as_ref();
+            home.panes
+                .iter()
+                .find(|p| focused == Some(&p.id))
+                .or_else(|| home.panes.first())
+                .map(|p| p.terminal.clone())
+        };
+        if let Some(term) = target_term {
+            term.update(cx, |t, _| t.write_text_without_enter(text));
+            self.select_tab(NavTabId::Home, window, cx);
+        }
+    }
+
     pub fn launch_agent_pane(
         &mut self,
         preset: &AgentCliPreset,
@@ -64,29 +111,29 @@ impl CtTerminalApp {
             let prov = ProviderId::parse(preset.id.to_ascii_lowercase()).ok();
             let host = Arc::clone(&self.context_host);
             let pid_str = pane_id.as_str().to_string();
+            let pane_key = managed_pane_key(&self.workspace_root, &pid_str);
             let label = preset.name.clone();
-            if let Some((ws_id, db_path, tid, thread_title)) = ctx_target {
+            if let Some((_, _, _, ref thread_title)) = ctx_target {
                 self.home_view.update(cx, |h, cx| {
-                    h.set_pane_thread_badge(&pid_str, Some(thread_title), cx);
+                    h.set_pane_thread_badge(&pid_str, Some(thread_title.clone()), cx);
                 });
-                cx.background_executor()
-                    .spawn(async move {
-                        if let Err(err) = host.register_managed_pane(
-                            pid_str,
-                            shell_pid,
-                            prov,
-                            is_isolated_server,
-                            Some((&ws_id, &db_path, &tid, label)),
-                        ) {
-                            tracing::warn!(error = %err, "managed pane registration failed");
-                        }
-                    })
-                    .detach();
-            } else if let Err(err) =
-                host.register_managed_pane(pid_str, shell_pid, prov, is_isolated_server, None)
-            {
-                tracing::debug!(error = %err, "ungranted pane registration skipped");
             }
+            cx.background_executor()
+                .spawn(async move {
+                    let auth = ctx_target
+                        .as_ref()
+                        .map(|(ws_id, db_path, tid, _)| (ws_id, db_path.as_path(), tid, label));
+                    if let Err(err) = host.register_managed_pane(
+                        pane_key,
+                        shell_pid,
+                        prov,
+                        is_isolated_server,
+                        auth,
+                    ) {
+                        tracing::warn!(error = %err, "managed pane registration failed");
+                    }
+                })
+                .detach();
         }
         cx.notify();
     }

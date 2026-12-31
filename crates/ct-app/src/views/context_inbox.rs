@@ -34,7 +34,7 @@ impl ContextPanelView {
             .as_ref()
             .map(|e| vec![e.meta.entry_ref.clone()])
             .unwrap_or_default();
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -61,7 +61,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -118,7 +118,7 @@ impl ContextPanelView {
             return;
         };
         let actor = self.human_actor();
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -129,7 +129,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {

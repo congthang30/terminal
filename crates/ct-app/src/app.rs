@@ -72,10 +72,16 @@ impl CtTerminalApp {
     ) -> Self {
         let session_dirty = Arc::new(Mutex::new(false));
         let pending_font_delta = Arc::new(Mutex::new(0i8));
-
-        let (ws, theme) =
-            build_workspace_runtime(&config, session, &session_dirty, &pending_font_delta, cx);
         let context_host = crate::app_context::make_context_host();
+
+        let (ws, theme) = build_workspace_runtime(
+            &config,
+            session,
+            &session_dirty,
+            &pending_font_delta,
+            &context_host,
+            cx,
+        );
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
         let agents_view = build_agents_view(

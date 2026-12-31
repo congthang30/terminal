@@ -83,7 +83,26 @@ fn render_disabled_state(
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
-    div()
+    let btn_label = match view.toggle_phase {
+        ContextTogglePhase::Enabling => "Enabling...",
+        ContextTogglePhase::Failed => "Retry Enable Shared Context",
+        _ => "Enable Shared Context for This Workspace",
+    };
+    let title = div()
+        .text_size(px(FONT_SIZE_STATUS))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_primary)
+        .child(format!(
+            "Shared Context is disabled for '{}'",
+            view.workspace_name
+        ));
+    let sub = div()
+        .text_size(px(FONT_SIZE_SMALL))
+        .text_color(theme.text_muted)
+        .child(
+            "SQLite storage stays unopened until enabled. No PTY injection or automatic capture.",
+        );
+    let mut box_el = div()
         .flex()
         .flex_col()
         .flex_1()
@@ -91,29 +110,20 @@ fn render_disabled_state(
         .justify_center()
         .gap(px(SPACE_MD))
         .p(px(SPACE_LG))
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_STATUS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
-                .child(format!(
-                    "Shared Context is disabled for '{}'",
-                    view.workspace_name
-                )),
-        )
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_muted)
-                .child("SQLite storage stays unopened until enabled. No PTY injection or automatic capture."),
-        )
-        .child(ctx_btn(
-            "ctx-enable-btn",
-            "Enable Shared Context for This Workspace",
-            true,
-            theme,
-            cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
-        ))
+        .child(title)
+        .child(sub);
+    if let Some(err) = &view.error_notice {
+        box_el = box_el.child(render_notice_bar(err, theme.status_error, theme));
+    } else if let Some(info) = &view.status_notice {
+        box_el = box_el.child(render_notice_bar(info, theme.status_ready, theme));
+    }
+    box_el.child(ctx_btn(
+        "ctx-enable-btn",
+        btn_label,
+        true,
+        theme,
+        cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
+    ))
 }
 
 fn render_notice_bar(
@@ -263,7 +273,6 @@ fn render_context_toolbar(
                     "ctx-disable",
                     match view.toggle_phase {
                         ContextTogglePhase::Disabling => "Disabling...",
-                        ContextTogglePhase::Enabling => "Enabling...",
                         ContextTogglePhase::Failed => "Retry Disable",
                         _ => "Disable",
                     },

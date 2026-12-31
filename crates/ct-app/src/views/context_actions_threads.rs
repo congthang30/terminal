@@ -22,6 +22,10 @@ impl ContextPanelView {
         self.workspace_id = None;
         self.db_path = None;
         self.current_revision = 0;
+        self.is_loading = false;
+        self.is_sync_in_flight = false;
+        self.pairing_window_open = false;
+        self.applied_search_query.clear();
         self.threads.clear();
         self.entries.clear();
         self.next_cursor = None;
@@ -61,22 +65,27 @@ impl ContextPanelView {
     }
 
     pub fn load_more_entries_async(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
         let Some(tid) = self.selected_thread_id.clone() else {
             return;
         };
-        let Some(cursor) = self.next_cursor.clone() else {
+        // Consume cursor immediately so double-clicks cannot duplicate the next page.
+        let Some(cursor) = self.next_cursor.take() else {
             return;
         };
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
+        let seq = self.refresh_seq;
         let kind_filter = self.kind_filter;
         let provider_filter = self
             .provider_filter
             .as_deref()
             .and_then(|p| ProviderId::parse(p).ok());
-        let query = self.search_input.read(cx).value().trim().to_string();
+        let query = self.applied_search_query.clone();
         let actor = self.human_actor();
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
@@ -101,7 +110,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch || v.refresh_seq != seq {
                     return;
                 }
                 match res {
@@ -117,9 +126,13 @@ impl ContextPanelView {
             }
         })
         .detach();
+        cx.notify();
     }
 
     pub fn create_thread_from_input(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let title = self.new_thread_input.read(cx).value().trim().to_string();
         if title.is_empty() {
             self.error_notice = Some("Enter a thread title first.".into());
@@ -129,7 +142,7 @@ impl ContextPanelView {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         self.new_thread_input.update(cx, |f, cx| f.clear(cx));
         cx.spawn(async move |this, cx| {
@@ -143,7 +156,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -167,6 +180,9 @@ impl ContextPanelView {
     }
 
     pub fn toggle_archive_selected_thread(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some(tid) = self.selected_thread_id.clone() else {
             return;
         };
@@ -178,7 +194,7 @@ impl ContextPanelView {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -195,7 +211,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -215,16 +231,19 @@ impl ContextPanelView {
     }
 
     pub fn poll_live_sync_async(&mut self, cx: &mut Context<Self>) {
-        if !self.is_enabled || self.toggle_phase != ContextTogglePhase::Enabled || self.is_loading {
+        if !self.is_enabled
+            || self.toggle_phase != ContextTogglePhase::Enabled
+            || self.is_loading
+            || self.is_sync_in_flight
+        {
             return;
         }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
+        self.is_sync_in_flight = true;
         let last_rev = self.current_revision;
-        let last_pairs = self.pending_pairs.len();
-        let last_conns = self.live_connections.len();
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -237,20 +256,28 @@ impl ContextPanelView {
                         .ok();
                     let pairs = host.list_pending_pairs();
                     let conns = host.list_connections(Some(&ws_id));
-                    (rev, pairs, conns)
+                    let open = host.is_pairing_window_open();
+                    (rev, pairs, conns, open)
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id || !v.is_enabled {
+                if v.workspace_epoch != epoch {
                     return;
                 }
-                let (rev_opt, pairs, conns) = res;
-                let pairs_changed = pairs.len() != last_pairs || conns.len() != last_conns;
+                v.is_sync_in_flight = false;
+                if !v.is_enabled {
+                    return;
+                }
+                let (rev_opt, pairs, conns, open) = res;
+                let changed = v.pending_pairs != pairs
+                    || v.live_connections != conns
+                    || v.pairing_window_open != open;
                 v.pending_pairs = pairs;
                 v.live_connections = conns;
+                v.pairing_window_open = open;
                 if rev_opt.is_some_and(|r| r > last_rev) {
                     v.refresh_workspace_async(cx);
-                } else if pairs_changed {
+                } else if changed {
                     cx.notify();
                 }
             }) {

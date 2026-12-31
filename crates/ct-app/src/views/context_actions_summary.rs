@@ -3,10 +3,13 @@ use std::sync::Arc;
 use ct_core::context::{ContextLevel, EntryRef, EntryVersionSummary, ReadInput, ReadOutput};
 use gpui::Context;
 
-use crate::views::context_view::ContextPanelView;
+use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
     pub fn load_thread_summary_async(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
@@ -16,7 +19,7 @@ impl ContextPanelView {
             return;
         };
         let actor = self.human_actor();
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -32,7 +35,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -58,10 +61,13 @@ impl ContextPanelView {
     }
 
     pub fn rebuild_search_index_async(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -72,7 +78,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -92,14 +98,18 @@ impl ContextPanelView {
     }
 
     pub fn load_entry_preview_async(&mut self, entry_ref: EntryRef, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
         let Some(tid) = self.selected_thread_id.clone() else {
             return;
         };
-        self.generation = self.generation.wrapping_add(1);
-        let gen_id = self.generation;
+        self.preview_seq = self.preview_seq.wrapping_add(1);
+        let epoch = self.workspace_epoch;
+        let pseq = self.preview_seq;
         let actor = self.human_actor();
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
@@ -126,7 +136,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch || v.preview_seq != pseq {
                     return;
                 }
                 match res {

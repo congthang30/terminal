@@ -4,26 +4,53 @@ use ct_core::config_types::SavedPaneThreadPin;
 use ct_core::context::{EntryRef, GrantId, ProviderId};
 use gpui::Context;
 
-use crate::views::context_view::ContextPanelView;
+use crate::app_context::managed_pane_key;
+use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
     pub fn toggle_pairing_window(&mut self, cx: &mut Context<Self>) {
-        if self.context_host.is_pairing_window_open() {
-            self.context_host.close_pairing_window();
-            self.pending_pairs = self.context_host.list_pending_pairs();
-            self.status_notice = Some("Manual pairing window closed.".into());
-        } else {
-            match self.context_host.open_pairing_window() {
-                Ok(_) => {
-                    self.status_notice = Some(
-                        "Pairing window open (120s). Ask your CLI to call context_pair_info."
-                            .into(),
-                    );
-                }
-                Err(err) => self.error_notice = Some(err.to_string()),
-            }
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
         }
-        cx.notify();
+        let close = self.pairing_window_open;
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.context_host);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    if close {
+                        host.close_pairing_window();
+                        Ok::<(bool, Vec<_>), String>((false, host.list_pending_pairs()))
+                    } else {
+                        host.open_pairing_window().map_err(|e| e.to_string())?;
+                        Ok((true, host.list_pending_pairs()))
+                    }
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok((opened, pairs)) => {
+                        v.pairing_window_open = opened;
+                        v.pending_pairs = pairs;
+                        v.status_notice = Some(if opened {
+                            "Pairing window open (120s). Ask your CLI to call context_pair_info."
+                                .into()
+                        } else {
+                            "Manual pairing window closed.".into()
+                        });
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "toggle pairing callback dropped");
+            }
+        })
+        .detach();
     }
 
     pub fn approve_pending_pair_async(
@@ -33,6 +60,9 @@ impl ContextPanelView {
         label: String,
         cx: &mut Context<Self>,
     ) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
@@ -41,7 +71,7 @@ impl ContextPanelView {
             cx.notify();
             return;
         };
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -52,7 +82,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -89,6 +119,9 @@ impl ContextPanelView {
         agent_label: String,
         cx: &mut Context<Self>,
     ) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
@@ -113,16 +146,16 @@ impl ContextPanelView {
             .and_then(|p| ProviderId::parse(p).ok());
         let is_isolated =
             prov.as_ref().is_none_or(|p| p.as_str() != "agy") || lower.contains("no-server");
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
-        let pid_c = pane_id.clone();
+        let pane_key = managed_pane_key(&self.workspace_root, &pane_id);
         let tid_str = tid.as_str().to_string();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
                     host.register_managed_pane(
-                        pid_c,
+                        pane_key,
                         shell_pid,
                         prov,
                         is_isolated,
@@ -132,7 +165,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {
@@ -161,10 +194,13 @@ impl ContextPanelView {
     }
 
     pub fn revoke_grant_by_id(&mut self, grant_id: GrantId, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let gen_id = self.generation;
+        let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -175,7 +211,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
+                if v.workspace_epoch != epoch {
                     return;
                 }
                 match res {

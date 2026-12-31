@@ -13,7 +13,7 @@ pub(crate) fn render_access_panel(
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
-    let pair_open = view.context_host.is_pairing_window_open();
+    let pair_open = view.pairing_window_open;
     let ipc_live = view.context_host.is_ipc_running();
     let sock_display = view
         .context_host

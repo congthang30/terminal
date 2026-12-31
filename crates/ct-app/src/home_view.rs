@@ -26,6 +26,7 @@ pub(crate) enum ActiveDrag {
 }
 
 pub type StateChangedCallback = Arc<dyn Fn() + Send + Sync>;
+pub type PaneClosedCallback = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct HomeView {
     pub panes: Vec<HomePaneRecord>,
@@ -43,6 +44,7 @@ pub struct HomeView {
     pub(crate) active_drag: Option<ActiveDrag>,
     on_state_changed: Option<StateChangedCallback>,
     on_font_delta: Option<Arc<dyn Fn(i8) + Send + Sync>>,
+    pub(crate) on_pane_closed: Option<PaneClosedCallback>,
 }
 
 impl HomeView {
@@ -79,6 +81,7 @@ impl HomeView {
             active_drag: None,
             on_state_changed,
             on_font_delta,
+            on_pane_closed: None,
         };
         view.hydrate_panes(initial_panes, focused_id, cx);
         view
