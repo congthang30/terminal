@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::context::bootstrap::BootstrapRegistry;
+use crate::context::bootstrap::{BootstrapRegistry, PaneGrantOwnership};
 use crate::context::bootstrap_discovery::{
     instance_socket_path_for, register_host_endpoint, unregister_host_endpoint,
 };
@@ -32,6 +32,7 @@ pub struct SharedStateRuntime {
     pub(crate) enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
     pub(crate) mcp_enabled_workspaces: Mutex<HashSet<WorkspaceId>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
+    pub(crate) pending_revocations: Mutex<Vec<PaneGrantOwnership>>,
 }
 
 pub(crate) struct ManagedSessionRecord {
@@ -63,6 +64,7 @@ impl SharedStateRuntime {
             enabled_workspaces: Mutex::new(HashMap::new()),
             mcp_enabled_workspaces: Mutex::new(HashSet::new()),
             managed_sessions: Mutex::new(HashMap::new()),
+            pending_revocations: Mutex::new(Vec::new()),
         })
     }
 

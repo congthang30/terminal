@@ -1,9 +1,7 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::context::bootstrap::{
-    BootstrapGrantPayload, ConnectionVerificationLevel, LiveConnectionRecord, PaneGrantOwnership,
-    PendingPairSummary,
+    BootstrapGrantPayload, ConnectionVerificationLevel, LiveConnectionRecord, PendingPairSummary,
 };
 use crate::context::entry::EntryRef;
 use crate::context::error::ContextError;
@@ -272,28 +270,5 @@ impl SharedStateRuntime {
             tracing::warn!(error = %err, "workspace panes SQLite grant revoke failed");
         }
         self.end_managed_sessions_by_prefix(Some(workspace_prefix));
-    }
-
-    pub(crate) fn revoke_owned_grants(
-        &self,
-        grants: &[PaneGrantOwnership],
-    ) -> Result<(), ContextError> {
-        let mut by_ws: BTreeMap<(WorkspaceId, PathBuf), Vec<GrantId>> = BTreeMap::new();
-        for g in grants {
-            by_ws
-                .entry((g.workspace_id.clone(), g.db_path.clone()))
-                .or_default()
-                .push(g.grant_id.clone());
-        }
-        let mut first_err = None;
-        for ((ws_id, db_path), ids) in by_ws {
-            if let Err(err) =
-                self.run_on_workspace(&ws_id, &db_path, 256, move |s| s.revoke_grants_batch(&ids))
-                && first_err.is_none()
-            {
-                first_err = Some(err);
-            }
-        }
-        first_err.map_or(Ok(()), Err)
     }
 }

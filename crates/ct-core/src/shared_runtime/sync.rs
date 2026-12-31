@@ -264,6 +264,7 @@ fn is_conversation_event(event_type: &str) -> bool {
         event_type,
         "ConversationCreated"
             | "ConversationDeleted"
+            | "MessageDeleted"
             | "UserMessageCaptured"
             | "AssistantMessageCompleted"
             | "AssistantMessagePartial"
