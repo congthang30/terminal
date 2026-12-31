@@ -1,9 +1,11 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
-use crate::context::{AgentInstanceId, ContextError, ContextStore, WorkspaceId};
+use crate::context::error::map_sqlite_error;
+use crate::context::{AgentInstanceId, ContextError, ContextStore, ThreadId, WorkspaceId};
 use crate::shared_runtime::events::{EventVisibility, RuntimeEventRecord};
 use crate::shared_runtime::identity::AgentPermissionScope;
 
@@ -121,16 +123,32 @@ impl ContextStore {
         after_sequence: i64,
         limit: usize,
     ) -> Result<WorkspaceDelta, ContextError> {
+        self.get_workspace_delta_for_thread(requesting_instance_id, None, after_sequence, limit)
+    }
+
+    pub fn get_workspace_delta_for_thread(
+        &self,
+        requesting_instance_id: &AgentInstanceId,
+        thread_id: Option<&ThreadId>,
+        after_sequence: i64,
+        limit: usize,
+    ) -> Result<WorkspaceDelta, ContextError> {
         let agent = self.get_agent_instance(requesting_instance_id)?;
         let ws = self.workspace_state()?;
         let allowed = allowed_visibilities_for(agent.permission_scope);
-        let fetch_limit = limit.clamp(1, 200).saturating_add(1).min(500);
-        let mut events =
-            self.read_runtime_events_since(after_sequence, fetch_limit, Some(&allowed))?;
-        let has_more = events.len() > limit.clamp(1, 200);
-        if has_more {
-            events.truncate(limit.clamp(1, 200));
-        }
+        let page_size = limit.clamp(1, 200);
+        let (events, has_more) = if let Some(tid) = thread_id {
+            self.collect_thread_scoped_events(after_sequence, page_size, &allowed, tid)?
+        } else {
+            let fetch_limit = page_size.saturating_add(1).min(500);
+            let mut evs =
+                self.read_runtime_events_since(after_sequence, fetch_limit, Some(&allowed))?;
+            let more = evs.len() > page_size;
+            if more {
+                evs.truncate(page_size);
+            }
+            (evs, more)
+        };
         let to_sequence = events.last().map_or(after_sequence, |e| e.sequence);
         let is_context_stale =
             ws.current_revision > agent.last_delivered_revision || to_sequence > after_sequence;
@@ -143,6 +161,90 @@ impl ContextStore {
             has_more,
             is_context_stale,
         })
+    }
+
+    fn collect_thread_scoped_events(
+        &self,
+        after_sequence: i64,
+        page_size: usize,
+        allowed: &[EventVisibility],
+        tid: &ThreadId,
+    ) -> Result<(Vec<RuntimeEventRecord>, bool), ContextError> {
+        if allowed.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        let mut cursor = after_sequence;
+        let mut matched = Vec::with_capacity(page_size + 1);
+        let batch_size = (page_size * 2).clamp(32, 200);
+        loop {
+            let batch = self.read_runtime_events_since(cursor, batch_size, Some(allowed))?;
+            if batch.is_empty() {
+                break;
+            }
+            let batch_len = batch.len();
+            for ev in batch {
+                cursor = ev.sequence;
+                if self.event_belongs_to_thread(&ev, tid)? {
+                    matched.push(ev);
+                    if matched.len() > page_size {
+                        matched.truncate(page_size);
+                        return Ok((matched, true));
+                    }
+                }
+            }
+            if batch_len < batch_size {
+                break;
+            }
+        }
+        Ok((matched, false))
+    }
+
+    fn event_belongs_to_thread(
+        &self,
+        ev: &RuntimeEventRecord,
+        tid: &ThreadId,
+    ) -> Result<bool, ContextError> {
+        let tid_str = tid.as_str();
+        let (sql, key) = if ev.event_type.starts_with("Conversation")
+            || ev.event_type.starts_with("Message")
+        {
+            let conv_id = ev
+                .correlation_id
+                .as_deref()
+                .filter(|c| c.starts_with("cv_"))
+                .unwrap_or(ev.aggregate_id.as_str());
+            (
+                "SELECT thread_id FROM conversation WHERE workspace_id=?1 AND conversation_id=?2",
+                conv_id,
+            )
+        } else if ev.event_type.starts_with("Task") || ev.event_type.starts_with("Handoff") {
+            (
+                "SELECT thread_id FROM agent_task WHERE workspace_id=?1 AND task_id=?2",
+                ev.aggregate_id.as_str(),
+            )
+        } else if ev.event_type.starts_with("Entry") {
+            (
+                "SELECT thread_id FROM context_entry WHERE workspace_id=?1 AND entry_id=?2",
+                ev.aggregate_id.as_str(),
+            )
+        } else if let Some(ref sid) = ev.session_id {
+            (
+                "SELECT current_thread_id FROM runtime_session WHERE workspace_id=?1 AND session_id=?2",
+                sid.as_str(),
+            )
+        } else {
+            return Ok(ev.correlation_id.as_deref() == Some(tid_str));
+        };
+        let found: Option<Option<String>> = self
+            .conn
+            .query_row(
+                sql,
+                rusqlite::params![self.workspace_id().as_str(), key],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(map_sqlite_error)?;
+        Ok(found.flatten().as_deref() == Some(tid_str))
     }
 
     pub fn check_context_freshness(

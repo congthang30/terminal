@@ -21,6 +21,8 @@ pub mod tools_pair;
 #[cfg(feature = "mcp")]
 pub mod tools_runtime;
 #[cfg(feature = "mcp")]
+mod tools_runtime_ctx;
+#[cfg(feature = "mcp")]
 pub mod transport;
 #[cfg(feature = "mcp")]
 pub mod validate;

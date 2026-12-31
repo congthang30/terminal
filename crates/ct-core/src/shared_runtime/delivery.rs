@@ -1,3 +1,4 @@
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -159,6 +160,25 @@ impl ContextStore {
         Ok(())
     }
 
+    pub fn get_context_delivery(
+        &self,
+        delivery_id: &str,
+    ) -> Result<Option<ContextDeliveryRecord>, ContextError> {
+        let ws = self.workspace_id().clone();
+        let row = self
+            .conn
+            .query_row(
+                "SELECT delivery_id,session_id,instance_id,provider_id,delivery_method,
+                 context_revision,delivery_state,token_estimate,source_refs_json,delivered_ms,updated_ms
+                 FROM context_delivery WHERE workspace_id=?1 AND delivery_id=?2",
+                rusqlite::params![ws.as_str(), delivery_id],
+                read_delivery_tuple,
+            )
+            .optional()
+            .map_err(map_sqlite_error)?;
+        row.map(|r| decode_delivery_tuple(&ws, r)).transpose()
+    }
+
     pub fn list_context_deliveries(
         &self,
         instance_id: Option<&AgentInstanceId>,
@@ -176,21 +196,7 @@ impl ContextStore {
             )
             .map_err(map_sqlite_error)?;
         let rows = stmt
-            .query_map(rusqlite::params![ws.as_str(), cap], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, i64>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, i64>(7)?,
-                    r.get::<_, String>(8)?,
-                    r.get::<_, i64>(9)?,
-                    r.get::<_, i64>(10)?,
-                ))
-            })
+            .query_map(rusqlite::params![ws.as_str(), cap], read_delivery_tuple)
             .map_err(map_sqlite_error)?;
         let mut out = Vec::new();
         for row in rows {
@@ -200,24 +206,61 @@ impl ContextStore {
             {
                 continue;
             }
-            let refs: Vec<String> = serde_json::from_str(&r.8).unwrap_or_default();
-            out.push(ContextDeliveryRecord {
-                delivery_id: r.0,
-                workspace_id: ws.clone(),
-                session_id: r.1.map(SessionId::parse).transpose()?,
-                instance_id: AgentInstanceId::parse(r.2)?,
-                provider_id: ProviderId::parse(r.3)?,
-                delivery_method: DeliveryMethod::parse(&r.4)?,
-                context_revision: r.5,
-                delivery_state: DeliveryState::parse(&r.6)?,
-                token_estimate: usize::try_from(r.7.max(0)).unwrap_or(0),
-                source_refs: refs,
-                delivered_ms: r.9,
-                updated_ms: r.10,
-            });
+            out.push(decode_delivery_tuple(&ws, r)?);
         }
         Ok(out)
     }
+}
+
+type DeliveryRowTuple = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    i64,
+    String,
+    i64,
+    i64,
+);
+
+fn read_delivery_tuple(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeliveryRowTuple> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        r.get(9)?,
+        r.get(10)?,
+    ))
+}
+
+fn decode_delivery_tuple(
+    ws: &WorkspaceId,
+    r: DeliveryRowTuple,
+) -> Result<ContextDeliveryRecord, ContextError> {
+    let refs: Vec<String> = serde_json::from_str(&r.8).unwrap_or_default();
+    Ok(ContextDeliveryRecord {
+        delivery_id: r.0,
+        workspace_id: ws.clone(),
+        session_id: r.1.map(SessionId::parse).transpose()?,
+        instance_id: AgentInstanceId::parse(r.2)?,
+        provider_id: ProviderId::parse(r.3)?,
+        delivery_method: DeliveryMethod::parse(&r.4)?,
+        context_revision: r.5,
+        delivery_state: DeliveryState::parse(&r.6)?,
+        token_estimate: usize::try_from(r.7.max(0)).unwrap_or(0),
+        source_refs: refs,
+        delivered_ms: r.9,
+        updated_ms: r.10,
+    })
 }
 
 pub fn format_provider_delivery(
