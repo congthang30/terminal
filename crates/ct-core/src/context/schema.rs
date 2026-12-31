@@ -4,6 +4,7 @@ use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::schema_ddl::{
     SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL,
 };
+use crate::context::schema_ddl_runtime::SCHEMA_V6_SQL;
 use crate::context::search_fts::backfill_fts_tx;
 
 pub const MIN_SQLITE_VERSION_NUMBER: i32 = 3_051_003;
@@ -12,7 +13,8 @@ pub const SCHEMA_VERSION_V2: i32 = 2;
 pub const SCHEMA_VERSION_V3: i32 = 3;
 pub const SCHEMA_VERSION_V4: i32 = 4;
 pub const SCHEMA_VERSION_V5: i32 = 5;
-pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V5;
+pub const SCHEMA_VERSION_V6: i32 = 6;
+pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V6;
 
 pub fn sqlite_version_number() -> i32 {
     rusqlite::version_number()
@@ -89,6 +91,9 @@ fn apply_migrations_tx(
     }
     if current < SCHEMA_VERSION_V5 {
         tx.execute_batch(SCHEMA_V5_SQL).map_err(map_sqlite_error)?;
+    }
+    if current < SCHEMA_VERSION_V6 {
+        tx.execute_batch(SCHEMA_V6_SQL).map_err(map_sqlite_error)?;
     }
     Ok(())
 }
