@@ -119,6 +119,13 @@ impl AgentsView {
         self.context_panel.read(cx).saved_state()
     }
 
+    pub fn active_runtime_workspace(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<(WorkspaceId, std::path::PathBuf)> {
+        self.context_panel.read(cx).active_runtime_workspace()
+    }
+
     pub fn active_context_launch_target(
         &self,
         cx: &gpui::App,

@@ -17,7 +17,7 @@
 | R17 — Context Graph | **DONE** | 19 node kinds, 18 edge kinds, bounded permissioned BFS, stale detection (`9912edf`) |
 | R18 — Bilingual Context Resolver | **DONE** | Tiếng Việt/Anh, instance disambiguation (`Agy 01`/`02`), ambiguity candidates (`1481429`) |
 | R19 — Context Compiler & Budgets | **DONE** | 1K/3K/8K/16K/Custom, trust boundary, mandatory constraints, revision cache (`1481429`) |
-| R20 — Native Provider Delivery | **DONE** | Parsers (`agy 1.6.7`, `codex`, `claude`, `gemini`), `context_delivery`, MCP-free CLI (`1481429`, `06eeb01`) |
+| R20 — Native Provider Delivery | **DONE** | Parsers (`agy 1.6.7`, `codex`, `claude`, `gemini`), `context_delivery`, MCP-free CLI, live TUI session sync (`session_sync.rs`) & session-only Codex/Claude launch bridge (`app_context_launch.rs`, sandbox `workspace-write` verified live) (`1481429`, `06eeb01`) |
 | Early P0 — Native TEST B (MCP off) | **VERIFIED (Codex)** / **PARTIAL (Claude hook)** / **UNVERIFIED (Gemini)** | `PROVIDER-CAPABILITIES.md` |
 | R21 — Realtime Incremental Sync | **DONE** | Bounded `RuntimeEventBus`, `get_workspace_delta`, freshness check (`d230442`) |
 | R22 — Task Coordination & Conflicts | **DONE** | Lease expiry, overlapping claims, duplicate tasks, conflicting decisions (`d230442`) |

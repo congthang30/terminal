@@ -52,6 +52,7 @@ pub mod store_handoff_finish;
 pub mod store_handoff_ops;
 pub mod store_handoff_resume;
 pub mod store_handoff_row;
+pub mod store_open;
 pub mod store_publish;
 pub mod store_publish_validate;
 pub mod store_read;

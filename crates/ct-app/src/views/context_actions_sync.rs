@@ -1,10 +1,12 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::SearchInput;
+use ct_core::shared_runtime::sync_workspace_native_sessions;
 use gpui::Context;
 
 use crate::views::context_state::{parse_provider_filter, should_trigger_live_refresh};
-use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
+use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
 
 impl ContextPanelView {
     pub fn load_more_entries_async(&mut self, cx: &mut Context<Self>) {
@@ -86,22 +88,26 @@ impl ContextPanelView {
         self.is_sync_in_flight = true;
         let last_rev = self.current_revision;
         let last_epoch = self.current_store_epoch.clone();
+        let ws_root = PathBuf::from(self.workspace_root.clone());
         let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let state = host
-                        .run_on_workspace(&ws_id, &path, 128, |store| {
+                    let sync_out = host
+                        .run_on_workspace(&ws_id, &path, 256, move |store| {
+                            let synced =
+                                sync_workspace_native_sessions(store, &ws_root, store.now_ms())
+                                    .unwrap_or(0);
                             let ws = store.workspace_state()?;
-                            Ok((ws.store_epoch, ws.current_revision))
+                            Ok((ws.store_epoch, ws.current_revision, synced))
                         })
                         .ok();
                     let pairs = host.list_pending_pairs();
                     let conns = host.list_connections(Some(&ws_id));
                     let open = host.is_pairing_window_open();
-                    (state, pairs, conns, open)
+                    (sync_out, pairs, conns, open)
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -112,14 +118,15 @@ impl ContextPanelView {
                 if !v.is_enabled {
                     return;
                 }
-                let (state_opt, pairs, conns, open) = res;
+                let (sync_opt, pairs, conns, open) = res;
                 let changed = v.pending_pairs != pairs
                     || v.live_connections != conns
                     || v.pairing_window_open != open;
                 v.pending_pairs = pairs;
                 v.live_connections = conns;
                 v.pairing_window_open = open;
-                let db_changed = state_opt.is_some_and(|(ep, r)| {
+                let synced_count = sync_opt.as_ref().map_or(0, |(_, _, n)| *n);
+                let db_changed = sync_opt.is_some_and(|(ep, r, _)| {
                     should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r)
                 });
                 if db_changed {
@@ -127,6 +134,9 @@ impl ContextPanelView {
                 } else if changed {
                     v.reconcile_selected_handoff_target();
                     cx.notify();
+                }
+                if synced_count > 0 && v.sub_panel == ContextSubPanel::Runtime {
+                    v.refresh_runtime_panel_async(cx);
                 }
             }) {
                 tracing::debug!(error = %err, "live sync callback dropped");

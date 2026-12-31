@@ -122,6 +122,13 @@ impl ContextPanelView {
         cx.notify();
     }
 
+    pub fn active_runtime_workspace(&self) -> Option<(WorkspaceId, PathBuf)> {
+        if !self.is_enabled || self.toggle_phase != ContextTogglePhase::Enabled {
+            return None;
+        }
+        Some((self.workspace_id.clone()?, self.db_path.clone()?))
+    }
+
     pub fn active_launch_target(&self) -> Option<(WorkspaceId, PathBuf, ThreadId, String)> {
         if !self.is_enabled || self.toggle_phase != ContextTogglePhase::Enabled {
             return None;

@@ -7,7 +7,7 @@ use ct_core::context::{
 };
 use ct_core::shared_runtime::{
     DeliveryMethod, DeliveryState, RecordDeliveryInput, ResolveContextRequest, TokenBudgetPreset,
-    compile_context_package, format_provider_delivery,
+    compile_context_package, format_provider_delivery, sync_workspace_native_sessions,
 };
 
 use super::runtime_cli::flag_val;
@@ -52,14 +52,28 @@ pub(crate) fn run_deliver(args: &[String]) -> ExitCode {
             }
         }
     };
-    let mut store = match ContextStore::open(&PathBuf::from(db), StoreConfig::for_app(ws_id)) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("store open failed: {e}");
-            return ExitCode::from(1);
-        }
-    };
+    let db_path = PathBuf::from(db);
+    let (mut store, can_write) =
+        match ContextStore::open(&db_path, StoreConfig::for_adapter(ws_id.clone()))
+            .or_else(|_| ContextStore::open(&db_path, StoreConfig::for_app(ws_id.clone())))
+        {
+            Ok(s) => (s, true),
+            Err(_) => match ContextStore::open_read_only(&db_path, ws_id) {
+                Ok(s) => (s, false),
+                Err(e) => {
+                    eprintln!("store open failed: {e}");
+                    return ExitCode::from(1);
+                }
+            },
+        };
     let now_ms = ContextClock::System.now_ms();
+    if can_write
+        && let Some(ws_root) = flag_val(args, "--workspace-root")
+        && let Err(err) =
+            sync_workspace_native_sessions(&mut store, std::path::Path::new(&ws_root), now_ms)
+    {
+        tracing::debug!(error = %err, "on-demand live session sync skipped");
+    }
     let bundle = match store.resolve_context(ResolveContextRequest {
         requesting_instance_id: instance_id.clone(),
         prompt,
@@ -82,18 +96,20 @@ pub(crate) fn run_deliver(args: &[String]) -> ExitCode {
         "session-start" => DeliveryMethod::SessionStartContext,
         _ => DeliveryMethod::LocalHelper,
     };
-    if let Err(err) = store.record_context_delivery(RecordDeliveryInput {
-        session_id: None,
-        instance_id,
-        provider_id,
-        delivery_method: method,
-        context_revision: pkg.workspace_revision,
-        delivery_state: DeliveryState::Delivered,
-        token_estimate: pkg.estimated_tokens,
-        source_refs: pkg.source_references.clone(),
-        delivered_ms: now_ms,
-    }) {
-        eprintln!("warning: delivery audit log failed: {err}");
+    if can_write
+        && let Err(err) = store.record_context_delivery(RecordDeliveryInput {
+            session_id: None,
+            instance_id,
+            provider_id,
+            delivery_method: method,
+            context_revision: pkg.workspace_revision,
+            delivery_state: DeliveryState::Delivered,
+            token_estimate: pkg.estimated_tokens,
+            source_refs: pkg.source_references.clone(),
+            delivered_ms: now_ms,
+        })
+    {
+        tracing::debug!(error = %err, "delivery audit log skipped in restricted mode");
     }
     if format == "json" {
         if let Ok(s) = serde_json::to_string_pretty(&pkg) {

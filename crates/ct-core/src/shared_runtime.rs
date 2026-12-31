@@ -15,6 +15,9 @@ mod registry_ops;
 pub mod resolver;
 mod session_ops;
 mod session_store;
+pub mod session_sync;
+mod session_sync_commit;
+mod session_sync_parse;
 pub mod sessions;
 pub mod sync;
 pub mod verification;
@@ -60,6 +63,7 @@ pub use resolver::{
     ResolvedContextCandidate, TimeRangeHint, parse_user_query,
 };
 pub use session_ops::{ForkSessionInput, SessionVerificationEvidence};
+pub use session_sync::{sync_workspace_native_sessions, sync_workspace_native_sessions_in};
 pub use sessions::{
     NativeIdentityStatus, ResumeSessionInput, RuntimeSessionRecord, StartSessionInput,
 };

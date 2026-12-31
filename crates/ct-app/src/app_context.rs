@@ -10,6 +10,7 @@ use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Window};
 
 use crate::app::CtTerminalApp;
+use crate::app_context_launch::build_agent_startup_cmd;
 use crate::home_view::{NewPaneSpec, PaneClosedCallback};
 use crate::nav::{ActivePopover, NavTabId};
 
@@ -47,31 +48,32 @@ pub(crate) fn make_shared_runtime() -> Arc<SharedStateRuntime> {
     Arc::new(host)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "registers a launched agent pane into the workspace shared runtime"
+)]
 fn register_runtime_agent(
     runtime: &SharedStateRuntime,
-    target: Option<&(
-        ct_core::context::WorkspaceId,
-        std::path::PathBuf,
-        ct_core::context::ThreadId,
-        String,
-    )>,
+    runtime_ws: Option<&(ct_core::context::WorkspaceId, std::path::PathBuf)>,
+    thread_id: Option<ct_core::context::ThreadId>,
     provider_id: Option<ProviderId>,
+    preallocated_instance: Option<AgentInstanceId>,
     terminal_key: &str,
     terminal_id: &str,
     display_name: &str,
 ) -> Result<(), ct_core::context::ContextError> {
-    let (Some((workspace_id, db_path, thread_id, _)), Some(provider_id)) = (target, provider_id)
-    else {
+    let (Some((workspace_id, db_path)), Some(provider_id)) = (runtime_ws, provider_id) else {
         return Ok(());
     };
-    let instance_id =
-        AgentInstanceId::parse(format!("ag_{}_{}", provider_id.as_str(), terminal_id))?;
+    let instance_id = match preallocated_instance {
+        Some(id) => id,
+        None => AgentInstanceId::parse(format!("ag_{}_{}", provider_id.as_str(), terminal_id))?,
+    };
     let agent_id = AgentId::parse(format!("agent_{}_{}", provider_id.as_str(), terminal_id))?;
     let terminal_id = terminal_id.to_string();
     let display_name = display_name.to_string();
     let workspace_id = workspace_id.clone();
     let db_path = db_path.clone();
-    let thread_id = thread_id.clone();
     let session_id = runtime.run_on_workspace(&workspace_id, &db_path, 512, move |store| {
         let now_ms = store.now_ms();
         store.register_agent_instance(RegisterAgentInstance {
@@ -81,8 +83,8 @@ fn register_runtime_agent(
             display_name,
             terminal_id: terminal_id.clone(),
             capabilities: Vec::new(),
-            permission_scope: AgentPermissionScope::ThreadShared,
-            runtime_status: AgentRuntimeStatus::Starting,
+            permission_scope: AgentPermissionScope::FullConversationShared,
+            runtime_status: AgentRuntimeStatus::Active,
             now_ms,
         })?;
         let session_id = SessionId::generate()?;
@@ -92,10 +94,13 @@ fn register_runtime_agent(
             provider_session_id: None,
             terminal_id,
             parent_session_id: None,
-            current_thread_id: Some(thread_id),
+            current_thread_id: thread_id,
             identity_status: NativeIdentityStatus::Unverified,
             started_at: now_ms,
         })?;
+        if let Err(err) = store.checkpoint_wal() {
+            tracing::debug!(error = %err, "wal checkpoint after agent register skipped");
+        }
         Ok(session_id)
     })?;
     if let Err(error) = runtime.track_managed_session(
@@ -148,14 +153,26 @@ impl CtTerminalApp {
         self.active_popover = ActivePopover::None;
         self.active_tab = NavTabId::Home;
         let ctx_target = self.agents_view.read(cx).active_context_launch_target(cx);
+        let runtime_ws = self
+            .agents_view
+            .read(cx)
+            .active_runtime_workspace(cx)
+            .or_else(|| {
+                ctx_target
+                    .as_ref()
+                    .map(|(ws_id, db, _, _)| (ws_id.clone(), db.clone()))
+            });
+        let launch_instance_id = runtime_ws
+            .as_ref()
+            .and_then(|_| AgentInstanceId::generate().ok());
         let is_agy_cmd = preset.command.trim() == "agy";
-        let startup_cmd = if preset.command.is_empty() {
-            None
-        } else if is_agy_cmd && ctx_target.is_some() {
-            Some("agy --no-server".to_string())
-        } else {
-            Some(preset.command.clone())
-        };
+        let startup_cmd = build_agent_startup_cmd(
+            &preset.id,
+            &preset.command,
+            runtime_ws.as_ref(),
+            &self.workspace_root,
+            launch_instance_id.as_ref(),
+        );
         let is_isolated_server = !is_agy_cmd
             || startup_cmd
                 .as_deref()
@@ -198,6 +215,7 @@ impl CtTerminalApp {
             let label_for_register = label.clone();
             cx.spawn(async move |_, cx| {
                 let thread_title = ctx_target.as_ref().map(|(_, _, _, t)| t.clone());
+                let thread_id = ctx_target.as_ref().map(|(_, _, tid, _)| tid.clone());
                 let res = cx
                     .background_executor()
                     .spawn(async move {
@@ -214,8 +232,10 @@ impl CtTerminalApp {
                         .map_err(|e| e.to_string())?;
                         register_runtime_agent(
                             &host,
-                            ctx_target.as_ref(),
+                            runtime_ws.as_ref(),
+                            thread_id,
                             prov,
+                            launch_instance_id,
                             &pane_key_for_session,
                             &pid_for_register,
                             &label_for_register,
