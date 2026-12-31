@@ -31,6 +31,7 @@ pub mod safety;
 pub mod safety_details;
 pub mod schema;
 pub mod schema_ddl;
+pub mod schema_ddl_conversation;
 pub mod schema_ddl_runtime;
 pub mod search_fts;
 pub mod search_norm;
@@ -95,9 +96,9 @@ pub use handoff::{
 };
 pub use host::SharedStateRuntime;
 pub use identity::{
-    AgentId, AgentInstanceId, AppRunId, ConnectionId, ConversationIdentity, ConversationKey,
-    EntryId, EvidenceLevel, GrantId, OperationKey, PaneGeneration, ProviderId, SeriesId, SessionId,
-    StoreEpoch, ThreadId, WindowId, WorkspaceId,
+    AgentId, AgentInstanceId, AppRunId, ConnectionId, ConversationId, ConversationIdentity,
+    ConversationKey, EntryId, EvidenceLevel, GrantId, MessageId, OperationKey, PaneGeneration,
+    ProviderId, SeriesId, SessionId, StoreEpoch, ThreadId, WindowId, WorkspaceId,
 };
 pub use maintenance::{delete_workspace_storage, quarantine_corrupt_db, restore_verified_backup};
 pub use policy::{

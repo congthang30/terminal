@@ -1,7 +1,7 @@
 # Thiết kế database cho Shared State Runtime
 
-**Schema hiện tại:** v6 (`ct-core/src/context/schema.rs`), R13 thêm bảng agent/session cộng thêm.
-**R12:** không thay đổi schema hay database người dùng; R13 v5→v6 chỉ tạo bảng mới và giữ dữ liệu cũ.
+**Schema hiện tại:** v7 (`ct-core/src/context/schema.rs`), R14 thêm bảng conversation/message/revision/capture receipt cộng thêm.
+**R12:** không thay đổi schema hay database người dùng; R13 v5→v6 và R14 v6→v7 đều chỉ thêm bảng/index, giữ nguyên dữ liệu cũ.
 
 ## Nguồn chuẩn hiện tại
 
@@ -18,13 +18,16 @@ Mỗi workspace dùng một SQLite database tại `contexts/<opaque-workspace-id
 | `thread_summary_cache`, `entry_fts` | Derived summary và lexical index | Có thể dựng lại; purge theo permission/deletion |
 | `auto_publish_policy` | Explicit provider policy/consent | Canonical permission configuration, giữ đến khi thay model có migration |
 | `agent_registry`, `agent_instance`, `runtime_session` | Provider-independent agent, instance và native-session identity | Canonical in v6; unknown identity remains `unverified` |
+| `conversation`, `conversation_message`, `message_revision` | Exact captured conversation content, stable message order and immutable body revisions | Canonical in v7; raw body is stored once per revision |
+| `capture_receipt` | Provider/session-scoped source event idempotency | Canonical capture receipt; no content duplication |
 
-Schema hiện tại **không có** full conversation/message/event records. Không được diễn giải `entry` hay `change_notice` thành transcript. `permission_scope_json` là metadata cấu hình của instance; quyền đọc/ghi thực tế vẫn do grant/policy hiện hành kiểm tra, không tự cấp quyền.
+Schema hiện tại có conversation/message storage, nhưng **chưa có provider adapter production nào** chứng minh automatic full transcript capture. Không được diễn giải `entry` hay `change_notice` thành transcript. `permission_scope_json` là metadata cấu hình của instance; quyền đọc/ghi thực tế vẫn do grant/policy hiện hành kiểm tra, không tự cấp quyền. Shared conversation creation từ chối session unverified; private synthetic capture được phép để kiểm tra persistence.
 
 ## Đích dữ liệu theo milestone
 
 - R13: agent instance/native session identity và terminal mapping; phân biệt `provider_id`, `agent_id`, `instance_id`, `session_id`, `workspace_id`. Hạn chế khóa trùng nếu record hiện có làm cùng nhiệm vụ.
 - R14: conversation/message và message revision với exact body, role, ordering, provider/session/workspace, source event ID, capture method/confidence và delivery state. Chỉ một canonical copy của nội dung; FTS/cache tham chiếu message ID.
+- R14 implementation: `ContextStore::create_conversation` và `capture_conversation_message` nằm dưới `ct-core/src/shared_runtime/conversations/`; raw body giữ nguyên sau secret scan, mỗi revision lưu body một lần, duplicate event nhận lại receipt hiện có, và final không thể lùi về partial/interrupted.
 - R16: durable event store chỉ cho state transitions cần replay. Conversation body không bị nhúng lặp trong event và entity row; event giữ reference/message ID và metadata cần thiết.
 - R17+: graph edges trỏ tới canonical entity IDs. Relation không tự sao chép source text.
 
@@ -39,4 +42,4 @@ Các tên trên là candidate logical entities, chưa phải lệnh tạo toàn 
 5. Với DB không tương thích/phiên bản mới hơn, fail closed; không tạo database rỗng thay thế. Giữ DB gốc và backup cho recovery.
 6. Nếu migration thành công nhưng app khởi động lỗi, recovery chỉ restore verified backup khi writer connections đã đóng; invalidate cache/grants/cursors nếu epoch bị rotate.
 
-R13 v5→v6 migration chạy trong schema transaction hiện có; regression test dựng schema v5-compatible từ DB synthetic có historical entry, migrate lên v6, xác nhận exact entry, hai Codex instance và session state còn nguyên. Native identity được khởi tạo unverified; API từ chối `verified` nếu adapter chưa cung cấp evidence path. Reopen cùng provider session ID chỉ qua API resume exact-match; app khởi tạo terminal session unverified trong workspace/thread được cấp quyền.
+R13 v5→v6 migration chạy trong schema transaction hiện có; regression test dựng schema v5-compatible từ DB synthetic có historical entry, migrate lên v6, xác nhận exact entry, hai Codex instance và session state còn nguyên. R14 v6→v7 thêm các bảng conversation trong cùng migration transaction và chuỗi migration v5→v7 được kiểm tra bằng synthetic database. Native identity được khởi tạo unverified; API từ chối `verified` nếu adapter chưa cung cấp evidence path. Reopen cùng provider session ID chỉ qua API resume exact-match; app khởi tạo terminal session unverified trong workspace/thread được cấp quyền.

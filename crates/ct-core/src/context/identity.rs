@@ -105,6 +105,8 @@ define_id_type!(WindowId, "window_id", "win", 8);
 define_id_type!(AgentInstanceId, "agent_instance_id", "ag", 12);
 define_id_type!(AgentId, "agent_id", "agent", 12);
 define_id_type!(SessionId, "session_id", "ses", 12);
+define_id_type!(ConversationId, "conversation_id", "cv", 12);
+define_id_type!(MessageId, "message_id", "msg", 12);
 define_id_type!(ConnectionId, "connection_id", "conn", 12);
 define_id_type!(ConversationKey, "conversation_key", "conv", 16);
 define_id_type!(ThreadId, "thread_id", "thr", 10);

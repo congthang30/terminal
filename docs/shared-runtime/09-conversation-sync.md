@@ -1,0 +1,42 @@
+# Đồng bộ conversation và capture R14
+
+## Trạng thái
+
+R14 bổ sung schema v7 và API capture provider-independent trong Shared State Runtime. Hiện chưa có adapter native provider nào gọi API này từ luồng CLI thật. Synthetic integration tests kiểm tra persistence/idempotency; kết quả đó không được tính là TEST B hay production provider support.
+
+## Luồng dữ liệu hiện thực
+
+```mermaid
+sequenceDiagram
+    participant P as Provider Adapter (chưa nối production)
+    participant R as Shared State Runtime / ContextStore
+    participant DB as SQLite v7
+    P->>R: CaptureMessageInput
+    R->>R: validate identity, scope, secret patterns
+    R->>DB: immediate transaction: message + revision + receipt
+    DB-->>R: committed revision
+    R-->>P: CapturedMessageRecord
+```
+
+Conversation thuộc một workspace, session và provider. Message có sequence ổn định theo conversation; body nằm trong `message_revision` để giữ các lần cập nhật partial/final/edit. `capture_receipt` dedupe theo provider + session + source event ID. Event replay cùng message/body/state trả cùng revision; reuse event ID với nội dung khác bị conflict.
+
+## Completion và identity
+
+- `partial` không đại diện completed response.
+- Event final tạo revision mới cho cùng message ID.
+- Message final không thể bị event đến trễ hạ về `partial` hoặc `interrupted`.
+- `edited` và `superseded` là revision mới, không ghi đè body cũ.
+- Session identity mặc định `unverified`. Conversation sharing ngoài `private` bị từ chối khi provider/session identity chưa được xác minh bằng adapter evidence.
+- Capture giữ exact body/Unicode sau conservative secret scan. Nếu secret pattern xuất hiện, toàn event bị từ chối; dữ liệu không bị lặng lẽ cắt hoặc thay thế.
+
+## Giới hạn hiện tại
+
+- Chưa có API truy vấn lịch sử conversation dành cho Context Resolver; việc đó thuộc retrieval/sync milestone kế tiếp.
+- Chưa có adapter chuyển hook, native session file hay structured stream của Codex, Claude, Gemini hoặc Agy vào capture API.
+- Không có bằng chứng nào ở đây cho việc giữ nguyên native TUI hoặc tự động inject context.
+- Terminal output parsing vẫn disabled by default và không được coi là source of truth.
+- Permission enforcement cho việc truy vấn shared conversation, retention và deletion cần hoàn thiện trước khi mở dữ liệu tới agent khác.
+
+## Kiểm thử
+
+`crates/ct-core/tests/conversation_capture.rs` dùng message tổng hợp để xác nhận exact Unicode text, partial → final revision, event idempotency, final-state guard, secret rejection và từ chối tạo shared conversation từ unverified session. `runtime_database_migration.rs` kiểm tra nâng schema tổng hợp mà không làm mất dữ liệu v5. Đây là storage/capture-engine tests, không phải native provider E2E.
