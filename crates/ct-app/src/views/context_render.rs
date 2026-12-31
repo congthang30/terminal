@@ -4,6 +4,7 @@ use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
 use crate::views::context_access_panel::render_access_panel;
+use crate::views::context_inbox::render_inbox_panel;
 use crate::views::context_panels::{render_manual_share_panel, render_preview_pane};
 use crate::views::context_timeline::{render_entries_column, render_threads_sidebar};
 use crate::views::context_view::{ContextPanelView, ContextSubPanel};
@@ -58,6 +59,7 @@ pub(crate) fn render_context_panel(
             render_manual_share_panel(view, theme, cx).into_any_element()
         }
         ContextSubPanel::Access => render_access_panel(view, theme, cx).into_any_element(),
+        ContextSubPanel::Inbox => render_inbox_panel(view, theme, cx).into_any_element(),
     };
     let mut root = div()
         .flex()
@@ -178,6 +180,16 @@ fn render_context_toolbar(
                     theme,
                     cx.listener(|this, _, _, cx| {
                         this.sub_panel = ContextSubPanel::Access;
+                        cx.notify();
+                    }),
+                ))
+                .child(ctx_btn(
+                    "ctx-tab-inbox",
+                    format!("Inbox ({})", view.tasks.len()),
+                    view.sub_panel == ContextSubPanel::Inbox,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.sub_panel = ContextSubPanel::Inbox;
                         cx.notify();
                     }),
                 ))

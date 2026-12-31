@@ -8,6 +8,7 @@ pub mod entry;
 pub mod error;
 pub mod export;
 pub mod git_evidence;
+pub mod handoff;
 pub mod identity;
 pub mod maintenance;
 pub mod policy;
@@ -22,6 +23,10 @@ pub mod store;
 pub mod store_evidence;
 pub mod store_grants;
 pub mod store_grants_row;
+pub mod store_handoff;
+pub mod store_handoff_finish;
+pub mod store_handoff_ops;
+pub mod store_handoff_row;
 pub mod store_publish;
 pub mod store_publish_validate;
 pub mod store_read;
@@ -51,6 +56,10 @@ pub use export::ExportResult;
 pub use git_evidence::{
     GitRepoIdentity, SnapshotDelta, WorktreeInfo, compute_snapshot_delta,
     is_review_stale_against_snapshot, list_existing_worktrees, probe_git_identity,
+};
+pub use handoff::{
+    AgentTask, CreateTaskInput, DEFAULT_TASK_LEASE_MS, DEFAULT_TASK_OFFER_TTL_MS,
+    MAX_HANDOFF_DEPTH, TaskEvent, TaskPriority, TaskStatus,
 };
 pub use identity::{
     AgentInstanceId, AppRunId, ConnectionId, ConversationIdentity, ConversationKey, EntryId,

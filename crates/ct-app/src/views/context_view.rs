@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use ct_core::config_types::SavedContextState;
 use ct_core::context::{
-    Actor, ContextClock, ContextStore, EntryKind, EntryMeta, EntryRef, EntryVersionSummary,
-    GrantBinding, ReadOutput, StoreConfig, ThreadId, ThreadRecord, WorkspaceId, WorkspaceRegistry,
+    Actor, AgentTask, ContextClock, ContextStore, EntryKind, EntryMeta, EntryRef,
+    EntryVersionSummary, GrantBinding, ReadOutput, StoreConfig, ThreadId, ThreadRecord,
+    WorkspaceId, WorkspaceRegistry,
 };
 use ct_core::views::agents_monitor::AgentPaneSnapshot;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -22,6 +23,7 @@ pub enum ContextSubPanel {
     Timeline,
     ManualShare,
     Access,
+    Inbox,
 }
 
 pub struct ContextPanelView {
@@ -45,6 +47,7 @@ pub struct ContextPanelView {
     pub(crate) series_history: Vec<EntryVersionSummary>,
     pub(crate) pending_delete_id: Option<String>,
     pub(crate) grants: Vec<GrantBinding>,
+    pub(crate) tasks: Vec<AgentTask>,
     pub(crate) active_panes: Vec<AgentPaneSnapshot>,
     pub(crate) share_kind: EntryKind,
     pub(crate) status_notice: Option<String>,
@@ -53,6 +56,8 @@ pub struct ContextPanelView {
     pub(crate) search_input: Entity<InlineTextField>,
     pub(crate) share_title_input: Entity<InlineTextField>,
     pub(crate) share_body_input: Entity<InlineTextField>,
+    pub(crate) inbox_target_input: Entity<InlineTextField>,
+    pub(crate) inbox_desc_input: Entity<InlineTextField>,
     pub(crate) theme: ThemeTokens,
     pub(crate) on_pull_selection: PullSelectionCallback,
     pub(crate) on_state_changed: ContextStateDirtyCallback,
@@ -74,46 +79,21 @@ impl ContextPanelView {
         on_pane_badge: PaneBadgeCallback,
         cx: &mut Context<Self>,
     ) -> Self {
-        let new_thread_input = cx.new(|cx| {
-            InlineTextField::new(
-                "ctx-new-thread",
-                "New thread title...",
-                theme.clone(),
-                None,
-                None,
-                cx,
-            )
-        });
-        let search_input = cx.new(|cx| {
-            InlineTextField::new(
-                "ctx-search",
-                "Search title, summary, tags...",
-                theme.clone(),
-                None,
-                None,
-                cx,
-            )
-        });
-        let share_title_input = cx.new(|cx| {
-            InlineTextField::new(
-                "ctx-share-title",
-                "Entry title (optional)...",
-                theme.clone(),
-                None,
-                None,
-                cx,
-            )
-        });
-        let share_body_input = cx.new(|cx| {
-            InlineTextField::new(
-                "ctx-share-body",
-                "Content to share (or Pull Selection)...",
-                theme.clone(),
-                None,
-                None,
-                cx,
-            )
-        });
+        let make_field = |id: &str, ph: &str, cx: &mut Context<Self>| {
+            let t = theme.clone();
+            let (id_s, ph_s) = (id.to_string(), ph.to_string());
+            cx.new(|cx| InlineTextField::new(id_s, ph_s, t, None, None, cx))
+        };
+        let new_thread_input = make_field("ctx-new-thread", "New thread title...", cx);
+        let search_input = make_field("ctx-search", "Search title, summary, tags...", cx);
+        let share_title_input = make_field("ctx-share-title", "Entry title (optional)...", cx);
+        let share_body_input = make_field(
+            "ctx-share-body",
+            "Content to share (or Pull Selection)...",
+            cx,
+        );
+        let inbox_target_input = make_field("ctx-inbox-target", "Target (e.g. agy-01)...", cx);
+        let inbox_desc_input = make_field("ctx-inbox-desc", "Handoff task description...", cx);
         let is_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
         let default_thread_id = saved
             .as_ref()
@@ -141,6 +121,7 @@ impl ContextPanelView {
             series_history: Vec::new(),
             pending_delete_id: None,
             grants: Vec::new(),
+            tasks: Vec::new(),
             active_panes: Vec::new(),
             share_kind: EntryKind::Requirement,
             status_notice: None,
@@ -149,6 +130,8 @@ impl ContextPanelView {
             search_input,
             share_title_input,
             share_body_input,
+            inbox_target_input,
+            inbox_desc_input,
             theme,
             on_pull_selection,
             on_state_changed,
@@ -169,6 +152,10 @@ impl ContextPanelView {
         self.share_title_input
             .update(cx, |f, cx| f.set_theme(theme.clone(), cx));
         self.share_body_input
+            .update(cx, |f, cx| f.set_theme(theme.clone(), cx));
+        self.inbox_target_input
+            .update(cx, |f, cx| f.set_theme(theme.clone(), cx));
+        self.inbox_desc_input
             .update(cx, |f, cx| f.set_theme(theme, cx));
         cx.notify();
     }
@@ -201,6 +188,7 @@ impl ContextPanelView {
         self.selected_entry = None;
         self.series_history.clear();
         self.grants.clear();
+        self.tasks.clear();
         self.error_notice = None;
         self.status_notice = None;
         if self.is_enabled {

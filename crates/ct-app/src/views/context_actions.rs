@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use ct_core::context::{
-    EntryMeta, EntryRef, EntryVersionSummary, GrantBinding, ProviderId, ReadInput, ReadOutput,
-    SearchInput, ThreadId, ThreadRecord, WorkspaceId,
+    AgentTask, EntryMeta, EntryRef, EntryVersionSummary, GrantBinding, ProviderId, ReadInput,
+    ReadOutput, SearchInput, ThreadId, ThreadRecord, WorkspaceId,
 };
 use gpui::Context;
 
@@ -16,6 +16,7 @@ pub(crate) struct WorkspaceContextSnapshot {
     pub selected_thread: Option<ThreadId>,
     pub entries: Vec<EntryMeta>,
     pub grants: Vec<GrantBinding>,
+    pub tasks: Vec<AgentTask>,
 }
 
 impl ContextPanelView {
@@ -106,6 +107,11 @@ impl ContextPanelView {
                         Vec::new()
                     };
                     let grants = store.list_active_grants().map_err(|e| e.to_string())?;
+                    let tasks = if let Some(ref tid) = selected_thread {
+                        store.list_tasks(tid).map_err(|e| e.to_string())?
+                    } else {
+                        Vec::new()
+                    };
                     let revision = store.workspace_state().map_or(0, |s| s.current_revision);
                     Ok::<WorkspaceContextSnapshot, String>(WorkspaceContextSnapshot {
                         workspace_id: ws_id,
@@ -115,6 +121,7 @@ impl ContextPanelView {
                         selected_thread,
                         entries,
                         grants,
+                        tasks,
                     })
                 })
                 .await;
@@ -132,6 +139,7 @@ impl ContextPanelView {
                         v.selected_thread_id = snap.selected_thread;
                         v.entries = snap.entries;
                         v.grants = snap.grants;
+                        v.tasks = snap.tasks;
                         v.error_notice = None;
                     }
                     Err(msg) => v.error_notice = Some(msg),

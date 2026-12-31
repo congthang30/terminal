@@ -1,0 +1,226 @@
+use rusqlite::TransactionBehavior;
+
+use crate::context::error::{ContextError, map_sqlite_error};
+use crate::context::handoff::{AgentTask, DEFAULT_TASK_LEASE_MS, TaskStatus};
+use crate::context::identity::generate_opaque_id;
+use crate::context::policy::Actor;
+use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
+use crate::context::store_handoff_row::{load_task_by_id, record_task_event_tx};
+
+impl ContextStore {
+    pub fn dispatch_task(
+        &mut self,
+        actor: &Actor,
+        task_id: &str,
+        expected_revision: i64,
+    ) -> Result<AgentTask, ContextError> {
+        if !actor.is_human() {
+            return Err(ContextError::denied("only user may dispatch task offers"));
+        }
+        self.transition_task_simple(
+            actor,
+            task_id,
+            expected_revision,
+            TaskStatus::Draft,
+            TaskStatus::Pending,
+            None,
+        )
+    }
+
+    pub fn accept_task(
+        &mut self,
+        actor: &Actor,
+        task_id: &str,
+        expected_revision: i64,
+        lease_ms: Option<i64>,
+    ) -> Result<AgentTask, ContextError> {
+        let lease_ttl = lease_ms.unwrap_or(DEFAULT_TASK_LEASE_MS);
+        if lease_ttl <= 0 {
+            return Err(ContextError::invalid("lease ttl must be positive"));
+        }
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let task = load_task_by_id(&tx, task_id)?;
+        if !actor.is_human() && task.target_principal != actor.principal() {
+            return Err(ContextError::denied("actor is not target of this task"));
+        }
+        if task.expires_ms <= now_ms {
+            return Err(ContextError::stale_version("task offer expired"));
+        }
+        if task.status != TaskStatus::Pending || task.revision != expected_revision {
+            return Err(ContextError::conflict("task revision or status mismatch"));
+        }
+        let next_token = task.active_fencing_token + 1;
+        let lease_until = now_ms.saturating_add(lease_ttl);
+        let attempt_id = generate_opaque_id("att", 10)?;
+        let rev = allocate_revision_tx(&tx)?;
+
+        let updated = tx
+            .execute(
+                "UPDATE agent_task
+                 SET status='accepted', revision=revision+1, active_fencing_token=?1,
+                     lease_expires_ms=?2, updated_revision=?3
+                 WHERE id=?4 AND status='pending' AND revision=?5",
+                rusqlite::params![next_token, lease_until, rev, task_id, expected_revision],
+            )
+            .map_err(map_sqlite_error)?;
+        if updated != 1 {
+            return Err(ContextError::conflict("concurrent task accept lost CAS"));
+        }
+        tx.execute(
+            "INSERT INTO task_attempt(id,task_id,owner_principal,fencing_token,is_active,lease_expires_ms,created_ms)
+             VALUES(?1,?2,?3,?4,1,?5,?6)",
+            rusqlite::params![
+                attempt_id,
+                task_id,
+                actor.principal(),
+                next_token,
+                lease_until,
+                now_ms
+            ],
+        )
+        .map_err(map_sqlite_error)?;
+        record_task_event_tx(
+            &tx,
+            task_id,
+            actor.principal(),
+            Some(TaskStatus::Pending),
+            TaskStatus::Accepted,
+            next_token,
+            None,
+            now_ms,
+            rev,
+        )?;
+        emit_notice_tx(
+            &tx,
+            rev,
+            0,
+            Some(task.thread_id.as_str()),
+            task_id,
+            "task_accepted",
+        )?;
+        let out = load_task_by_id(&tx, task_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(out)
+    }
+
+    pub fn start_task_work(
+        &mut self,
+        actor: &Actor,
+        task_id: &str,
+        fencing_token: i64,
+    ) -> Result<AgentTask, ContextError> {
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let task = load_task_by_id(&tx, task_id)?;
+        validate_active_fencing(&task, actor, fencing_token, now_ms)?;
+        if !task.status.can_transition_to(TaskStatus::Working) {
+            return Err(ContextError::conflict("invalid transition to working"));
+        }
+        let rev = allocate_revision_tx(&tx)?;
+        tx.execute(
+            "UPDATE agent_task SET status='working', revision=revision+1, updated_revision=?1
+             WHERE id=?2 AND active_fencing_token=?3",
+            rusqlite::params![rev, task_id, fencing_token],
+        )
+        .map_err(map_sqlite_error)?;
+        record_task_event_tx(
+            &tx,
+            task_id,
+            actor.principal(),
+            Some(task.status),
+            TaskStatus::Working,
+            fencing_token,
+            None,
+            now_ms,
+            rev,
+        )?;
+        emit_notice_tx(
+            &tx,
+            rev,
+            0,
+            Some(task.thread_id.as_str()),
+            task_id,
+            "task_working",
+        )?;
+        let out = load_task_by_id(&tx, task_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(out)
+    }
+
+    pub fn block_task(
+        &mut self,
+        actor_principal: &str,
+        task_id: &str,
+        reason: &str,
+    ) -> Result<AgentTask, ContextError> {
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let task = load_task_by_id(&tx, task_id)?;
+        if !task.status.can_transition_to(TaskStatus::Blocked) {
+            return Err(ContextError::conflict("cannot block task in current state"));
+        }
+        let rev = allocate_revision_tx(&tx)?;
+        tx.execute(
+            "UPDATE task_attempt SET is_active=0 WHERE task_id=?1 AND is_active=1",
+            rusqlite::params![task_id],
+        )
+        .map_err(map_sqlite_error)?;
+        tx.execute(
+            "UPDATE agent_task
+             SET status='blocked', revision=revision+1, lease_expires_ms=NULL, updated_revision=?1
+             WHERE id=?2",
+            rusqlite::params![rev, task_id],
+        )
+        .map_err(map_sqlite_error)?;
+        record_task_event_tx(
+            &tx,
+            task_id,
+            actor_principal,
+            Some(task.status),
+            TaskStatus::Blocked,
+            task.active_fencing_token,
+            Some(reason),
+            now_ms,
+            rev,
+        )?;
+        emit_notice_tx(
+            &tx,
+            rev,
+            0,
+            Some(task.thread_id.as_str()),
+            task_id,
+            "task_blocked",
+        )?;
+        let out = load_task_by_id(&tx, task_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(out)
+    }
+}
+
+pub(crate) fn validate_active_fencing(
+    task: &AgentTask,
+    actor: &Actor,
+    fencing_token: i64,
+    now_ms: i64,
+) -> Result<(), ContextError> {
+    if !actor.is_human() && task.target_principal != actor.principal() {
+        return Err(ContextError::denied("actor does not own this task"));
+    }
+    if task.active_fencing_token != fencing_token {
+        return Err(ContextError::stale_version("fencing token mismatch"));
+    }
+    if task.lease_expires_ms.is_none_or(|exp| exp <= now_ms) {
+        return Err(ContextError::stale_version("task lease expired"));
+    }
+    Ok(())
+}

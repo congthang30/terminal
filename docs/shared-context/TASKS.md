@@ -9,15 +9,15 @@
 | Metric | Value |
 | --- | --- |
 | Total tasks | 122 |
-| Completed (`DONE`) | 84 |
-| Remaining (`TODO` / `IN PROGRESS`) | 34 |
+| Completed (`DONE`) | 97 |
+| Remaining (`TODO` / `IN PROGRESS`) | 21 |
 | Blocked (`BLOCKED`) | 0 |
 | Not verified (`NOT VERIFIED`) | 3 |
 | Deferred / Unsupported (`DEFERRED` / `NOT APPLICABLE`) | 1 |
-| Progress (`DONE / Total`) | 68.9% |
-| Current milestone | R8.2 |
-| Current task | R8.2-001 |
-| Next executable task | R8.2-001 (Handoff 12-state machine, SQLite v3 migration, CAS accept/lease/fencing, Agent Inbox UI) |
+| Progress (`DONE / Total`) | 79.5% |
+| Current milestone | R9.x |
+| Current task | R9.0-001 |
+| Next executable task | R9.0-001 (Provider-specific Auto Publish framework + R9.1 Codex, R9.2 Claude, R9.3 Agy UNSUPPORTED, R9.4 Gemini) |
 
 ## Milestone Breakdown
 
@@ -28,8 +28,8 @@
 | **R7.2** | Shared Context UI (`9 · Agents` + Pane Header) | 15 | 15 | 0 | 0 | DONE |
 | **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 17 | 1 (`NOT VERIFIED`) | 0 | DONE (LOCAL) |
 | **R8.1** | Git Evidence & Advisory File Claims | 11 | 11 | 0 | 0 | DONE |
-| **R8.2** | Task Management & Agent Handoff | 13 | 0 | 0 | 13 | IN PROGRESS |
-| **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 0 | 0 | 14 | TODO |
+| **R8.2** | Task Management & Agent Handoff | 13 | 13 | 0 | 0 | DONE |
+| **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 0 | 0 | 14 | IN PROGRESS |
 | **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 0 | 0 | 8 | TODO |
 
 ---
@@ -160,19 +160,19 @@
 
 | ID | Title | Prio | Deps | Files | Requirements & Acceptance | Tests / Evidence | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R8.2-001 | Handoff task domain model & 12-state transition table (`handoff.rs`) | P0 | R8.1-011 | `crates/ct-core/src/context/handoff.rs` | States: `Draft`, `Pending`, `Accepted`, `Working`, `Blocked`, `Completed`, `Failed`, `Rejected`, `Cancelled`, `Expired`, `Verified`, `Disputed`; strict transition validator | Exhaustive valid & invalid transition tests | TODO | - |
-| R8.2-002 | SQLite schema migration v3 for tasks, attempts, leases & fencing | P0 | R8.2-001 | `crates/ct-core/src/context/schema.rs`, `store_handoff.rs` | Tables `agent_task`, `task_attempt`, `task_event`; partial unique index enforcing at most ONE active attempt per task; monotonic `fencing_token` | Migration v2 -> v3 & uniqueness constraint tests | TODO | - |
-| R8.2-003 | Create Draft, Dispatch Pending & pinned context/artifact refs | P0 | R8.2-002 | `crates/ct-core/src/context/store_handoff.rs` | Task offer with source, target provider/instance, thread, description, priority, pinned context & snapshot refs, expected output, acceptance criteria, TTL | Create/dispatch & ref pinning tests | TODO | - |
-| R8.2-004 | Conditional CAS accept, start Working, lease & fencing token | P0 | R8.2-003 | `crates/ct-core/src/context/store_handoff.rs` | Only authorized target accepts via CAS on `(status, revision)`; allocate lease + `fencing_token`; concurrent second receiver rejected with `CONFLICT` | Concurrent dual-receiver CAS race test | TODO | - |
-| R8.2-005 | Duplicate handoff protection, hop depth limit & cycle detection | P0 | R8.2-003 | `crates/ct-core/src/context/handoff.rs`, `store_handoff.rs` | Dedupe via idempotency key; enforce `MAX_HANDOFF_DEPTH` (5); detect cycles on `(task_lineage, pinned_refs, target)` | Duplicate, depth-limit, and cycle tests | TODO | - |
-| R8.2-006 | Lease expiration, agent disconnect & pane closure -> Blocked | P0 | R8.2-004 | `crates/ct-core/src/context/store_handoff.rs` | Expired lease / pane close / disconnect transitions `Accepted`/`Working` -> `Blocked` (never auto-completed, never auto-reassigned on restart) | Disconnect, pane-close, lease-expiry tests | TODO | - |
-| R8.2-007 | Complete with evidence, Human Verification (`Verified`/`Disputed`) & follow-up | P0 | R8.2-004 | `crates/ct-core/src/context/store_handoff.rs` | Target completes with pinned result entry/snapshot; explicit user verification transitions `Completed -> Verified` or `Disputed`; retry requires new lineage offer | Verification & follow-up lineage tests | TODO | - |
-| R8.2-008 | Cancel request vs confirmed stop & stale task detection | P0 | R8.2-004 | `crates/ct-core/src/context/store_handoff.rs` | Distinguish cancellation requested vs confirmed stop; flag task stale when pinned refs are superseded/deleted | Cancel & stale task tests | TODO | - |
-| R8.2-009 | Lost-ACK reconciliation & reconnect after assignment | P0 | R8.2-004 | `crates/ct-core/tests/context_handoff.rs` | Verify lost-ACK accept/complete reconciliation with fencing token; agent reconnect sees assigned task without duplicating attempt | Recovery tests (#45–48) | TODO | - |
-| R8.2-010 | Verify zero auto-Enter, zero PTY paste-as-accept, zero idle-as-complete | P0 | R8.2-007 | `crates/ct-core/tests/context_handoff.rs` | Explicit invariant tests confirming Manual/Assisted mode never executes tasks or sends Enter; tab `5 · Tasks` untouched | Invariant tests PASS | TODO | - |
-| R8.2-011 | Agent Inbox UI inside `9 · Agents` (`agents_inbox.rs`) | P0 | R8.2-007, R7.2-004 | `crates/ct-app/src/views/agents_inbox.rs`, `agents_view.rs`, `agents_render.rs` | View tasks by status, Create/Assign handoff form, Dispatch, Accept/Block/Cancel, Verify/Dispute buttons, lineage history | UI wiring + `scripts/check.sh` | TODO | - |
-| R8.2-012 | Link handoff tasks to Context Timeline & Evidence Snapshots | P1 | R8.2-011 | `crates/ct-app/src/views/agents_inbox.rs` | Display pinned refs, attached snapshot status, click to inspect result in Context Preview | UI integration verified | TODO | - |
-| R8.2-013 | R8.2 full handoff integration & regression test suite | P0 | R8.2-011 | `crates/ct-core/tests/context_handoff.rs` | All handoff edge cases, concurrent CAS, fencing rejection, cycle/duplicate, pane close | Full R8.2 tests + `scripts/check.sh` green | TODO | - |
+| R8.2-001 | Handoff task domain model & 12-state transition table (`handoff.rs`) | P0 | R8.1-011 | `crates/ct-core/src/context/handoff.rs` | States: `Draft`, `Pending`, `Accepted`, `Working`, `Blocked`, `Completed`, `Failed`, `Rejected`, `Cancelled`, `Expired`, `Verified`, `Disputed`; strict transition validator | Exhaustive valid & invalid transition tests | DONE | r8.2 |
+| R8.2-002 | SQLite schema migration v3 for tasks, attempts, leases & fencing | P0 | R8.2-001 | `crates/ct-core/src/context/schema.rs`, `store_handoff.rs` | Tables `agent_task`, `task_attempt`, `task_event`; partial unique index enforcing at most ONE active attempt per task; monotonic `fencing_token` | Migration v2 -> v3 & uniqueness constraint tests | DONE | r8.2 |
+| R8.2-003 | Create Draft, Dispatch Pending & pinned context/artifact refs | P0 | R8.2-002 | `crates/ct-core/src/context/store_handoff.rs` | Task offer with source, target provider/instance, thread, description, priority, pinned context & snapshot refs, expected output, acceptance criteria, TTL | Create/dispatch & ref pinning tests | DONE | r8.2 |
+| R8.2-004 | Conditional CAS accept, start Working, lease & fencing token | P0 | R8.2-003 | `crates/ct-core/src/context/store_handoff.rs` | Only authorized target accepts via CAS on `(status, revision)`; allocate lease + `fencing_token`; concurrent second receiver rejected with `CONFLICT` | Concurrent dual-receiver CAS race test | DONE | r8.2 |
+| R8.2-005 | Duplicate handoff protection, hop depth limit & cycle detection | P0 | R8.2-003 | `crates/ct-core/src/context/handoff.rs`, `store_handoff.rs` | Dedupe via idempotency key; enforce `MAX_HANDOFF_DEPTH` (5); detect cycles on `(task_lineage, pinned_refs, target)` | Duplicate, depth-limit, and cycle tests | DONE | r8.2 |
+| R8.2-006 | Lease expiration, agent disconnect & pane closure -> Blocked | P0 | R8.2-004 | `crates/ct-core/src/context/store_handoff.rs` | Expired lease / pane close / disconnect transitions `Accepted`/`Working` -> `Blocked` (never auto-completed, never auto-reassigned on restart) | Disconnect, pane-close, lease-expiry tests | DONE | r8.2 |
+| R8.2-007 | Complete with evidence, Human Verification (`Verified`/`Disputed`) & follow-up | P0 | R8.2-004 | `crates/ct-core/src/context/store_handoff.rs` | Target completes with pinned result entry/snapshot; explicit user verification transitions `Completed -> Verified` or `Disputed`; retry requires new lineage offer | Verification & follow-up lineage tests | DONE | r8.2 |
+| R8.2-008 | Cancel request vs confirmed stop & stale task detection | P0 | R8.2-004 | `crates/ct-core/src/context/store_handoff.rs` | Distinguish cancellation requested vs confirmed stop; flag task stale when pinned refs are superseded/deleted | Cancel & stale task tests | DONE | r8.2 |
+| R8.2-009 | Lost-ACK reconciliation & reconnect after assignment | P0 | R8.2-004 | `crates/ct-core/tests/context_handoff.rs` | Verify lost-ACK accept/complete reconciliation with fencing token; agent reconnect sees assigned task without duplicating attempt | Recovery tests (#45–48) | DONE | r8.2 |
+| R8.2-010 | Verify zero auto-Enter, zero PTY paste-as-accept, zero idle-as-complete | P0 | R8.2-007 | `crates/ct-core/tests/context_handoff.rs` | Explicit invariant tests confirming Manual/Assisted mode never executes tasks or sends Enter; tab `5 · Tasks` untouched | Invariant tests PASS | DONE | r8.2 |
+| R8.2-011 | Agent Inbox UI inside `9 · Agents` (`agents_inbox.rs`) | P0 | R8.2-007, R7.2-004 | `crates/ct-app/src/views/agents_inbox.rs`, `agents_view.rs`, `agents_render.rs` | View tasks by status, Create/Assign handoff form, Dispatch, Accept/Block/Cancel, Verify/Dispute buttons, lineage history | UI wiring + `scripts/check.sh` | DONE | r8.2 |
+| R8.2-012 | Link handoff tasks to Context Timeline & Evidence Snapshots | P1 | R8.2-011 | `crates/ct-app/src/views/agents_inbox.rs` | Display pinned refs, attached snapshot status, click to inspect result in Context Preview | UI integration verified | DONE | r8.2 |
+| R8.2-013 | R8.2 full handoff integration & regression test suite | P0 | R8.2-011 | `crates/ct-core/tests/context_handoff.rs` | All handoff edge cases, concurrent CAS, fencing rejection, cycle/duplicate, pane close | Full R8.2 tests + `scripts/check.sh` green | DONE | r8.2 |
 
 ---
 

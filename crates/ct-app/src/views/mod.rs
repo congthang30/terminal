@@ -5,6 +5,7 @@ pub mod context_access_panel;
 pub mod context_actions;
 pub mod context_actions_extra;
 pub mod context_actions_grants;
+pub mod context_inbox;
 pub mod context_panels;
 pub mod context_render;
 pub mod context_timeline;

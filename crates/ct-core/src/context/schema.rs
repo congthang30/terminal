@@ -5,7 +5,8 @@ use crate::context::error::{ContextError, map_sqlite_error};
 pub const MIN_SQLITE_VERSION_NUMBER: i32 = 3_051_003;
 pub const SCHEMA_VERSION_V1: i32 = 1;
 pub const SCHEMA_VERSION_V2: i32 = 2;
-pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V2;
+pub const SCHEMA_VERSION_V3: i32 = 3;
+pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V3;
 
 const SCHEMA_V1_SQL: &str = r#"
 CREATE TABLE workspace(
@@ -150,6 +151,59 @@ CREATE UNIQUE INDEX active_file_claim ON file_claim(worktree_key, path_key)
   WHERE revoked_ms IS NULL;
 "#;
 
+const SCHEMA_V3_SQL: &str = r#"
+CREATE TABLE agent_task(
+  id TEXT PRIMARY KEY NOT NULL,
+  thread_id TEXT NOT NULL REFERENCES thread(id),
+  parent_task_id TEXT REFERENCES agent_task(id),
+  lineage_root_id TEXT NOT NULL,
+  hop_depth INTEGER NOT NULL CHECK(hop_depth>=0),
+  dedupe_key TEXT,
+  source_principal TEXT NOT NULL,
+  target_principal TEXT NOT NULL,
+  target_instance TEXT,
+  description TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  context_refs_json TEXT NOT NULL CHECK(json_valid(context_refs_json)),
+  artifact_refs_json TEXT NOT NULL CHECK(json_valid(artifact_refs_json)),
+  expected_output TEXT,
+  acceptance_criteria TEXT,
+  status TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  active_fencing_token INTEGER NOT NULL DEFAULT 0,
+  lease_expires_ms INTEGER,
+  cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK(cancel_requested IN(0,1)),
+  result_entry_id TEXT,
+  review_entry_id TEXT,
+  created_ms INTEGER NOT NULL,
+  expires_ms INTEGER NOT NULL,
+  updated_revision INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX task_dedupe ON agent_task(thread_id, dedupe_key)
+  WHERE dedupe_key IS NOT NULL;
+CREATE TABLE task_attempt(
+  id TEXT PRIMARY KEY NOT NULL,
+  task_id TEXT NOT NULL REFERENCES agent_task(id),
+  owner_principal TEXT NOT NULL,
+  fencing_token INTEGER NOT NULL,
+  is_active INTEGER NOT NULL CHECK(is_active IN(0,1)),
+  lease_expires_ms INTEGER NOT NULL,
+  created_ms INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX one_active_attempt ON task_attempt(task_id) WHERE is_active=1;
+CREATE TABLE task_event(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL REFERENCES agent_task(id),
+  actor_principal TEXT NOT NULL,
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  fencing_token INTEGER NOT NULL,
+  note TEXT,
+  created_ms INTEGER NOT NULL,
+  workspace_revision INTEGER NOT NULL
+);
+"#;
+
 pub fn sqlite_version_number() -> i32 {
     rusqlite::version_number()
 }
@@ -200,6 +254,9 @@ pub fn migrate_schema(
     }
     if current < SCHEMA_VERSION_V2 {
         tx.execute_batch(SCHEMA_V2_SQL).map_err(map_sqlite_error)?;
+    }
+    if current < SCHEMA_VERSION_V3 {
+        tx.execute_batch(SCHEMA_V3_SQL).map_err(map_sqlite_error)?;
     }
     tx.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)
         .map_err(map_sqlite_error)?;
