@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::context::bootstrap::BootstrapRegistry;
@@ -19,6 +20,8 @@ pub struct SharedContextHost {
     pub(crate) registry: Arc<Mutex<BootstrapRegistry>>,
     #[cfg(unix)]
     ipc_server: Mutex<Option<BootstrapIpcServer>>,
+    ipc_running: AtomicBool,
+    lifecycle_lock: Mutex<()>,
     workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
     enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
 }
@@ -36,6 +39,8 @@ impl SharedContextHost {
             registry,
             #[cfg(unix)]
             ipc_server: Mutex::new(None),
+            ipc_running: AtomicBool::new(false),
+            lifecycle_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
             enabled_workspaces: Mutex::new(HashMap::new()),
         })
@@ -67,6 +72,7 @@ impl SharedContextHost {
             let srv =
                 BootstrapIpcServer::start(self.socket_path.clone(), Arc::clone(&self.registry))?;
             *guard = Some(srv);
+            self.ipc_running.store(true, Ordering::Release);
         }
         Ok(())
     }
@@ -76,14 +82,8 @@ impl SharedContextHost {
         Ok(())
     }
 
-    #[cfg(unix)]
     pub fn is_ipc_running(&self) -> bool {
-        self.ipc_server.lock().is_ok_and(|g| g.is_some())
-    }
-
-    #[cfg(not(unix))]
-    pub fn is_ipc_running(&self) -> bool {
-        false
+        self.ipc_running.load(Ordering::Acquire)
     }
 
     pub fn workspace_worker(
@@ -128,6 +128,10 @@ impl SharedContextHost {
         workspace_id: &WorkspaceId,
         db_path: &Path,
     ) -> Result<i64, ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
         self.ensure_ipc_started()?;
         let ws = self.run_on_workspace(workspace_id, db_path, 256, |store| {
             store.set_workspace_enabled(true)
@@ -143,6 +147,10 @@ impl SharedContextHost {
         workspace_id: &WorkspaceId,
         db_path: &Path,
     ) -> Result<i64, ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
         let ws = self.run_on_workspace(workspace_id, db_path, 256, |store| {
             store.set_workspace_enabled(false)
         })?;
@@ -161,17 +169,20 @@ impl SharedContextHost {
     }
 
     pub fn stop_workspace_worker(&self, workspace_id: &WorkspaceId) {
-        if let Ok(mut guard) = self.workers.lock() {
-            guard.remove(workspace_id);
-        }
+        let dropped = self
+            .workers
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.remove(workspace_id));
+        drop(dropped);
     }
 
     #[cfg(unix)]
     pub fn stop_ipc(&self) {
-        if let Ok(mut guard) = self.ipc_server.lock()
-            && let Some(mut srv) = guard.take()
-        {
-            srv.stop();
+        self.ipc_running.store(false, Ordering::Release);
+        let srv = self.ipc_server.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut s) = srv {
+            s.stop();
         }
     }
 
@@ -182,9 +193,12 @@ impl SharedContextHost {
         if let Ok(mut map) = self.enabled_workspaces.lock() {
             map.clear();
         }
-        if let Ok(mut guard) = self.workers.lock() {
-            guard.clear();
-        }
+        let dropped: Vec<Arc<ContextWorker>> = self
+            .workers
+            .lock()
+            .map(|mut g| g.drain().map(|(_, w)| w).collect())
+            .unwrap_or_default();
+        drop(dropped);
         self.stop_ipc();
     }
 }

@@ -169,8 +169,10 @@ impl ContextStore {
             for (idx, (eid, _bm25)) in fts_hits.into_iter().enumerate() {
                 let bonus = i32::try_from(30usize.saturating_sub(idx.min(30))).unwrap_or(0);
                 bonuses.insert(eid.clone(), bonus);
-                if let Ok(r) = stmt.query_row(rusqlite::params![thread_id.as_str(), eid], map_row) {
-                    rows.push(r);
+                match stmt.query_row(rusqlite::params![thread_id.as_str(), eid], map_row) {
+                    Ok(r) => rows.push(r),
+                    Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                    Err(err) => return Err(map_sqlite_error(err)),
                 }
             }
             return Ok((rows, bonuses));

@@ -73,18 +73,12 @@ pub(crate) fn handle_task_update(
                 .start_task_work(&ctx.actor, &parsed.task_id, tok)?
         }
         "block" => {
+            let tok = parsed
+                .fencing_token
+                .ok_or_else(|| ContextError::invalid("fencing_token required for block"))?;
             let reason = parsed.reason.as_deref().unwrap_or("blocked by agent");
-            let task_check = ctx
-                .store
-                .list_tasks(&ctx.payload.thread_id)?
-                .into_iter()
-                .find(|t| t.id == parsed.task_id)
-                .ok_or_else(|| ContextError::not_found("task not found"))?;
-            if task_check.target_principal != ctx.actor.principal() {
-                return Err(ContextError::denied("actor is not target of this task"));
-            }
             ctx.store
-                .block_task(ctx.actor.principal(), &parsed.task_id, reason)?
+                .block_task_as(&ctx.actor, &parsed.task_id, tok, reason)?
         }
         "resume" => {
             let rev = parsed
@@ -165,6 +159,8 @@ pub(crate) fn handle_claim(
             }
         }
         "release" => {
+            ctx.store
+                .verify_actor_thread_access(&ctx.actor, &ctx.payload.thread_id, true)?;
             let claim_id = parsed
                 .claim_id
                 .ok_or_else(|| ContextError::invalid("claim_id required for release"))?;

@@ -68,43 +68,52 @@ fn build_session(opts: &CliOptions) -> AdapterSession {
         .clone()
         .or_else(|| default_bootstrap_socket_path().ok());
 
-    if let (Some(sock), Some(fd), Some(run_raw), Some(launch_id)) = (
-        resolved_socket.as_ref(),
-        opts.bootstrap_fd,
-        opts.app_run_id.as_deref(),
-        opts.launch_id.as_deref(),
-    ) && let Ok(app_run_id) = AppRunId::parse(run_raw)
-        // SAFETY: Called once at process startup before opening extra FDs; `--bootstrap-fd` is
-        // exclusively inherited from the CT-Terminal launcher pipe and verified with `fstat` S_ISFIFO.
-        && let Ok(raw_nonce) = unsafe { read_inherited_pipe_fd(fd, MAX_NONCE_BYTES) }
-        && let Ok(nonce_hex) = String::from_utf8(raw_nonce)
-    {
-        let req = BootstrapIpcRequest::Redeem {
-            app_run_id,
-            launch_id: launch_id.to_string(),
-            nonce_hex: nonce_hex.trim().to_string(),
-        };
-        if let Ok(BootstrapIpcResponse::Granted { payload }) = send_bootstrap_request(sock, &req)
-            && let Ok(bound) = AdapterSession::from_bound(payload)
+    let explicit_redeem =
+        opts.bootstrap_fd.is_some() || opts.app_run_id.is_some() || opts.launch_id.is_some();
+    if explicit_redeem {
+        if let (Some(sock), Some(fd), Some(run_raw), Some(launch_id)) = (
+            resolved_socket.as_ref(),
+            opts.bootstrap_fd,
+            opts.app_run_id.as_deref(),
+            opts.launch_id.as_deref(),
+        ) && let Ok(app_run_id) = AppRunId::parse(run_raw)
+            // SAFETY: Called once at process startup before opening extra FDs; `--bootstrap-fd` is
+            // exclusively inherited from the CT-Terminal launcher pipe and verified with `fstat` S_ISFIFO.
+            && let Ok(raw_nonce) = unsafe { read_inherited_pipe_fd(fd, MAX_NONCE_BYTES) }
+            && let Ok(nonce_hex) = String::from_utf8(raw_nonce)
         {
-            return bound;
+            let req = BootstrapIpcRequest::Redeem {
+                app_run_id,
+                launch_id: launch_id.to_string(),
+                nonce_hex: nonce_hex.trim().to_string(),
+            };
+            if let Ok(BootstrapIpcResponse::Granted { payload }) =
+                send_bootstrap_request(sock, &req)
+                && let Ok(bound) = AdapterSession::from_bound(payload)
+            {
+                return bound;
+            }
         }
+        // Explicit managed Redeem failed: fail closed and do NOT fall through to TryManagedBind.
+        return AdapterSession::unbound(resolved_socket, opts.pair_mode);
     }
 
-    if let Some(ref sock) = resolved_socket
-        && sock.exists()
-    {
-        let req = BootstrapIpcRequest::TryManagedBind {
-            provider_hint: opts.provider_hint.clone(),
-        };
-        if let Ok(BootstrapIpcResponse::Granted { payload }) = send_bootstrap_request(sock, &req)
-            && let Ok(bound) = AdapterSession::from_bound(payload)
-        {
-            return bound;
+    if let Some(ref sock) = resolved_socket {
+        if sock.exists() {
+            let req = BootstrapIpcRequest::TryManagedBind {
+                provider_hint: opts.provider_hint.clone(),
+            };
+            if let Ok(BootstrapIpcResponse::Granted { payload }) =
+                send_bootstrap_request(sock, &req)
+                && let Ok(bound) = AdapterSession::from_bound(payload)
+            {
+                return bound;
+            }
         }
+        // Keep manual pairing available even if ct-context-mcp launched before Shared Context enabled.
         return AdapterSession::unbound(Some(sock.clone()), true);
     }
-    AdapterSession::unbound(resolved_socket, opts.pair_mode)
+    AdapterSession::unbound(None, opts.pair_mode)
 }
 
 fn parse_args() -> Result<CliOptions, String> {

@@ -140,6 +140,8 @@ pub struct ManagedPaneLaunch {
     pub provider: Option<ProviderId>,
     pub is_isolated_server: bool,
     pub payload: Option<BootstrapGrantPayload>,
+    pub grant_expires_ms: i64,
+    pub claimed_pid: Option<u32>,
     pub revoked: bool,
 }
 

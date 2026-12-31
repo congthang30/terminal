@@ -59,7 +59,8 @@ pub fn current_uid() -> u32 {
 
 #[cfg(target_os = "linux")]
 pub fn pid_is_descendant_of(pid: u32, ancestor_pid: u32) -> bool {
-    pid_is_descendant_with_start_time(pid, ancestor_pid, None)
+    let start = read_linux_process_start_time(ancestor_pid);
+    pid_is_descendant_with_start_time(pid, ancestor_pid, start)
 }
 
 #[cfg(target_os = "linux")]
@@ -71,13 +72,21 @@ pub fn pid_is_descendant_with_start_time(
     if pid == 0 || ancestor_pid == 0 {
         return false;
     }
-    if let Some(expected) = expected_ancestor_start
-        && read_linux_process_start_time(ancestor_pid) != Some(expected)
-    {
+    // Fail closed if ancestor start time is unknown (defends against PID reuse).
+    let Some(expected) = expected_ancestor_start else {
+        return false;
+    };
+    if read_linux_process_start_time(ancestor_pid) != Some(expected) {
+        return false;
+    }
+    let Some(peer_start) = read_linux_process_start_time(pid) else {
+        return false;
+    };
+    if peer_start < expected {
         return false;
     }
     if pid == ancestor_pid {
-        return true;
+        return read_linux_process_start_time(ancestor_pid) == Some(expected);
     }
     let mut current = pid;
     for _ in 0..16 {
@@ -85,7 +94,8 @@ pub fn pid_is_descendant_with_start_time(
             return false;
         };
         if ppid == ancestor_pid {
-            return true;
+            // Re-verify ancestor start time after walk to close mid-walk PID-reuse window.
+            return read_linux_process_start_time(ancestor_pid) == Some(expected);
         }
         if ppid <= 1 || ppid == current {
             return false;
@@ -139,6 +149,12 @@ fn read_linux_ppid(pid: u32) -> Option<u32> {
 #[cfg(unix)]
 pub fn create_inheritable_secret_pipe(secret: &[u8]) -> io::Result<(OwnedFd, i32)> {
     use std::io::Write;
+    if secret.len() > 4096 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "bootstrap secret exceeds pipe atomic write limit",
+        ));
+    }
 
     let mut fds = [0i32; 2];
     #[cfg(target_os = "linux")]

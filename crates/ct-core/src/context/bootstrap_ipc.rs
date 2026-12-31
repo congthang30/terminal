@@ -228,7 +228,7 @@ fn dispatch_bootstrap_request(
             },
         },
         BootstrapIpcRequest::PollManualPair { pair_id } => {
-            match reg.poll_manual_pair(&pair_id, peer_uid) {
+            match reg.poll_manual_pair(&pair_id, peer_uid, peer_pid) {
                 Ok(Some(payload)) => BootstrapIpcResponse::Granted { payload },
                 Ok(None) => BootstrapIpcResponse::PairPending,
                 Err(err) => BootstrapIpcResponse::Error {

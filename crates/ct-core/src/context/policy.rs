@@ -223,10 +223,16 @@ pub fn validate_grant_active(
     if grant.policy_epoch != workspace_policy_epoch {
         return Err(ContextError::denied("policy epoch mismatch"));
     }
+    if grant.scope.single_doc_ref.is_some() && grant.scope.single_doc_consumed {
+        return Err(ContextError::denied(
+            "single-document grant already consumed",
+        ));
+    }
     let ActorKind::BoundAgent {
         principal,
         connection_id,
         conversation_key,
+        source,
         ..
     } = &actor.kind
     else {
@@ -234,6 +240,11 @@ pub fn validate_grant_active(
     };
     if grant.principal != *principal || grant.connection_id != *connection_id {
         return Err(ContextError::unbound("connection binding mismatch"));
+    }
+    if *source == EntrySource::Hook && grant.conversation_key.is_none() {
+        return Err(ContextError::denied(
+            "hook auto-publish requires conversation-bound grant",
+        ));
     }
     if let Some(expected_conv) = &grant.conversation_key
         && conversation_key.as_ref() != Some(expected_conv)

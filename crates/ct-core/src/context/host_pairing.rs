@@ -1,8 +1,7 @@
 use std::path::Path;
 
 use crate::context::bootstrap::{
-    BootstrapGrantPayload, IssueBootstrapInput, IssuedBootstrap, LiveConnectionRecord,
-    ManagedPaneLaunch, PendingPairSummary,
+    BootstrapGrantPayload, LiveConnectionRecord, ManagedPaneLaunch, PendingPairSummary,
 };
 use crate::context::entry::EntryRef;
 use crate::context::error::ContextError;
@@ -106,6 +105,8 @@ impl SharedContextHost {
                 ttl_ms,
             })
         })?;
+        let grant_id = grant.id.clone();
+        let grant_expires_ms = grant.expires_ms;
         let payload = BootstrapGrantPayload {
             workspace_id: workspace_id.clone(),
             db_path: db_path.to_path_buf(),
@@ -118,11 +119,19 @@ impl SharedContextHost {
             conversation_key: None,
             pane_generation: PaneGeneration(1),
         };
-        let mut reg = self
-            .registry
-            .lock()
-            .map_err(|_| ContextError::busy("registry lock poisoned"))?;
-        reg.confirm_manual_pair(pair_id, payload, is_single_doc)
+        let confirm_res = {
+            let mut reg = self
+                .registry
+                .lock()
+                .map_err(|_| ContextError::busy("registry lock poisoned"))?;
+            reg.confirm_manual_pair(pair_id, payload, is_single_doc, grant_expires_ms)
+        };
+        if confirm_res.is_err()
+            && let Err(err) = self.revoke_grant(workspace_id, db_path, &grant_id)
+        {
+            tracing::debug!(error = %err, "compensating grant revoke failed");
+        }
+        confirm_res
     }
 
     #[allow(
@@ -136,55 +145,49 @@ impl SharedContextHost {
         provider: Option<ProviderId>,
         is_isolated_server: bool,
         workspace_auth: Option<(&WorkspaceId, &Path, &ThreadId, String)>,
-    ) -> Result<Option<IssuedBootstrap>, ContextError> {
+    ) -> Result<Option<GrantId>, ContextError> {
         let start_time = read_linux_process_start_time(shell_pid);
-        let (payload, issued) = if let Some((ws_id, db_path, tid, author_label)) = workspace_auth {
-            self.ensure_ipc_started()?;
-            let conn_id = ConnectionId::generate()?;
-            let principal = format!(
-                "{}:{pane_id}",
-                provider.as_ref().map_or("agent", |p| p.as_str())
-            );
-            let tid_c = tid.clone();
-            let principal_c = principal.clone();
-            let conn_c = conn_id.clone();
-            let grant = self.run_on_workspace(ws_id, db_path, 512, move |store| {
-                let inst = AgentInstanceId::generate()?;
-                store.grant_access(CreateGrantInput {
-                    thread_id: tid_c,
-                    principal: principal_c,
-                    instance_id: inst,
-                    connection_id: conn_c,
+        let (payload, grant_expires_ms, grant_id_out) =
+            if let Some((ws_id, db_path, tid, author_label)) = workspace_auth {
+                self.ensure_ipc_started()?;
+                let conn_id = ConnectionId::generate()?;
+                let principal = format!(
+                    "{}:{pane_id}",
+                    provider.as_ref().map_or("agent", |p| p.as_str())
+                );
+                let tid_c = tid.clone();
+                let principal_c = principal.clone();
+                let conn_c = conn_id.clone();
+                let grant = self.run_on_workspace(ws_id, db_path, 512, move |store| {
+                    let inst = AgentInstanceId::generate()?;
+                    store.grant_access(CreateGrantInput {
+                        thread_id: tid_c,
+                        principal: principal_c,
+                        instance_id: inst,
+                        connection_id: conn_c,
+                        conversation_key: None,
+                        scope: GrantScope::read_write_all(),
+                        ttl_ms: DEFAULT_GRANT_TTL_MS,
+                    })
+                })?;
+                let gid = grant.id.clone();
+                let exp = grant.expires_ms;
+                let payload = BootstrapGrantPayload {
+                    workspace_id: ws_id.clone(),
+                    db_path: db_path.to_path_buf(),
+                    thread_id: tid.clone(),
+                    grant_id: grant.id,
+                    principal,
+                    author_label,
+                    provider: provider.clone(),
+                    connection_id: conn_id,
                     conversation_key: None,
-                    scope: GrantScope::read_write_all(),
-                    ttl_ms: DEFAULT_GRANT_TTL_MS,
-                })
-            })?;
-            let payload = BootstrapGrantPayload {
-                workspace_id: ws_id.clone(),
-                db_path: db_path.to_path_buf(),
-                thread_id: tid.clone(),
-                grant_id: grant.id,
-                principal,
-                author_label,
-                provider: provider.clone(),
-                connection_id: conn_id,
-                conversation_key: None,
-                pane_generation: PaneGeneration(1),
+                    pane_generation: PaneGeneration(1),
+                };
+                (Some(payload), exp, Some(gid))
+            } else {
+                (None, 0, None)
             };
-            let mut reg = self
-                .registry
-                .lock()
-                .map_err(|_| ContextError::busy("registry lock poisoned"))?;
-            let issued = reg.issue(IssueBootstrapInput {
-                app_run_id: self.app_run_id.clone(),
-                ancestor_pid: shell_pid,
-                payload: payload.clone(),
-            })?;
-            (Some(payload), Some(issued))
-        } else {
-            (None, None)
-        };
         if let Ok(mut reg) = self.registry.lock() {
             reg.register_managed_pane(ManagedPaneLaunch {
                 pane_id,
@@ -193,15 +196,24 @@ impl SharedContextHost {
                 provider,
                 is_isolated_server,
                 payload,
+                grant_expires_ms,
+                claimed_pid: None,
                 revoked: false,
             });
         }
-        Ok(issued)
+        Ok(grant_id_out)
     }
 
     pub fn unregister_managed_pane(&self, pane_id: &str) {
-        if let Ok(mut reg) = self.registry.lock() {
-            reg.revoke_managed_pane(pane_id);
+        let payload = self
+            .registry
+            .lock()
+            .ok()
+            .and_then(|mut reg| reg.revoke_managed_pane(pane_id));
+        if let Some(p) = payload
+            && let Err(err) = self.revoke_grant(&p.workspace_id, &p.db_path, &p.grant_id)
+        {
+            tracing::debug!(error = %err, "managed pane SQLite grant revoke failed");
         }
     }
 

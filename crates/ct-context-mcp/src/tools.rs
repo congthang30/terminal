@@ -184,11 +184,15 @@ impl AdapterSession {
         if self.bound.is_some() || !self.pair_mode_enabled {
             return Err(ContextError::denied("pairing not active"));
         }
+        let now_ms = ct_core::context::ContextClock::System.now_ms();
         if let Some(ref fp) = self.pending_pair {
-            return Ok(json!({
-                "fingerprint": fp.fingerprint,
-                "expires_ms": fp.expires_ms
-            }));
+            if fp.expires_ms > now_ms {
+                return Ok(json!({
+                    "fingerprint": fp.fingerprint,
+                    "expires_ms": fp.expires_ms
+                }));
+            }
+            self.pending_pair = None;
         }
         let Some(ref sock) = self.bootstrap_socket else {
             return Err(ContextError::unbound("no pairing endpoint configured"));
@@ -221,25 +225,36 @@ impl AdapterSession {
         let (Some(sock), Some(pair)) = (&self.bootstrap_socket, &self.pending_pair) else {
             return;
         };
-        let Ok(BootstrapIpcResponse::Granted { payload }) = send_bootstrap_request(
+        let now_ms = ct_core::context::ContextClock::System.now_ms();
+        if pair.expires_ms <= now_ms {
+            self.pending_pair = None;
+            return;
+        }
+        match send_bootstrap_request(
             sock,
             &BootstrapIpcRequest::PollManualPair {
                 pair_id: pair.pair_id.clone(),
             },
-        ) else {
-            return;
-        };
-        if let Ok(store) = ContextStore::open(
-            &payload.db_path,
-            StoreConfig::for_adapter(payload.workspace_id.clone()),
         ) {
-            let actor = actor_from_payload(&payload);
-            self.bound = Some(BoundAdapterContext {
-                payload,
-                store,
-                actor,
-            });
-            self.pending_pair = None;
+            Ok(BootstrapIpcResponse::Granted { payload }) => {
+                if let Ok(store) = ContextStore::open(
+                    &payload.db_path,
+                    StoreConfig::for_adapter(payload.workspace_id.clone()),
+                ) {
+                    let actor = actor_from_payload(&payload);
+                    self.bound = Some(BoundAdapterContext {
+                        payload,
+                        store,
+                        actor,
+                    });
+                    self.pending_pair = None;
+                }
+            }
+            Ok(BootstrapIpcResponse::Error { .. }) => {
+                // Rejected or expired server-side: clear cached pair so user can re-pair without restart.
+                self.pending_pair = None;
+            }
+            _ => {}
         }
     }
 

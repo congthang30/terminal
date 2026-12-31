@@ -61,9 +61,16 @@ impl ContextStore {
     ) -> Result<ReadOutput, ContextError> {
         let max_bytes = validate_read_bytes(input.bytes)?;
         let now_ms = self.now_ms();
+        // Bound agents may hold single-doc grants that write on consume; use IMMEDIATE to avoid
+        // SQLITE_BUSY_SNAPSHOT during DEFERRED -> WRITE upgrade in WAL mode.
+        let behavior = if actor.is_human() {
+            TransactionBehavior::Deferred
+        } else {
+            TransactionBehavior::Immediate
+        };
         let tx = self
             .conn
-            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .transaction_with_behavior(behavior)
             .map_err(map_sqlite_error)?;
         let (ws, grant) = verify_actor_scope(&tx, actor, &input.thread_id, now_ms, false)?;
         let is_single_doc = check_read_grant(grant.as_ref(), &input.entry_ref)?;

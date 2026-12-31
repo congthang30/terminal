@@ -154,7 +154,7 @@ fn scenarios_i_j_mcp_handoff_lifecycle_and_two_agent_advisory_claims() {
     assert_eq!(started["structuredContent"]["task"]["status"], "working");
     let blk_rev = agy.call(
         "context_task_update",
-        json!({"action": "block", "task_id": task.id, "reason": "waiting on dt spec"}),
+        json!({"action": "block", "task_id": task.id, "fencing_token": f1, "reason": "waiting on dt spec"}),
     )["structuredContent"]["task"]["revision"]
         .as_i64()
         .expect("rev");
@@ -200,7 +200,7 @@ fn scenarios_i_j_mcp_handoff_lifecycle_and_two_agent_advisory_claims() {
         .expect("cid")
         .to_string();
 
-    host.unregister_managed_pane("pane-agy-01");
+    // Second descendant cannot hijack active single-claim managed pane; it pairs manually instead.
     host.open_pairing_window().expect("pair");
     let mut codex = LiveMcp::spawn_zero_flag(&sock);
     codex.initialize();
@@ -231,6 +231,9 @@ fn scenarios_i_j_mcp_handoff_lifecycle_and_two_agent_advisory_claims() {
         )["structuredContent"]["acquired"],
         true
     );
+    // Closing/unregistering Agy's pane must immediately revoke its SQLite grant.
+    host.unregister_managed_pane("pane-agy-01");
+    assert_eq!(agy.call("context_search", json!({}))["isError"], true);
     agy.close();
     codex.close();
     host.shutdown();

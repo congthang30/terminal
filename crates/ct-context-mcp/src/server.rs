@@ -92,7 +92,7 @@ impl McpServer {
             json!({
                 "protocolVersion": requested,
                 "capabilities": {
-                    "tools": { "listChanged": true }
+                    "tools": { "listChanged": false }
                 },
                 "serverInfo": {
                     "name": "ct-context-mcp",

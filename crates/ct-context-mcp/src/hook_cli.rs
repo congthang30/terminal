@@ -119,17 +119,23 @@ pub fn evaluate_and_commit_hook(
         Some(candidate.conversation_key.clone()),
         EntrySource::Hook,
     );
-    match commit_hook_candidate(&mut store, &actor, &consent.thread_id, candidate) {
-        Ok(rec) if rec.replayed => HookRunOutcome::Replayed(rec),
-        Ok(rec) => HookRunOutcome::Persisted(rec),
-        Err(err)
-            if matches!(
-                err.code,
-                ContextErrorCode::Denied | ContextErrorCode::Unbound
-            ) =>
-        {
-            HookRunOutcome::AuthDenied(err.to_string())
+    for attempt in 0..6u8 {
+        match commit_hook_candidate(&mut store, &actor, &consent.thread_id, candidate.clone()) {
+            Ok(rec) if rec.replayed => return HookRunOutcome::Replayed(rec),
+            Ok(rec) => return HookRunOutcome::Persisted(rec),
+            Err(err) if err.code == ContextErrorCode::Busy && attempt < 5 => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(err)
+                if matches!(
+                    err.code,
+                    ContextErrorCode::Denied | ContextErrorCode::Unbound
+                ) =>
+            {
+                return HookRunOutcome::AuthDenied(err.to_string());
+            }
+            Err(err) => return HookRunOutcome::StorageFailed(err.to_string()),
         }
-        Err(err) => HookRunOutcome::StorageFailed(err.to_string()),
     }
+    HookRunOutcome::StorageFailed("database busy after retries".into())
 }

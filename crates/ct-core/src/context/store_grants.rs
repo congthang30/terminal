@@ -227,15 +227,55 @@ pub(crate) fn consume_single_doc_grant_tx(
     tx: &Transaction<'_>,
     grant: &GrantBinding,
 ) -> Result<(), ContextError> {
+    let old_json = serde_json::to_string(&grant.scope)
+        .map_err(|_| ContextError::invalid("scope encode failed"))?;
     let mut updated = grant.scope.clone();
     updated.single_doc_consumed = true;
-    let json = serde_json::to_string(&updated)
+    let new_json = serde_json::to_string(&updated)
         .map_err(|_| ContextError::invalid("scope encode failed"))?;
-    tx.execute(
-        "UPDATE grant_binding SET scope_json=?1 WHERE id=?2",
-        rusqlite::params![json, grant.id.as_str()],
-    )
-    .map_err(map_sqlite_error)?;
+    let changed = tx
+        .execute(
+            "UPDATE grant_binding SET scope_json=?1 WHERE id=?2 AND scope_json=?3",
+            rusqlite::params![new_json, grant.id.as_str(), old_json],
+        )
+        .map_err(map_sqlite_error)?;
+    if changed != 1 {
+        return Err(ContextError::denied(
+            "single-document grant already consumed",
+        ));
+    }
+    let rev = allocate_revision_tx(tx)?;
+    emit_notice_tx(
+        tx,
+        rev,
+        0,
+        Some(grant.thread_id.as_str()),
+        grant.id.as_str(),
+        "grant_consumed",
+    )?;
+    Ok(())
+}
+
+pub(crate) fn verify_actor_thread_scope_tx(
+    conn: &Connection,
+    actor: &Actor,
+    thread_id: &ThreadId,
+    now_ms: i64,
+    require_write: bool,
+) -> Result<(), ContextError> {
+    let (_, grant) = verify_actor_scope(conn, actor, thread_id, now_ms, require_write)?;
+    if let Some(g) = grant {
+        if g.scope.single_doc_ref.is_some() {
+            return Err(ContextError::denied(
+                "single-document grant cannot access thread tasks or claims",
+            ));
+        }
+        if require_write && g.scope.allowed_write_kinds.is_empty() {
+            return Err(ContextError::denied(
+                "read-only grant cannot mutate thread tasks or file claims",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -246,15 +286,6 @@ impl ContextStore {
         thread_id: &ThreadId,
         require_write: bool,
     ) -> Result<(), ContextError> {
-        let now_ms = self.now_ms();
-        let (_, grant) = verify_actor_scope(&self.conn, actor, thread_id, now_ms, require_write)?;
-        if let Some(g) = grant
-            && g.scope.single_doc_ref.is_some()
-        {
-            return Err(ContextError::denied(
-                "single-document grant cannot access thread tasks or claims",
-            ));
-        }
-        Ok(())
+        verify_actor_thread_scope_tx(&self.conn, actor, thread_id, self.now_ms(), require_write)
     }
 }

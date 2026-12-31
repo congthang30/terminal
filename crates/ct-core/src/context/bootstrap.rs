@@ -11,7 +11,7 @@ use crate::context::error::ContextError;
 use crate::context::identity::{
     AppRunId, ConnectionId, encode_hex, generate_opaque_id, generate_random_bytes,
 };
-use crate::context::policy::ContextClock;
+use crate::context::policy::{ContextClock, DEFAULT_GRANT_TTL_MS};
 use crate::pty::platform_ipc::{pid_is_descendant_with_start_time, read_linux_process_start_time};
 
 const MAX_BOOTSTRAP_RECORDS: usize = 128;
@@ -30,6 +30,7 @@ pub(crate) struct StoredBootstrapRecord {
 pub(crate) struct ManualPairPending {
     pub fingerprint: ManualPairFingerprint,
     pub peer_pid: u32,
+    pub peer_start_time: Option<u64>,
     pub provider_hint: Option<String>,
     pub matched_pane_id: Option<String>,
     pub verification_level: ConnectionVerificationLevel,
@@ -68,7 +69,11 @@ impl BootstrapRegistry {
         self.manual_pairs
             .retain(|_, p| !p.revoked && p.fingerprint.expires_ms > now_ms);
         for conn in self.live_connections.values_mut() {
-            if conn.status == ConnectionStatus::Authorized && conn.expires_ms <= now_ms {
+            if matches!(
+                conn.status,
+                ConnectionStatus::Authorized | ConnectionStatus::Restricted
+            ) && conn.expires_ms <= now_ms
+            {
                 conn.status = ConnectionStatus::Expired;
             }
         }
@@ -148,12 +153,14 @@ impl BootstrapRegistry {
         }
         rec.consumed = true;
         let payload = rec.payload.clone();
+        let expires_ms = self.clock.now_ms().saturating_add(DEFAULT_GRANT_TTL_MS);
         self.record_live_connection(
             &payload,
             None,
             peer_pid,
             ConnectionVerificationLevel::PaneVerified,
             false,
+            expires_ms,
         );
         Ok(payload)
     }
@@ -162,15 +169,19 @@ impl BootstrapRegistry {
         self.managed_panes.insert(launch.pane_id.clone(), launch);
     }
 
-    pub fn revoke_managed_pane(&mut self, pane_id: &str) {
-        if let Some(m) = self.managed_panes.get_mut(pane_id) {
+    pub fn revoke_managed_pane(&mut self, pane_id: &str) -> Option<BootstrapGrantPayload> {
+        let payload = if let Some(m) = self.managed_panes.get_mut(pane_id) {
             m.revoked = true;
-        }
+            m.payload.take()
+        } else {
+            None
+        };
         for conn in self.live_connections.values_mut() {
             if conn.pane_id.as_deref() == Some(pane_id) {
                 conn.status = ConnectionStatus::Disconnected;
             }
         }
+        payload
     }
 
     pub fn try_bind_managed_descendant(
@@ -182,33 +193,53 @@ impl BootstrapRegistry {
         if peer_uid != self.expected_uid {
             return Err(ContextError::denied("peer uid mismatch"));
         }
-        let matched = self.managed_panes.values().find(|m| {
-            !m.revoked
-                && m.payload.is_some()
-                && pid_is_descendant_with_start_time(peer_pid, m.shell_pid, m.shell_start_time)
-                && match (provider_hint, m.provider.as_ref()) {
-                    (Some(h), Some(p)) => p.as_str().eq_ignore_ascii_case(h),
-                    _ => true,
-                }
-        });
-        let Some(m) = matched else {
+        let hint_is_agy = provider_hint.is_some_and(|h| h.eq_ignore_ascii_case("agy"));
+        let matched_key = self
+            .managed_panes
+            .iter()
+            .find(|(_, m)| {
+                !m.revoked
+                    && m.payload.is_some()
+                    && pid_is_descendant_with_start_time(peer_pid, m.shell_pid, m.shell_start_time)
+                    && match (provider_hint, m.provider.as_ref()) {
+                        (Some(h), Some(p)) => p.as_str().eq_ignore_ascii_case(h),
+                        _ => true,
+                    }
+            })
+            .map(|(k, _)| k.clone());
+        let Some(key) = matched_key else {
             return Ok(None);
         };
-        if m.provider.as_ref().is_some_and(|p| p.as_str() == "agy") && !m.is_isolated_server {
+        let Some(m) = self.managed_panes.get_mut(&key) else {
+            return Ok(None);
+        };
+        let pane_is_agy = m.provider.as_ref().is_some_and(|p| p.as_str() == "agy");
+        if (pane_is_agy || hint_is_agy) && !(pane_is_agy && m.is_isolated_server) {
             return Err(ContextError::denied(
                 "shared agy server requires isolated --no-server or explicit conversation proof",
+            ));
+        }
+        if let Some(prev_pid) = m.claimed_pid
+            && prev_pid != peer_pid
+            && read_linux_process_start_time(prev_pid).is_some()
+        {
+            return Err(ContextError::denied(
+                "managed pane already bound to an active MCP adapter",
             ));
         }
         let Some(payload) = m.payload.clone() else {
             return Ok(None);
         };
+        m.claimed_pid = Some(peer_pid);
         let pane_id = Some(m.pane_id.clone());
+        let expires_ms = m.grant_expires_ms;
         self.record_live_connection(
             &payload,
             pane_id,
             peer_pid,
             ConnectionVerificationLevel::PaneVerified,
             false,
+            expires_ms,
         );
         Ok(Some(payload))
     }

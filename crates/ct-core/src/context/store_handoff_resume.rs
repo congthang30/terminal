@@ -4,10 +4,26 @@ use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::handoff::{AgentTask, DEFAULT_TASK_LEASE_MS, TaskStatus};
 use crate::context::identity::generate_opaque_id;
 use crate::context::policy::Actor;
+use crate::context::safety::{check_no_secrets, sanitize_plain_text};
 use crate::context::search_fts::invalidate_summary_cache_tx;
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
-use crate::context::store_grants::verify_actor_scope;
+use crate::context::store_grants::verify_actor_thread_scope_tx;
+use crate::context::store_handoff_ops::validate_active_fencing;
 use crate::context::store_handoff_row::{load_task_by_id, record_task_event_tx};
+
+const MIN_LEASE_MS: i64 = 1_000;
+const MAX_LEASE_MS: i64 = 3_600_000;
+const MAX_REASON_CHARS: usize = 256;
+
+fn sanitize_task_reason(raw: &str) -> Result<String, ContextError> {
+    check_no_secrets(raw)?;
+    let clean = sanitize_plain_text(raw).trim().to_string();
+    if clean.is_empty() || clean.chars().count() > MAX_REASON_CHARS {
+        return Err(ContextError::invalid("reason must be 1..=256 characters"));
+    }
+    check_no_secrets(&clean)?;
+    Ok(clean)
+}
 
 impl ContextStore {
     pub fn resume_task(
@@ -18,8 +34,10 @@ impl ContextStore {
         lease_ms: Option<i64>,
     ) -> Result<AgentTask, ContextError> {
         let lease_ttl = lease_ms.unwrap_or(DEFAULT_TASK_LEASE_MS);
-        if lease_ttl <= 0 {
-            return Err(ContextError::invalid("lease ttl must be positive"));
+        if !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&lease_ttl) {
+            return Err(ContextError::invalid(
+                "lease ttl must be between 1000 and 3600000 ms",
+            ));
         }
         let now_ms = self.now_ms();
         let tx = self
@@ -27,7 +45,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
-        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
+        verify_actor_thread_scope_tx(&tx, actor, &task.thread_id, now_ms, true)?;
         if !actor.is_human() && task.target_principal != actor.principal() {
             return Err(ContextError::denied("actor is not target of this task"));
         }
@@ -95,6 +113,63 @@ impl ContextStore {
         Ok(out)
     }
 
+    pub fn block_task_as(
+        &mut self,
+        actor: &Actor,
+        task_id: &str,
+        fencing_token: i64,
+        reason: &str,
+    ) -> Result<AgentTask, ContextError> {
+        let clean_reason = sanitize_task_reason(reason)?;
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let task = load_task_by_id(&tx, task_id)?;
+        verify_actor_thread_scope_tx(&tx, actor, &task.thread_id, now_ms, true)?;
+        validate_active_fencing(&task, actor, fencing_token, now_ms)?;
+        if !task.status.can_transition_to(TaskStatus::Blocked) {
+            return Err(ContextError::conflict("cannot block task in current state"));
+        }
+        let rev = allocate_revision_tx(&tx)?;
+        tx.execute(
+            "UPDATE task_attempt SET is_active=0 WHERE task_id=?1 AND is_active=1",
+            rusqlite::params![task_id],
+        )
+        .map_err(map_sqlite_error)?;
+        tx.execute(
+            "UPDATE agent_task
+             SET status='blocked', revision=revision+1, lease_expires_ms=NULL, updated_revision=?1
+             WHERE id=?2 AND active_fencing_token=?3",
+            rusqlite::params![rev, task_id, fencing_token],
+        )
+        .map_err(map_sqlite_error)?;
+        record_task_event_tx(
+            &tx,
+            task_id,
+            actor.principal(),
+            Some(task.status),
+            TaskStatus::Blocked,
+            fencing_token,
+            Some(&clean_reason),
+            now_ms,
+            rev,
+        )?;
+        emit_notice_tx(
+            &tx,
+            rev,
+            0,
+            Some(task.thread_id.as_str()),
+            task_id,
+            "task_blocked",
+        )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
+        let out = load_task_by_id(&tx, task_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(out)
+    }
+
     pub fn reject_task(
         &mut self,
         actor: &Actor,
@@ -102,13 +177,14 @@ impl ContextStore {
         expected_revision: i64,
         reason: Option<&str>,
     ) -> Result<AgentTask, ContextError> {
+        let clean_reason = reason.map(sanitize_task_reason).transpose()?;
         let now_ms = self.now_ms();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
-        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
+        verify_actor_thread_scope_tx(&tx, actor, &task.thread_id, now_ms, true)?;
         if !actor.is_human() && task.target_principal != actor.principal() {
             return Err(ContextError::denied("actor is not target of this task"));
         }
@@ -129,7 +205,7 @@ impl ContextStore {
             Some(TaskStatus::Pending),
             TaskStatus::Rejected,
             task.active_fencing_token,
-            reason,
+            clean_reason.as_deref(),
             now_ms,
             rev,
         )?;

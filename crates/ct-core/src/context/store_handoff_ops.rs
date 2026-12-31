@@ -6,7 +6,10 @@ use crate::context::identity::generate_opaque_id;
 use crate::context::policy::Actor;
 use crate::context::search_fts::invalidate_summary_cache_tx;
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
-use crate::context::store_grants::verify_actor_scope;
+use crate::context::store_grants::verify_actor_thread_scope_tx;
+
+const MIN_LEASE_MS: i64 = 1_000;
+const MAX_LEASE_MS: i64 = 3_600_000;
 use crate::context::store_handoff_row::{load_task_by_id, record_task_event_tx};
 
 impl ContextStore {
@@ -37,8 +40,10 @@ impl ContextStore {
         lease_ms: Option<i64>,
     ) -> Result<AgentTask, ContextError> {
         let lease_ttl = lease_ms.unwrap_or(DEFAULT_TASK_LEASE_MS);
-        if lease_ttl <= 0 {
-            return Err(ContextError::invalid("lease ttl must be positive"));
+        if !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&lease_ttl) {
+            return Err(ContextError::invalid(
+                "lease ttl must be between 1000 and 3600000 ms",
+            ));
         }
         let now_ms = self.now_ms();
         let tx = self
@@ -46,7 +51,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
-        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
+        verify_actor_thread_scope_tx(&tx, actor, &task.thread_id, now_ms, true)?;
         if !actor.is_human() && task.target_principal != actor.principal() {
             return Err(ContextError::denied("actor is not target of this task"));
         }
@@ -123,7 +128,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
-        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
+        verify_actor_thread_scope_tx(&tx, actor, &task.thread_id, now_ms, true)?;
         validate_active_fencing(&task, actor, fencing_token, now_ms)?;
         if !task.status.can_transition_to(TaskStatus::Working) {
             return Err(ContextError::conflict("invalid transition to working"));

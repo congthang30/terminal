@@ -7,8 +7,7 @@ use crate::context::error::ContextError;
 use crate::context::identity::{
     ConnectionId, GrantId, WorkspaceId, generate_opaque_id, generate_random_bytes,
 };
-use crate::context::policy::DEFAULT_GRANT_TTL_MS;
-use crate::pty::platform_ipc::pid_is_descendant_with_start_time;
+use crate::pty::platform_ipc::{pid_is_descendant_with_start_time, read_linux_process_start_time};
 
 const MAX_PENDING_PAIRS: usize = 32;
 
@@ -84,6 +83,7 @@ impl BootstrapRegistry {
             ManualPairPending {
                 fingerprint: fp.clone(),
                 peer_pid,
+                peer_start_time: read_linux_process_start_time(peer_pid),
                 provider_hint,
                 matched_pane_id: matched_pane,
                 verification_level: level,
@@ -100,6 +100,7 @@ impl BootstrapRegistry {
         pair_id: &str,
         payload: BootstrapGrantPayload,
         is_single_doc: bool,
+        grant_expires_ms: i64,
     ) -> Result<LiveConnectionRecord, ContextError> {
         let now_ms = self.clock.now_ms();
         let Some(entry) = self.manual_pairs.get_mut(pair_id) else {
@@ -119,7 +120,14 @@ impl BootstrapRegistry {
         } else {
             ConnectionVerificationLevel::ConnectionVerified
         };
-        Ok(self.record_live_connection(&payload, pane_id, peer_pid, level, is_single_doc))
+        Ok(self.record_live_connection(
+            &payload,
+            pane_id,
+            peer_pid,
+            level,
+            is_single_doc,
+            grant_expires_ms,
+        ))
     }
 
     pub fn reject_manual_pair(&mut self, pair_id: &str) -> bool {
@@ -135,6 +143,7 @@ impl BootstrapRegistry {
         &mut self,
         pair_id: &str,
         peer_uid: u32,
+        peer_pid: u32,
     ) -> Result<Option<BootstrapGrantPayload>, ContextError> {
         if peer_uid != self.expected_uid {
             return Err(ContextError::denied("peer uid mismatch"));
@@ -146,8 +155,14 @@ impl BootstrapRegistry {
         if entry.revoked || entry.fingerprint.expires_ms <= now_ms {
             return Err(ContextError::denied("pairing session expired"));
         }
+        if entry.peer_pid != peer_pid
+            || entry.peer_start_time != read_linux_process_start_time(peer_pid)
+        {
+            return Err(ContextError::denied(
+                "pairing poll caller does not match original peer process",
+            ));
+        }
         if entry.confirmed {
-            // Keep payload readable until window expires so transient DB BUSY does not strand adapter.
             return Ok(entry.approved_payload.clone());
         }
         Ok(None)
@@ -191,6 +206,17 @@ impl BootstrapRegistry {
         for conn in self.live_connections.values_mut() {
             if conn.grant_id.as_ref() == Some(grant_id) {
                 conn.status = ConnectionStatus::Revoked;
+            }
+        }
+        for m in self.managed_panes.values_mut() {
+            if m.payload.as_ref().is_some_and(|p| &p.grant_id == grant_id) {
+                m.revoked = true;
+                m.payload = None;
+            }
+        }
+        for rec in self.records.values_mut() {
+            if &rec.payload.grant_id == grant_id {
+                rec.revoked = true;
             }
         }
         for pair in self.manual_pairs.values_mut() {
@@ -238,6 +264,7 @@ impl BootstrapRegistry {
         peer_pid: u32,
         verification_level: ConnectionVerificationLevel,
         is_single_doc: bool,
+        expires_ms: i64,
     ) -> LiveConnectionRecord {
         let rec = LiveConnectionRecord {
             connection_id: payload.connection_id.clone(),
@@ -255,7 +282,7 @@ impl BootstrapRegistry {
             } else {
                 ConnectionStatus::Authorized
             },
-            expires_ms: self.clock.now_ms().saturating_add(DEFAULT_GRANT_TTL_MS),
+            expires_ms,
         };
         self.live_connections
             .insert(payload.connection_id.clone(), rec.clone());

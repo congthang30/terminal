@@ -7,7 +7,11 @@ use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::identity::{ThreadId, generate_opaque_id};
 use crate::context::policy::Actor;
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
-use crate::context::store_grants::verify_actor_scope;
+use crate::context::store_grants::verify_actor_thread_scope_tx;
+
+const MIN_CLAIM_TTL_MS: i64 = 5_000;
+const MAX_CLAIM_TTL_MS: i64 = 3_600_000;
+const MAX_WORKTREE_KEY_LEN: usize = 128;
 
 #[derive(Debug, Clone)]
 pub struct AcquireClaimInput {
@@ -25,22 +29,33 @@ impl ContextStore {
         actor: &Actor,
         input: AcquireClaimInput,
     ) -> Result<Result<FileClaim, ClaimConflictWarning>, ContextError> {
-        let now_ms = self.now_ms();
-        let _ = verify_actor_scope(&self.conn, actor, &input.thread_id, now_ms, true)?;
         if !actor.is_human() && input.owner_principal != actor.principal() {
             return Err(ContextError::denied(
                 "actor may only acquire file claims for own principal",
             ));
         }
-        self.acquire_file_claim(input)
+        self.acquire_file_claim_inner(Some(actor), input)
     }
 
     pub fn acquire_file_claim(
         &mut self,
         input: AcquireClaimInput,
     ) -> Result<Result<FileClaim, ClaimConflictWarning>, ContextError> {
-        if input.ttl_ms <= 0 {
-            return Err(ContextError::invalid("claim ttl must be positive"));
+        self.acquire_file_claim_inner(None, input)
+    }
+
+    fn acquire_file_claim_inner(
+        &mut self,
+        actor: Option<&Actor>,
+        input: AcquireClaimInput,
+    ) -> Result<Result<FileClaim, ClaimConflictWarning>, ContextError> {
+        if !(MIN_CLAIM_TTL_MS..=MAX_CLAIM_TTL_MS).contains(&input.ttl_ms) {
+            return Err(ContextError::invalid(
+                "claim ttl must be between 5000 and 3600000 ms",
+            ));
+        }
+        if input.worktree_key.trim().is_empty() || input.worktree_key.len() > MAX_WORKTREE_KEY_LEN {
+            return Err(ContextError::invalid("invalid worktree_key"));
         }
         let (path_key, display_path) = normalize_claim_path_key(&input.rel_path)?;
         let now_ms = self.now_ms();
@@ -48,6 +63,9 @@ impl ContextStore {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
+        if let Some(a) = actor {
+            verify_actor_thread_scope_tx(&tx, a, &input.thread_id, now_ms, true)?;
+        }
 
         tx.execute(
             "UPDATE file_claim SET revoked_ms=?1
@@ -169,22 +187,23 @@ impl ContextStore {
         claim_id: &str,
     ) -> Result<bool, ContextError> {
         let now_ms = self.now_ms();
-        let _ = verify_actor_scope(&self.conn, actor, thread_id, now_ms, true)?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
+        verify_actor_thread_scope_tx(&tx, actor, thread_id, now_ms, true)?;
         let updated = if actor.is_human() {
             tx.execute(
-                "UPDATE file_claim SET revoked_ms=?1 WHERE id=?2 AND revoked_ms IS NULL",
-                rusqlite::params![now_ms, claim_id],
+                "UPDATE file_claim SET revoked_ms=?1
+                 WHERE id=?2 AND thread_id=?3 AND revoked_ms IS NULL",
+                rusqlite::params![now_ms, claim_id, thread_id.as_str()],
             )
             .map_err(map_sqlite_error)?
         } else {
             tx.execute(
                 "UPDATE file_claim SET revoked_ms=?1
-                 WHERE id=?2 AND owner_principal=?3 AND revoked_ms IS NULL",
-                rusqlite::params![now_ms, claim_id, actor.principal()],
+                 WHERE id=?2 AND owner_principal=?3 AND thread_id=?4 AND revoked_ms IS NULL",
+                rusqlite::params![now_ms, claim_id, actor.principal(), thread_id.as_str()],
             )
             .map_err(map_sqlite_error)?
         };
@@ -232,53 +251,38 @@ impl ContextStore {
         let now_ms = self.now_ms();
         let mut stmt = self.conn.prepare(sql).map_err(map_sqlite_error)?;
         let rows = stmt
-            .query_map(rusqlite::params![key, now_ms], map_claim_row)
+            .query_map(rusqlite::params![key, now_ms], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, i64>(8)?,
+                    r.get::<_, Option<i64>>(9)?,
+                ))
+            })
             .map_err(map_sqlite_error)?;
         let mut out = Vec::new();
         for item in rows {
-            let row = item.map_err(map_sqlite_error)?;
+            let r = item.map_err(map_sqlite_error)?;
             out.push(FileClaim {
-                id: row.0,
-                thread_id: ThreadId::parse(row.1)?,
-                worktree_key: row.2,
-                path_key: row.3,
-                display_path: row.4,
-                owner_principal: row.5,
-                task_id: row.6,
-                fencing_epoch: row.7,
-                expires_ms: row.8,
-                revoked_ms: row.9,
+                id: r.0,
+                thread_id: ThreadId::parse(r.1)?,
+                worktree_key: r.2,
+                path_key: r.3,
+                display_path: r.4,
+                owner_principal: r.5,
+                task_id: r.6,
+                fencing_epoch: r.7,
+                expires_ms: r.8,
+                revoked_ms: r.9,
                 advisory_note: ADVISORY_CLAIM_DISCLAIMER.into(),
             });
         }
         Ok(out)
     }
-}
-
-type ClaimRow = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    i64,
-    i64,
-    Option<i64>,
-);
-
-fn map_claim_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClaimRow> {
-    Ok((
-        r.get(0)?,
-        r.get(1)?,
-        r.get(2)?,
-        r.get(3)?,
-        r.get(4)?,
-        r.get(5)?,
-        r.get(6)?,
-        r.get(7)?,
-        r.get(8)?,
-        r.get(9)?,
-    ))
 }
