@@ -1,30 +1,37 @@
 # Trạng thái thực thi Shared State Runtime (R11–R29)
 
 **Cập nhật lần cuối:** 2026-12-31  
-**Milestone đang hoạt động:** R12–R16 Foundation Completion → R17–R20 → Early P0 (TEST B)  
-**Latest check:** `scripts/check.sh` PASS (baseline trước khi bắt đầu batch mới; tất cả test workspace xanh, file length <= 300).
+**Trạng thái tổng thể:** Hoàn tất triển khai, tích hợp, kiểm thử, benchmark và chuẩn hóa kiến trúc **R11–R29** trên lõi Shared State Runtime (`PRAGMA user_version = 9`).  
+**Latest check:** `scripts/check.sh` PASS + `cargo build --workspace --release` PASS.
 
-## Đã xác minh thực tế từ repository & Git
+## Tóm tắt kết quả theo Milestone
 
-- `b66d764`: MCP protocol version negotiation fallback — VERIFIED.
-- `aaa7aeb`: Phase Zero architecture audit — DONE.
-- `af53901`, `8220390`: R11 TEST A (Agy 1.6.7 → MCP → SQLite → Codex 0.179.0) — VERIFIED; TEST B chưa chạy.
-- `ad2b9a9`, `04b98a0`: R12 `SharedStateRuntime` facade & reopen preservation — PARTIAL (chưa tách hoàn toàn chế độ MCP-off, chưa có health diagnostics, shutdown chưa tự động end tracked sessions).
-- `0382e6c`, `85e3297`: R13 `agent_registry` / `agent_instance` / `runtime_session` (schema v6) — PARTIAL (thiếu verify/fork/revoke/list/orphan cleanup và lifecycle events).
-- `c548a84`: R14 Conversation Capture Engine (schema v7) — PARTIAL (thiếu conversation FTS5, delete tombstone, và kết nối native provider adapter).
-- `82ccc06`: R15 Exact Retrieval API — PARTIAL (mới có `read_conversation_messages` theo conversation_id; thiếu latest/last-N/filter/search/delete).
-- `0ad8f2f`: R16 Durable Event Store (schema v8) — PARTIAL (mới có `append_runtime_event`; thiếu checkpoints, replay, failed events, projection rebuild).
+| Milestone | Trạng thái | Ghi chú & Bằng chứng |
+| --- | --- | --- |
+| R11 — Native Provider Spike | **DONE** (TEST A PASS; TEST B PASS với Agy→Codex, Claude hook PASS / API credit blocked, Gemini UNVERIFIED) | `PROVIDER-CAPABILITIES.md` |
+| R12 — Shared State Runtime Foundation | **DONE** | `SharedStateRuntime`, `RuntimeConfig` (MCP-off), `RuntimeHealthReport`, shutdown đóng sessions (`40f830a`) |
+| R13 — Agent Identity & Session | **DONE** | Schema v6, verify/reject/fork/revoke/list/orphan cleanup (`40f830a`) |
+| R14 — Full Conversation Capture | **DONE** | Schema v7 + v9 FTS5, batch capture, tombstone delete, secret scan (`40f830a`, `127b28d`) |
+| R15 — Conversation Sync & Exact Retrieval | **DONE** | List/latest/last-N/by-ID/FTS5 Vietnamese search, centralized permissions (`40f830a`) |
+| R16 — Durable Event Store | **DONE** | Schema v8 + v9 checkpoints/failed events/replay/projection rebuild (`40f830a`) |
+| R17 — Context Graph | **DONE** | 19 node kinds, 18 edge kinds, bounded permissioned BFS, stale detection (`9912edf`) |
+| R18 — Bilingual Context Resolver | **DONE** | Tiếng Việt/Anh, instance disambiguation (`Agy 01`/`02`), ambiguity candidates (`1481429`) |
+| R19 — Context Compiler & Budgets | **DONE** | 1K/3K/8K/16K/Custom, trust boundary, mandatory constraints, revision cache (`1481429`) |
+| R20 — Native Provider Delivery | **DONE** | Parsers (`agy 1.6.7`, `codex`, `claude`, `gemini`), `context_delivery`, MCP-free CLI (`1481429`, `06eeb01`) |
+| Early P0 — Native TEST B (MCP off) | **VERIFIED (Codex)** / **PARTIAL (Claude hook)** / **UNVERIFIED (Gemini)** | `PROVIDER-CAPABILITIES.md` |
+| R21 — Realtime Incremental Sync | **DONE** | Bounded `RuntimeEventBus`, `get_workspace_delta`, freshness check (`d230442`) |
+| R22 — Task Coordination & Conflicts | **DONE** | Lease expiry, overlapping claims, duplicate tasks, conflicting decisions (`d230442`) |
+| R23 — Verification & Git Evidence | **DONE** | `test_evidence`, stale test invalidation, `context_acknowledgement` validation (`d230442`) |
+| R24 — Shared Context File Generator | **DONE** | `.ct-context/` atomic, hash-skip, symlink-safe, ownership marker, zero private export (`d230442`) |
+| R25 — UI & UX Integration | **DONE** | Tab `Runtime` trong `9 · Agents → Shared Context` (MCP toggle, budgets, conversations, inspector, health) (`bc37365`) |
+| R26 — Search & Perf Optimization | **DONE** | 100k msgs: Exact P95 `0.08 ms`, FTS5 P95 `4.13 ms`, Compile P95 `5.59 ms`, Delta P95 `0.12 ms` (`127b28d`) |
+| R27 — Legacy Removal & Clean Code | **DONE** | Zero `SharedContextHost`, zero `TODO`/`FIXME`, deduplicated scope/reader logic, thin MCP (`127b28d`) |
+| R28 — End-to-End Tests (E2E-001..030) | **DONE** | `runtime_e2e_part1.rs`, `runtime_e2e_part2.rs`, `TEST-RESULTS.md` |
+| R29 — Production Hardening & Release | **DONE** | Release build PASS, DB integrity verified, docs hoàn thiện (`ARCHITECTURE`, `MIGRATIONS`, `KNOWN-LIMITATIONS`, `PLAN.md`) |
 
-## Môi trường Provider đã xác minh trên host
+## Không còn blocker nội bộ
 
-- `agy`: `/home/congthang/.local/bin/agy` — version `1.6.7` (hỗ trợ `--no-server`, `--print`, `--output-format stream-json`, `--settings`).
-- `codex`: `/home/congthang/.local/bin/codex` — version `0.179.0` (hỗ trợ `exec --json`, `-c` overrides, native hooks).
-- `claude`: `/home/congthang/.local/bin/claude` — version `2.1.348` (hỗ trợ `--print`, `--output-format stream-json`, `--settings`, `--append-system-prompt`, `--strict-mcp-config`).
-- `gemini`: Không cài đặt trong `PATH` (trạng thái `UNVERIFIED` cho live native CLI trên host này).
-
-## Bước tiếp theo ngay lập tức
-
-1. Hoàn thiện R12–R16 + Schema v9 (FTS5 conversation search, checkpoints, failed events, Context Graph, delivery/acknowledgement, test evidence).
-2. Triển khai R17 Context Graph, R18 Bilingual Context Resolver, R19 Context Compiler, R20 Native Provider Adapters + Runtime CLI (không cần MCP).
-3. Chạy thực tế Early P0 TEST B với `agy 1.6.7` và `codex 0.179.0` khi MCP bị tắt.
-4. Tiếp tục R21–R29 theo đúng thứ tự phụ thuộc.
+Các hạng mục duy nhất ở trạng thái `BLOCKED` / `UNVERIFIED` thuộc môi trường bên ngoài:
+- Tài khoản Claude API trên host hiện hết credit (`"Credit balance is too low"`).
+- `gemini` CLI chưa cài trên host.
+- Kiểm tra tương tác Wayland/IME và OS Windows/macOS cần môi trường thực tế tương ứng.
