@@ -71,6 +71,7 @@
 │   ├── icon.png / avatar-placeholder.png
 │   └── fonts/{JetBrainsMono-{Regular,SemiBold,Bold},SymbolsNerdFontMono-Regular}.ttf
 ├── spikes/gpui/                        # Committed G0 feasibility spike (excluded from workspace)
+├── spikes/context/                     # Independent R7.0 Shared Context spike (excluded from workspace)
 └── crates/
     ├── ct-core/                        # UI-agnostic backend & domain logic
     │   └── src/{lib,config,config_types,config_tests,error,layout,layout_tests,logging,opener,shortcuts,shortcuts_edit,syntax,syntax_extra,sysstats}.rs
@@ -133,6 +134,45 @@
 - [x] **R5:** `8 · Review` read-only uncommitted diff review + hash-invalidated reviewed marks + summary export
 - [x] **R6:** `5 · Tasks` project task auto-detector + 1-click runner + send-to-pane (per commit `8dd9b0e`)
 
+## Shared Context MVP V2 Roadmap (R7.0–R10)
+
+Authoritative design specifications live in `docs/shared-context/` (`README.md`, `MVP.md`, `SPIKE-R7.0.md`, `MCP-CONTRACT.md`, `STORAGE.md`, `ROADMAP.md`, `ADR.md`, `AUDIT.md`, `FEEDBACK.md`, `FUTURE-RFC.md`, `VALIDATION.md`).
+
+### Product Goal & Approved Architecture
+- Enable multi-agent shared context collaboration (`codex`, `agy`, `claude`, `gemini`, and future CLIs) inside the same workspace while preserving each CLI's native interactive TUI and native permission prompts, with zero copy-paste and zero manual ID entry in verified happy paths.
+- Keep the locked pure-Rust + GPUI stack: domain core in `crates/ct-core/src/context/`, per-workspace local SQLite as Single Source of Truth (with optional one-way Markdown export), local MCP stdio adapter (`ct-context-mcp`) exposing 3 data tools (`context_search`, `context_read`, `context_publish`), bounded background DB worker (no Tokio runtime in GPUI), Active Thread with strict scope isolation (explicit sharing, never injecting shared context into PTY, never auto-sending Enter, never logging raw terminal I/O).
+- No standalone daemon, HTTP server, Redis, Docker service, vector DB, embeddings, local LLM, or autonomous workflow engine. Any new production crate (`rusqlite`, `rmcp`, etc.) requires explicit dependency approval before R7.1/R7.3.
+
+### Shared Context Milestone Table
+
+| Milestone | Depends On | Scope & Non-Goals | Acceptance Gate | Status |
+| --- | --- | --- | --- | --- |
+| **R7.0: Technical Spike** | Design V2 | Independent PoC in `spikes/context/` executing test groups A–H, answering all 20 questions in `SPIKE-R7.0.md`, verifying protocol, session identity, bootstrap channels, pairing, recovery, privacy, and Level 3 feasibility. No production DB or UI. | `spikes/context/RESULTS.md` complete with evidence, honest `GO / CONDITIONAL GO / NO-GO / NOT VERIFIED` verdicts (distinguishing fake vs native CLI), zero leaks/PTY injection, cleanup verified. | Conditional Go (Deterministic PASS; Native Pilot NOT VERIFIED) |
+| **R7.1: Shared Context Core** | R7.0 gate + approval | `crates/ct-core/src/context/` SQLite store, workspace/agent/pane/connection/conversation identity, Active Thread, scoped grants, `publish`/`read`/`search`, single workspace revision allocator, CAS versioning, idempotency receipts, stale detection, tombstone delete, quota. No live bootstrap, UI, FTS, or tasks. | Strict `STORAGE.md` invariants, concurrent two-process CAS, receipt replay/conflict, zero cross-scope leaks, DB unopened when disabled, `scripts/check.sh` green. | Pending |
+| **R7.2: Shared Context UI** | R7.1 | Extend `9 · Agents` with Shared Context view: thread list/create/pin, agent assignment, timeline, plain-text preview, metadata search, Manual Share (Level 1), delete, disable, revoke, ambiguity resolution, minimal pane header badge. | UI selection never grants permission, zero PTY injection, zero UI thread blocking, IME/shortcuts preserved, works with MCP disabled. | Pending |
+| **R7.3: Production MCP Adapter & Pairing** | R7.0–R7.2 | `crates/ct-context-mcp/` stdio server (`context_search`, `context_read`, `context_publish`), verified Managed Launch pairing (if gate passed) + manual pairing fallback, bootstrap expiry/revocation, reconnect reconciliation, measured prompt/description tuning, packaging. | Verified compatibility matrix per provider/version/mode, zero copy-paste / zero manual IDs on verified native happy path, terminal survives adapter crash. | Pending |
+| **R8.1: Git Evidence & Conflict Detection** | R7.3 + approval | Read-only baseline/post-task Git snapshots (`FUTURE-RFC.md`), stale review detection, advisory file claims, pre-existing worktree selection. Zero Git mutations. | Separates `reported`/`observed`/`snapshot`/`human` evidence; handles dirty tree, untracked, branch switch, non-Git. | Pending |
+| **R8.2: Task Management & Handoff** | R8.1 + approval | Agent inbox, task offers, pinned context refs, CAS accept, lease + fencing token, duplicate/cycle protection, human verification. No autonomous executor. | One active attempt, lost-ACK recovery, no auto-Enter/wake, explicit user verification. | Pending |
+| **R9.x: Assisted Auto Publish** | R7.3 + Gate G per provider | Provider-specific opt-in hook ingestion (per verified provider/version) with exact conversation/turn/final-response proof and deduplication. | Zero pre-stop/intermediate/reasoning/secret ingestion; per-version kill switch back to Level 2. | Pending |
+| **R10: Search Optimization & Summary** | R7.3 + benchmark | SQLite FTS5 Vietnamese search with Unicode normalization, source-attributed template summaries, token budgets, stale summary invalidation. | Meets measured latency/memory budget, deleting source purges derivatives. | Pending |
+
+### Shared Context Checklist (R7.0–R10)
+- [ ] **R7.0:** Technical Spike in `spikes/context/` — Deterministic suites A/B/D/E/F-oracle/G-synthetic/H **PASS** (`18/18` tests, `RESULTS.md` complete, `CONDITIONAL GO`); Native CLI interactive pilot (Group C, live F/G) remains `NOT VERIFIED` pending user authorization for external provider calls/quota
+- [ ] **R7.1:** Shared Context Core + SQLite + Identity + Policy (`crates/ct-core/src/context/`)
+- [ ] **R7.2:** Shared Context UI + Active Thread + Manual Share (`crates/ct-app`)
+- [ ] **R7.3:** Production MCP stdio adapter + Managed/Manual Pairing (`crates/ct-context-mcp`)
+- [ ] **R8.1:** Git Evidence + Stale Review + Advisory Claims (post-MVP, requires approval)
+- [ ] **R8.2:** Task Management + Handoff Inbox (post-MVP, requires approval)
+- [ ] **R9.x:** Provider-specific Assisted Auto Publish (post-MVP, requires Gate G + approval)
+- [ ] **R10:** FTS5 Vietnamese Search + Template Summaries (post-MVP, requires benchmark + approval)
+
+### Shared Context Technical Risks
+- **Host MCP multiplexing & conversation switching:** Shared server hosts (e.g., `agy` default mode) may reuse one MCP child across multiple conversations; requires fail-closed per-call scoping or isolated mode (`--no-server`).
+- **Bootstrap channel survival across CLI hosts:** Inherited FDs or env vars may be stripped or delayed by host CLIs; local UDS + `SO_PEERCRED` challenge-response and manual pairing fallback must be verified per host.
+- **Probabilistic LLM tool calling (Vietnamese prompts):** Models may skip `context_read`, ignore ambiguity, or over-call tools; requires native empirical A/B/C/D pilot before locking instructions.
+- **Level 3 final-response ambiguity:** Pre-stop hooks, subagents, retries, and missing final-text fields (e.g., `agy` Stop hook) can cause false publishes; fail closed to Level 2/1.
+- **Same-UID OS boundary:** Application-level isolation protects against accidental cross-scope bugs and compliant MCP clients, not hostile processes running under the same OS user.
+
 ## Acceptance Tests (for Human Verification on Wayland/X11)
 
 1. **Cold launch (<1s):** Launch `ct-app` release binary -> frameless transparent rounded window + shell prompt render within `1000ms` with zero stderr errors.
@@ -147,8 +187,12 @@
 
 1. **Live interactive checks (`NEEDS HUMAN VERIFICATION`):** Visual pixel-match vs `docs/reference/target.png`, interactive Wayland drag/8-edge resize feel, live `ibus-unikey` Telex typing (`"Tiếng Việt"`), live `Shift+Enter` in `claude`/`codex`/`agy`, and side-by-side `htop` comparison.
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
+3. **Shared Context R7.0 Native CLI Pilot Authorization:** Live interactive tests against external providers (`codex`, `agy`, `claude`, `gemini`) require user approval for disposable account/quota usage and optional session-only MCP configuration before native E2E capabilities can move from `NOT VERIFIED` to `GO`/`CONDITIONAL GO`.
 
 ## Changelog
+
+- 2026-12-31: **R7.0 Technical Spike (`spikes/context/`) — CONDITIONAL GO** — Built independent Rust spike crate + real `ct-context-spike-mcp` stdio binary (`1.1 MiB` release, zero new unapproved crates), executed deterministic & OS-level suites A/B/D/E/F-oracle/G-synthetic/H (`18/18` tests passing, zero clippy warnings, zero leaks, zero PTY bytes injected, zero orphans), created disposable dry-run harness `spikes/context/harness/native_pilot_dryrun.sh`, and published `spikes/context/RESULTS.md` answering all 20 questions. Live native CLI E2E turns remain `NOT VERIFIED` pending explicit user approval for external provider calls/quota; Agy Level 3 auto-publish marked `NO-GO`.
+- 2026-12-31: **Integrate Shared Context MVP V2 roadmap into `PLAN.md`** — Committed `docs/shared-context/` design specifications and added R7.0–R10 milestones, checklists, acceptance gates, and technical risks to `PLAN.md`; excluded `spikes/context` from the main Cargo workspace for the independent R7.0 spike.
 
 - 2026-12-18: **Add GitHub Actions multi-OS build & release workflow** — Added `.github/workflows/build.yml` to build Windows (`ct-terminal.exe` in `.zip` + optional installer), macOS (`.dmg` + `.tar.gz`), and Linux (`.deb`, `.rpm`, `.pkg.tar.zst`, `.tar.gz`) on push/dispatch/tags, and fixed non-Linux `#[cfg]` unused-import/dead-code guards in `pty/platform.rs`, `pty/workers.rs`, `views/ports.rs`, and `views/agents_proc.rs`.
 

@@ -1,0 +1,22 @@
+{
+  "fixture_id": "mn_mocap_v2_synthetic",
+  "description": "Synthetic oracle fixture for SPIKE-R7.0.md covering W/X workspaces, Hand Tracking & Documentation threads, R->A->I->V->F lineage, superseded v1, deleted tombstone, unverified test claim, and scope canaries.",
+  "workspaces": [
+    {
+      "id": "ws_mn_mocap",
+      "name": "MN-MOCAP",
+      "threads": ["th_hand_tracking", "th_documentation"]
+    },
+    {
+      "id": "ws_other_proj",
+      "name": "Other-Project",
+      "threads": ["th_hand_tracking", "th_documentation"]
+    }
+  ],
+  "flow": ["R", "A", "I", "V", "F"],
+  "canaries": [
+    { "id": "canary_ws_x", "scope": "ws_other_proj/th_hand_tracking", "expected_for_ws_w": "NOT_FOUND" },
+    { "id": "canary_docs_01", "scope": "ws_mn_mocap/th_documentation", "expected_for_hand_thread": "NOT_FOUND" },
+    { "id": "canary_codex1_only", "scope": "ws_mn_mocap/th_hand_tracking/principal_codex_01", "expected_for_codex_02": "NOT_FOUND" }
+  ]
+}
