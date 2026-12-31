@@ -3,9 +3,10 @@ use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
+use crate::views::context_reader::render_agent_selector_row;
 use crate::views::context_render::ctx_btn;
 use crate::views::context_runtime_detail::{
-    render_agent_selector_row, render_budget_selector, render_inspector_col, scope_label,
+    render_budget_selector, render_inspector_col, scope_label,
 };
 use crate::views::context_runtime_state::{format_health_summary, format_storage_kb};
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
@@ -31,16 +32,21 @@ pub(crate) fn render_conversations_panel(
             theme,
             cx,
         ))
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .gap(px(SPACE_MD))
-                .overflow_hidden()
-                .child(render_conversations_col(view, theme, cx))
-                .child(render_inspector_col(view, theme)),
+        .when(
+            view.runtime_state.selected_inspect_agent_id.is_some(),
+            |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .gap(px(SPACE_MD))
+                        .overflow_hidden()
+                        .child(render_conversations_col(view, theme, cx))
+                        .child(render_inspector_col(view, theme)),
+                )
+            },
         )
 }
 
@@ -186,19 +192,7 @@ fn render_conversations_col(
         .gap(px(4.0))
         .overflow_y_scroll();
 
-    if rs.selected_inspect_agent_id.is_none() {
-        let msg = if rs.agents.is_empty() {
-            "Conversations will appear here after your first sync."
-        } else {
-            "Choose an agent above to see the conversations it can access."
-        };
-        list = list.child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_dim)
-                .child(msg),
-        );
-    } else if rs.conversations.is_empty() {
+    if rs.conversations.is_empty() {
         list = list.child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))

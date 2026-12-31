@@ -107,6 +107,7 @@ fn tab_btn(
         view.sub_panel == tab,
         theme,
         cx.listener(move |this, _, _, cx| {
+            this.show_agent_choices = false;
             this.sub_panel = tab;
             if matches!(
                 tab,

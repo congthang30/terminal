@@ -92,7 +92,7 @@ impl ContextPanelView {
                         v.current_revision = rev;
                         v.is_enabled = true;
                         v.toggle_phase = ContextTogglePhase::Enabled;
-                        v.status_notice = Some(format!("Shared Context active (rev {rev})."));
+                        v.status_notice = None;
                         v.notify_saved_state(cx);
                         v.refresh_workspace_async(cx);
                         v.refresh_runtime_panel_async(cx);

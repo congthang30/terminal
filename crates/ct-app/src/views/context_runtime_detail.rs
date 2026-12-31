@@ -4,101 +4,10 @@ use ct_core::shared_runtime::{
 use gpui::{Context, FontWeight, div, prelude::*, px};
 
 use crate::theme::{
-    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,
-    SPACE_SM, ThemeTokens,
+    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
 use crate::views::context_render::{ctx_btn, render_notice_bar};
 use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
-
-pub(crate) fn render_agent_selector_row(
-    view: &ContextPanelView,
-    id_prefix: &'static str,
-    label: &'static str,
-    theme: &ThemeTokens,
-    cx: &mut Context<ContextPanelView>,
-) -> impl IntoElement + use<> {
-    let rs = &view.runtime_state;
-    let selected = rs
-        .agents
-        .iter()
-        .find(|agent| Some(&agent.instance_id) == rs.selected_inspect_agent_id.as_ref());
-    let mut row = div().flex().flex_wrap().items_center().gap(px(SPACE_SM));
-    if let Some(agent) = selected {
-        row = row.child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_primary)
-                .child(format!(
-                    "{label} {} ({})",
-                    agent.display_name,
-                    agent.provider_id.as_str()
-                )),
-        );
-        if rs.agents.len() > 1 {
-            row = row.child(ctx_btn(
-                "rt-change-agent",
-                if view.show_agent_choices {
-                    "Cancel"
-                } else {
-                    "Change agent"
-                },
-                false,
-                theme,
-                cx.listener(|this, _, _, cx| {
-                    this.show_agent_choices = !this.show_agent_choices;
-                    cx.notify();
-                }),
-            ));
-        }
-    } else {
-        let hint = if rs.agents.is_empty() {
-            "Launch an agent in Home to get started."
-        } else {
-            label
-        };
-        row = row.child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_muted)
-                .child(hint),
-        );
-    }
-    if selected.is_none() || view.show_agent_choices {
-        row = add_agent_choices(row, view, id_prefix, theme, cx);
-    }
-    div()
-        .id("rt-reader-list")
-        .max_h(px(CONTROL_HEIGHT * 3.0))
-        .overflow_y_scroll()
-        .child(row)
-}
-
-fn add_agent_choices(
-    mut row: gpui::Div,
-    view: &ContextPanelView,
-    id_prefix: &str,
-    theme: &ThemeTokens,
-    cx: &mut Context<ContextPanelView>,
-) -> gpui::Div {
-    let rs = &view.runtime_state;
-    for agent in &rs.agents {
-        if rs.selected_inspect_agent_id.as_ref() == Some(&agent.instance_id) {
-            continue;
-        }
-        let iid = agent.instance_id.clone();
-        row = row.child(ctx_btn(
-            format!("{id_prefix}-{}", agent.instance_id.as_str()),
-            format!("{} ({})", agent.display_name, agent.provider_id.as_str()),
-            false,
-            theme,
-            cx.listener(move |this, _, _, cx| {
-                this.show_agent_choices = false;
-                this.select_runtime_agent(iid.clone(), cx);
-            }),
-        ));
-    }
-    row
-}
 
 pub(crate) fn render_budget_selector(
     active: TokenBudgetPreset,

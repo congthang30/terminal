@@ -15,6 +15,7 @@ pub mod context_advanced_render;
 pub mod context_inbox;
 pub mod context_inbox_render;
 pub mod context_panels;
+mod context_reader;
 pub mod context_render;
 pub mod context_runtime_actions;
 pub mod context_runtime_detail;

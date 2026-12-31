@@ -275,7 +275,17 @@ Authoritative design specifications live in `docs/shared-context/` (`README.md`,
 - [x] Keep launch and open actions visible in Activity. Move desktop alerts, rescan and process details under Details.
 - [x] Show context tools where they apply, preserve explicit reader selection and keep existing permissions revocable.
 
+### Agents regression checks
+
+- [x] Route catalog clicks to the parent without holding a mutable GPUI lease on AgentsView.
+- [x] Skip deleted conversations during native sync while continuing to import other sessions.
+- [x] Collapse the reader list and retain the explicit instance ID when selecting a reader.
+- [ ] Desktop check — In Agents → Activity, choose an installed launcher. Verify one new Home pane opens and the app stays running. Return to Activity and open that pane from its row.
+- [ ] Desktop check — In Shared Context with at least 23 instances, open Choose agent, scroll to the last row and select it. Verify the picker collapses and the conversation list stays below it. Switch readers in Context preview and verify the old preview clears.
+
 ## Changelog
+
+- 2027-01-01 — Fixed reentrant agent launch handling and sync after conversation deletion. Replaced the grid of agent instances with a collapsible reader list.
 
 - 2027-01-01 — Simplified Agents navigation and workspace sharing controls. Activity lists installed launchers. Shared Context groups maintenance in Sync & settings and keeps optional tools in Advanced.
 

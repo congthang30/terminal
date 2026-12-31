@@ -264,6 +264,7 @@ impl ContextPanelView {
         cx: &mut Context<Self>,
     ) {
         self.workspace_epoch = self.workspace_epoch.wrapping_add(1);
+        self.show_agent_choices = false;
         self.clear_all_workspace_drafts_and_state(cx);
         self.runtime_state = RuntimePanelState::default();
         self.workspace_name = workspace_name;
