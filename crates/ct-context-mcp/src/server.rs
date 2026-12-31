@@ -37,6 +37,10 @@ impl McpServer {
                     let resp = JsonRpcResponse::err(Value::Null, -32600, "frame exceeds 64 KiB");
                     write_frame(writer, &resp)?;
                 }
+                FrameRead::InvalidUtf8 => {
+                    let resp = JsonRpcResponse::err(Value::Null, -32700, "non-utf8 frame");
+                    write_frame(writer, &resp)?;
+                }
                 FrameRead::Line(line) => {
                     let trimmed = line.trim();
                     if trimmed.is_empty() {
@@ -51,15 +55,12 @@ impl McpServer {
     }
 
     pub fn handle_raw_line(&mut self, raw: &str) -> Option<JsonRpcResponse> {
-        let req: JsonRpcRequest = match serde_json::from_str(raw) {
-            Ok(r) => r,
-            Err(_) => {
-                return Some(JsonRpcResponse::err(
-                    Value::Null,
-                    -32700,
-                    "malformed json-rpc request",
-                ));
-            }
+        let Some(req) = JsonRpcRequest::parse_str(raw) else {
+            return Some(JsonRpcResponse::err(
+                Value::Null,
+                -32700,
+                "malformed json-rpc request",
+            ));
         };
         if req.jsonrpc != "2.0" {
             return req
@@ -91,7 +92,7 @@ impl McpServer {
             json!({
                 "protocolVersion": requested,
                 "capabilities": {
-                    "tools": { "listChanged": false }
+                    "tools": { "listChanged": true }
                 },
                 "serverInfo": {
                     "name": "ct-context-mcp",
@@ -101,13 +102,18 @@ impl McpServer {
         )
     }
 
-    fn handle_tools_list(&self, id: Value) -> JsonRpcResponse {
+    fn handle_tools_list(&mut self, id: Value) -> JsonRpcResponse {
         if !self.initialized {
             return JsonRpcResponse::err(id, -32002, "server not initialized");
         }
+        self.session.refresh_binding_state();
         JsonRpcResponse::ok(
             id,
-            build_tools_list(self.session.show_pair_tool(), self.inline_schema),
+            build_tools_list(
+                self.session.show_pair_tool(),
+                self.session.is_bound(),
+                self.inline_schema,
+            ),
         )
     }
 

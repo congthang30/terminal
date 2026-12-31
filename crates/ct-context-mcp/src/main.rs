@@ -2,13 +2,14 @@ use std::io::{self, BufReader};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ct_context_mcp::hook_cli::evaluate_hook_stdin;
+use ct_context_mcp::hook_cli::{
+    HookRunOutcome, evaluate_and_commit_hook, read_bounded_consent_file,
+};
 use ct_context_mcp::server::McpServer;
 use ct_context_mcp::tools::AdapterSession;
-use ct_core::context::ingest::{AutoPublishConsent, IngestDecision};
 use ct_core::context::{
-    AppRunId, BootstrapIpcRequest, BootstrapIpcResponse, ContextClock, OperationKey,
-    send_bootstrap_request,
+    AppRunId, BootstrapIpcRequest, BootstrapIpcResponse, ConnectionId, ContextClock, GrantId,
+    OperationKey, default_bootstrap_socket_path, send_bootstrap_request,
 };
 use ct_core::pty::platform_ipc::read_inherited_pipe_fd;
 
@@ -19,9 +20,14 @@ struct CliOptions {
     bootstrap_fd: Option<i32>,
     app_run_id: Option<String>,
     launch_id: Option<String>,
+    provider_hint: Option<String>,
     stable_op_key: Option<String>,
     ingest_hook_provider: Option<String>,
     consent_file: Option<PathBuf>,
+    db_path: Option<PathBuf>,
+    grant_id: Option<String>,
+    connection_id: Option<String>,
+    principal: Option<String>,
     pair_mode: bool,
     inline_schema: bool,
 }
@@ -35,9 +41,10 @@ fn main() -> ExitCode {
         }
     };
     if let Some(ref provider) = opts.ingest_hook_provider {
-        return run_hook_cli(provider, opts.consent_file.as_ref());
+        return run_hook_cli(provider, &opts);
     }
     let mut session = build_session(&opts);
+    session.provider_hint = opts.provider_hint;
     if let Some(raw_key) = opts.stable_op_key
         && let Ok(key) = OperationKey::parse(raw_key)
     {
@@ -56,8 +63,13 @@ fn main() -> ExitCode {
 }
 
 fn build_session(opts: &CliOptions) -> AdapterSession {
+    let resolved_socket = opts
+        .bootstrap_socket
+        .clone()
+        .or_else(|| default_bootstrap_socket_path().ok());
+
     if let (Some(sock), Some(fd), Some(run_raw), Some(launch_id)) = (
-        opts.bootstrap_socket.as_ref(),
+        resolved_socket.as_ref(),
         opts.bootstrap_fd,
         opts.app_run_id.as_deref(),
         opts.launch_id.as_deref(),
@@ -78,7 +90,21 @@ fn build_session(opts: &CliOptions) -> AdapterSession {
             return bound;
         }
     }
-    AdapterSession::unbound(opts.bootstrap_socket.clone(), opts.pair_mode)
+
+    if let Some(ref sock) = resolved_socket
+        && sock.exists()
+    {
+        let req = BootstrapIpcRequest::TryManagedBind {
+            provider_hint: opts.provider_hint.clone(),
+        };
+        if let Ok(BootstrapIpcResponse::Granted { payload }) = send_bootstrap_request(sock, &req)
+            && let Ok(bound) = AdapterSession::from_bound(payload)
+        {
+            return bound;
+        }
+        return AdapterSession::unbound(Some(sock.clone()), true);
+    }
+    AdapterSession::unbound(resolved_socket, opts.pair_mode)
 }
 
 fn parse_args() -> Result<CliOptions, String> {
@@ -88,42 +114,36 @@ fn parse_args() -> Result<CliOptions, String> {
         bootstrap_fd: None,
         app_run_id: None,
         launch_id: None,
+        provider_hint: None,
         stable_op_key: None,
         ingest_hook_provider: None,
         consent_file: None,
+        db_path: None,
+        grant_id: None,
+        connection_id: None,
+        principal: None,
         pair_mode: false,
         inline_schema: true,
     };
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--bootstrap-socket" => {
-                let val = args.next().ok_or("missing value for --bootstrap-socket")?;
-                opts.bootstrap_socket = Some(PathBuf::from(val));
+                opts.bootstrap_socket = Some(PathBuf::from(next_val(&mut args, &arg)?));
             }
             "--bootstrap-fd" => {
-                let val = args.next().ok_or("missing value for --bootstrap-fd")?;
-                opts.bootstrap_fd = Some(
-                    val.parse::<i32>()
-                        .map_err(|_| "invalid integer for --bootstrap-fd")?,
-                );
+                let raw = next_val(&mut args, &arg)?;
+                opts.bootstrap_fd = Some(raw.parse::<i32>().map_err(|_| "invalid --bootstrap-fd")?);
             }
-            "--app-run-id" => {
-                opts.app_run_id = Some(args.next().ok_or("missing value for --app-run-id")?);
-            }
-            "--launch-id" => {
-                opts.launch_id = Some(args.next().ok_or("missing value for --launch-id")?);
-            }
-            "--stable-op-key" => {
-                opts.stable_op_key = Some(args.next().ok_or("missing value for --stable-op-key")?);
-            }
-            "--ingest-hook" => {
-                opts.ingest_hook_provider =
-                    Some(args.next().ok_or("missing value for --ingest-hook")?);
-            }
-            "--consent-file" => {
-                let val = args.next().ok_or("missing value for --consent-file")?;
-                opts.consent_file = Some(PathBuf::from(val));
-            }
+            "--app-run-id" => opts.app_run_id = Some(next_val(&mut args, &arg)?),
+            "--launch-id" => opts.launch_id = Some(next_val(&mut args, &arg)?),
+            "--provider" => opts.provider_hint = Some(next_val(&mut args, &arg)?),
+            "--stable-op-key" => opts.stable_op_key = Some(next_val(&mut args, &arg)?),
+            "--ingest-hook" => opts.ingest_hook_provider = Some(next_val(&mut args, &arg)?),
+            "--consent-file" => opts.consent_file = Some(PathBuf::from(next_val(&mut args, &arg)?)),
+            "--db" => opts.db_path = Some(PathBuf::from(next_val(&mut args, &arg)?)),
+            "--grant-id" => opts.grant_id = Some(next_val(&mut args, &arg)?),
+            "--connection-id" => opts.connection_id = Some(next_val(&mut args, &arg)?),
+            "--principal" => opts.principal = Some(next_val(&mut args, &arg)?),
             "--pair-mode" => opts.pair_mode = true,
             "--inline-schema" => opts.inline_schema = true,
             "--defs-schema" => opts.inline_schema = false,
@@ -137,39 +157,78 @@ fn parse_args() -> Result<CliOptions, String> {
     Ok(opts)
 }
 
-fn run_hook_cli(provider: &str, consent_file: Option<&PathBuf>) -> ExitCode {
-    let Some(path) = consent_file else {
+fn next_val(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
+    args.next()
+        .ok_or_else(|| format!("missing value for {flag}"))
+}
+
+fn run_hook_cli(provider: &str, opts: &CliOptions) -> ExitCode {
+    let Some(path) = opts.consent_file.as_ref() else {
         eprintln!("ct-context-mcp: Level 3 disabled by default (missing --consent-file)");
         return ExitCode::from(3);
     };
-    let raw = match std::fs::read_to_string(path) {
-        Ok(r) => r,
-        Err(_) => {
-            eprintln!("ct-context-mcp: failed reading consent file");
-            return ExitCode::from(3);
-        }
-    };
-    let consent: AutoPublishConsent = match serde_json::from_str(&raw) {
+    let consent = match read_bounded_consent_file(path) {
         Ok(c) => c,
-        Err(_) => {
-            eprintln!("ct-context-mcp: invalid consent JSON");
+        Err(msg) => {
+            eprintln!("ct-context-mcp: {msg}");
             return ExitCode::from(3);
         }
     };
+    let gid = opts
+        .grant_id
+        .as_deref()
+        .and_then(|s| GrantId::parse(s).ok());
+    let cid = opts
+        .connection_id
+        .as_deref()
+        .and_then(|s| ConnectionId::parse(s).ok());
     let stdin = io::stdin();
-    match evaluate_hook_stdin(
+    match evaluate_and_commit_hook(
         provider,
         &consent,
+        opts.db_path.as_deref(),
+        gid.as_ref(),
+        cid.as_ref(),
+        opts.principal.as_deref(),
         ContextClock::System.now_ms(),
         stdin.lock(),
     ) {
-        Ok(IngestDecision::Accept(_)) => ExitCode::SUCCESS,
-        Ok(IngestDecision::Reject { reason, fallback }) => {
-            eprintln!("ct-context-mcp hook rejected ({reason:?}); fallback={fallback:?}");
+        HookRunOutcome::Persisted(r) => {
+            eprintln!(
+                "ct-context-mcp hook persisted {}@v{} rev={}",
+                r.entry_ref.id.as_str(),
+                r.entry_ref.version,
+                r.committed_revision
+            );
+            ExitCode::SUCCESS
+        }
+        HookRunOutcome::Replayed(r) => {
+            eprintln!(
+                "ct-context-mcp hook replayed {}@v{} rev={}",
+                r.entry_ref.id.as_str(),
+                r.entry_ref.version,
+                r.committed_revision
+            );
+            ExitCode::SUCCESS
+        }
+        HookRunOutcome::Rejected(reason) => {
+            eprintln!("ct-context-mcp hook rejected ({reason:?})");
             ExitCode::from(4)
         }
-        Err(err) => {
-            eprintln!("ct-context-mcp hook error: {err}");
+        HookRunOutcome::Unsupported(reason) => {
+            eprintln!("ct-context-mcp hook unsupported ({reason:?})");
+            ExitCode::from(5)
+        }
+        HookRunOutcome::AuthDenied(msg) => {
+            eprintln!("ct-context-mcp hook denied: {msg}");
+            ExitCode::from(3)
+        }
+        HookRunOutcome::StorageFailed(msg) => {
+            eprintln!("ct-context-mcp hook storage error: {msg}");
+            ExitCode::from(1)
+        }
+        HookRunOutcome::InvalidInput(msg) => {
+            eprintln!("ct-context-mcp hook invalid input: {msg}");
             ExitCode::from(2)
         }
     }

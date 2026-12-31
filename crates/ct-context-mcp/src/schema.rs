@@ -8,7 +8,11 @@ pub const DESC_PUBLISH: &str = "Share an approved result in the authorized activ
 
 pub const DESC_PAIR_INFO: &str = "Return the public pairing fingerprint and expiry for this unbound connection so the user can visually match and confirm it in CT-Terminal. Never returns secrets, workspace data, or permissions.";
 
-pub fn build_tools_list(include_pair_info: bool, inline_schema: bool) -> Value {
+pub fn build_tools_list(
+    include_pair_info: bool,
+    include_collab: bool,
+    inline_schema: bool,
+) -> Value {
     let mut tools = vec![
         json!({
             "name": "context_search",
@@ -29,6 +33,9 @@ pub fn build_tools_list(include_pair_info: bool, inline_schema: bool) -> Value {
             "outputSchema": publish_output_schema(),
         }),
     ];
+    if include_collab {
+        tools.extend(crate::schema_collab::collab_tools());
+    }
     if include_pair_info {
         tools.push(json!({
             "name": "context_pair_info",

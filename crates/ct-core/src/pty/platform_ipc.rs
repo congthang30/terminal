@@ -59,7 +59,21 @@ pub fn current_uid() -> u32 {
 
 #[cfg(target_os = "linux")]
 pub fn pid_is_descendant_of(pid: u32, ancestor_pid: u32) -> bool {
+    pid_is_descendant_with_start_time(pid, ancestor_pid, None)
+}
+
+#[cfg(target_os = "linux")]
+pub fn pid_is_descendant_with_start_time(
+    pid: u32,
+    ancestor_pid: u32,
+    expected_ancestor_start: Option<u64>,
+) -> bool {
     if pid == 0 || ancestor_pid == 0 {
+        return false;
+    }
+    if let Some(expected) = expected_ancestor_start
+        && read_linux_process_start_time(ancestor_pid) != Some(expected)
+    {
         return false;
     }
     if pid == ancestor_pid {
@@ -84,6 +98,32 @@ pub fn pid_is_descendant_of(pid: u32, ancestor_pid: u32) -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn pid_is_descendant_of(pid: u32, ancestor_pid: u32) -> bool {
     pid != 0 && pid == ancestor_pid
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn pid_is_descendant_with_start_time(
+    pid: u32,
+    ancestor_pid: u32,
+    _expected_ancestor_start: Option<u64>,
+) -> bool {
+    pid != 0 && pid == ancestor_pid
+}
+
+#[cfg(target_os = "linux")]
+pub fn read_linux_process_start_time(pid: u32) -> Option<u64> {
+    if pid == 0 {
+        return None;
+    }
+    let raw = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rparen = raw.rfind(')')?;
+    let after = raw.get(rparen + 2..)?;
+    // Field 22 in /proc/<pid>/stat is index 19 after ') ' (field 3 is index 0).
+    after.split_whitespace().nth(19)?.parse::<u64>().ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn read_linux_process_start_time(_pid: u32) -> Option<u64> {
+    None
 }
 
 #[cfg(target_os = "linux")]

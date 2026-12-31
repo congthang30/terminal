@@ -48,7 +48,7 @@ pub fn parse_search_args(args: Value) -> Result<SearchInput, ContextError> {
     let raw: RawSearchArgs = serde_json::from_value(args)
         .map_err(|_| ContextError::invalid("invalid context_search arguments"))?;
     if let Some(ref q) = raw.query
-        && (q.is_empty() || q.len() > 256)
+        && (q.is_empty() || q.chars().count() > 256)
     {
         return Err(ContextError::invalid("query length out of range"));
     }

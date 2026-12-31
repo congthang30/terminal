@@ -28,6 +28,21 @@ impl ContextStore {
         if !task.status.can_transition_to(TaskStatus::Completed) {
             return Err(ContextError::conflict("task must be working to complete"));
         }
+        if result_entry_id.trim().is_empty() {
+            return Err(ContextError::invalid("result_entry_id is required"));
+        }
+        let entry_exists: i64 = tx
+            .query_row(
+                "SELECT COUNT(1) FROM entry WHERE thread_id=?1 AND id=?2 AND lifecycle<>'deleted'",
+                rusqlite::params![task.thread_id.as_str(), result_entry_id],
+                |r| r.get(0),
+            )
+            .map_err(map_sqlite_error)?;
+        if entry_exists == 0 {
+            return Err(ContextError::not_found(
+                "result_entry_id does not exist in thread",
+            ));
+        }
         let rev = allocate_revision_tx(&tx)?;
         tx.execute(
             "UPDATE task_attempt SET is_active=0 WHERE task_id=?1 AND is_active=1",

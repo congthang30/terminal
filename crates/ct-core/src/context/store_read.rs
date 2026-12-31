@@ -63,7 +63,7 @@ impl ContextStore {
         let now_ms = self.now_ms();
         let tx = self
             .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(map_sqlite_error)?;
         let (ws, grant) = verify_actor_scope(&tx, actor, &input.thread_id, now_ms, false)?;
         let is_single_doc = check_read_grant(grant.as_ref(), &input.entry_ref)?;

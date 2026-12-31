@@ -1,5 +1,7 @@
 pub mod bootstrap;
 pub mod bootstrap_ipc;
+pub mod bootstrap_pair;
+pub mod bootstrap_types;
 pub mod changes;
 pub mod claim;
 pub mod cursor;
@@ -9,6 +11,8 @@ pub mod error;
 pub mod export;
 pub mod git_evidence;
 pub mod handoff;
+pub mod host;
+pub mod host_pairing;
 pub mod identity;
 pub mod ingest;
 pub mod maintenance;
@@ -24,12 +28,14 @@ pub mod search_fts;
 pub mod search_norm;
 pub mod snapshot;
 pub mod store;
+pub mod store_claims;
 pub mod store_evidence;
 pub mod store_grants;
 pub mod store_grants_row;
 pub mod store_handoff;
 pub mod store_handoff_finish;
 pub mod store_handoff_ops;
+pub mod store_handoff_resume;
 pub mod store_handoff_row;
 pub mod store_publish;
 pub mod store_publish_validate;
@@ -43,12 +49,17 @@ pub mod summary;
 pub mod worker;
 
 pub use bootstrap::{
-    BOOTSTRAP_NONCE_TTL_MS, BootstrapGrantPayload, BootstrapRegistry, IssueBootstrapInput,
-    IssuedBootstrap, MANUAL_PAIR_WINDOW_TTL_MS, ManualPairFingerprint, TypedLaunchRecord,
+    BOOTSTRAP_NONCE_TTL_MS, BootstrapGrantPayload, BootstrapRegistry, ConnectionStatus,
+    ConnectionVerificationLevel, IssueBootstrapInput, IssuedBootstrap, LiveConnectionRecord,
+    MANUAL_PAIR_WINDOW_TTL_MS, ManagedPaneLaunch, ManualPairFingerprint, PendingPairSummary,
+    TypedLaunchRecord,
 };
 #[cfg(unix)]
 pub use bootstrap_ipc::BootstrapIpcServer;
-pub use bootstrap_ipc::{BootstrapIpcRequest, BootstrapIpcResponse, send_bootstrap_request};
+pub use bootstrap_ipc::{
+    BOOTSTRAP_SOCKET_ENV_VAR, BootstrapIpcRequest, BootstrapIpcResponse,
+    default_bootstrap_socket_path, send_bootstrap_request,
+};
 pub use changes::{ChangeNotice, EntryVersionSummary};
 pub use claim::{ADVISORY_CLAIM_DISCLAIMER, ClaimConflictWarning, FileClaim};
 pub use digest::{CanonicalDigestInput, OperationIdentity, OperationNamespace};
@@ -67,6 +78,7 @@ pub use handoff::{
     AgentTask, CreateTaskInput, DEFAULT_TASK_LEASE_MS, DEFAULT_TASK_OFFER_TTL_MS,
     MAX_HANDOFF_DEPTH, TaskEvent, TaskPriority, TaskStatus,
 };
+pub use host::SharedContextHost;
 pub use identity::{
     AgentInstanceId, AppRunId, ConnectionId, ConversationIdentity, ConversationKey, EntryId,
     EvidenceLevel, GrantId, OperationKey, PaneGeneration, ProviderId, SeriesId, StoreEpoch,

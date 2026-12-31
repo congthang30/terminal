@@ -5,14 +5,29 @@ use serde_json::Value;
 
 pub const MAX_MCP_FRAME_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct JsonRpcRequest {
     pub jsonrpc: String,
-    #[serde(default)]
     pub id: Option<Value>,
     pub method: String,
-    #[serde(default)]
     pub params: Value,
+}
+
+impl JsonRpcRequest {
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        let obj: serde_json::Map<String, Value> = serde_json::from_str(raw).ok()?;
+        let jsonrpc = obj.get("jsonrpc").and_then(Value::as_str)?.to_string();
+        let method = obj.get("method").and_then(Value::as_str)?.to_string();
+        // Preserve explicit `"id": null` as `Some(Value::Null)` vs absent `"id"` (notification -> None).
+        let id = obj.get("id").cloned();
+        let params = obj.get("params").cloned().unwrap_or(Value::Null);
+        Some(Self {
+            jsonrpc,
+            id,
+            method,
+            params,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -25,7 +40,7 @@ pub struct JsonRpcResponse {
     pub error: Option<JsonRpcError>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JsonRpcError {
     pub code: i32,
     pub message: String,
@@ -58,6 +73,7 @@ impl JsonRpcResponse {
 pub enum FrameRead {
     Line(String),
     Oversized,
+    InvalidUtf8,
     Eof,
 }
 
@@ -95,9 +111,10 @@ pub fn read_bounded_frame<R: BufRead>(reader: &mut R) -> std::io::Result<FrameRe
     if buf.ends_with(b"\r") {
         buf.pop();
     }
-    let line = String::from_utf8(buf)
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "non-utf8 frame"))?;
-    Ok(FrameRead::Line(line))
+    match String::from_utf8(buf) {
+        Ok(line) => Ok(FrameRead::Line(line)),
+        Err(_) => Ok(FrameRead::InvalidUtf8),
+    }
 }
 
 pub fn write_frame<W: Write>(writer: &mut W, resp: &JsonRpcResponse) -> std::io::Result<()> {

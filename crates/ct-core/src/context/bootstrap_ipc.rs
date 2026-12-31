@@ -8,6 +8,23 @@ use crate::context::error::{ContextError, WireContextError};
 use crate::context::identity::{AppRunId, ConnectionId};
 
 pub const MAX_BOOTSTRAP_FRAME_BYTES: usize = 8 * 1024;
+pub const BOOTSTRAP_SOCKET_ENV_VAR: &str = "CT_CONTEXT_BOOTSTRAP_SOCKET";
+
+pub fn default_bootstrap_socket_path() -> Result<PathBuf, ContextError> {
+    if let Ok(raw) = std::env::var(BOOTSTRAP_SOCKET_ENV_VAR) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
+    let base = dirs::data_local_dir()
+        .or_else(|| dirs::home_dir().map(|h| h.join(".local").join("share")))
+        .ok_or_else(|| ContextError::denied("unable to resolve local data dir"))?;
+    Ok(base
+        .join("ct-terminal")
+        .join("context")
+        .join("bootstrap.sock"))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -17,8 +34,14 @@ pub enum BootstrapIpcRequest {
         launch_id: String,
         nonce_hex: String,
     },
+    TryManagedBind {
+        #[serde(default)]
+        provider_hint: Option<String>,
+    },
     RegisterManualPair {
         connection_id: ConnectionId,
+        #[serde(default)]
+        provider_hint: Option<String>,
     },
     PollManualPair {
         pair_id: String,
@@ -29,6 +52,7 @@ pub enum BootstrapIpcRequest {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum BootstrapIpcResponse {
     Granted { payload: BootstrapGrantPayload },
+    NotManaged,
     PairFingerprint { info: ManualPairFingerprint },
     PairPending,
     Error { error: WireContextError },
@@ -185,14 +209,24 @@ fn dispatch_bootstrap_request(
                 error: err.to_wire(),
             },
         },
-        BootstrapIpcRequest::RegisterManualPair { connection_id } => {
-            match reg.register_manual_pair(connection_id, peer_uid) {
-                Ok(info) => BootstrapIpcResponse::PairFingerprint { info },
+        BootstrapIpcRequest::TryManagedBind { provider_hint } => {
+            match reg.try_bind_managed_descendant(peer_uid, peer_pid, provider_hint.as_deref()) {
+                Ok(Some(payload)) => BootstrapIpcResponse::Granted { payload },
+                Ok(None) => BootstrapIpcResponse::NotManaged,
                 Err(err) => BootstrapIpcResponse::Error {
                     error: err.to_wire(),
                 },
             }
         }
+        BootstrapIpcRequest::RegisterManualPair {
+            connection_id,
+            provider_hint,
+        } => match reg.register_manual_pair(connection_id, peer_uid, peer_pid, provider_hint) {
+            Ok(info) => BootstrapIpcResponse::PairFingerprint { info },
+            Err(err) => BootstrapIpcResponse::Error {
+                error: err.to_wire(),
+            },
+        },
         BootstrapIpcRequest::PollManualPair { pair_id } => {
             match reg.poll_manual_pair(&pair_id, peer_uid) {
                 Ok(Some(payload)) => BootstrapIpcResponse::Granted { payload },

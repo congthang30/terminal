@@ -8,6 +8,7 @@ use ct_core::context::{
 };
 use serde_json::{Value, json};
 
+use crate::tools_collab::{handle_claim, handle_task_list, handle_task_update};
 use crate::validate::{parse_empty_args, parse_publish_args, parse_read_args, parse_search_args};
 
 const MAX_BUSY_RETRY_WINDOW: Duration = Duration::from_millis(1000);
@@ -22,6 +23,7 @@ pub struct BoundAdapterContext {
 pub struct AdapterSession {
     pub bound: Option<BoundAdapterContext>,
     pub bootstrap_socket: Option<PathBuf>,
+    pub provider_hint: Option<String>,
     pub pending_pair: Option<ManualPairFingerprint>,
     pub pair_mode_enabled: bool,
     pub stable_op_key: Option<OperationKey>,
@@ -41,6 +43,7 @@ impl AdapterSession {
                 actor,
             }),
             bootstrap_socket: None,
+            provider_hint: None,
             pending_pair: None,
             pair_mode_enabled: false,
             stable_op_key: None,
@@ -51,25 +54,41 @@ impl AdapterSession {
         Self {
             bound: None,
             bootstrap_socket,
+            provider_hint: None,
             pending_pair: None,
             pair_mode_enabled,
             stable_op_key: None,
         }
     }
 
+    pub fn is_bound(&self) -> bool {
+        self.bound.is_some()
+    }
+
     pub fn show_pair_tool(&self) -> bool {
         self.bound.is_none() && self.pair_mode_enabled
     }
 
-    pub fn call_tool(&mut self, name: &str, args: Value) -> Value {
-        if self.bound.is_none() {
-            self.try_promote_manual_pair();
+    pub fn refresh_binding_state(&mut self) {
+        if self.bound.is_some() {
+            return;
         }
+        self.try_promote_manual_pair();
+        if self.bound.is_none() {
+            self.try_managed_descendant_bind();
+        }
+    }
+
+    pub fn call_tool(&mut self, name: &str, args: Value) -> Value {
+        self.refresh_binding_state();
         let outcome = match name {
             "context_search" => self.handle_search(args),
             "context_read" => self.handle_read(args),
             "context_publish" => self.handle_publish(args),
             "context_pair_info" => self.handle_pair_info(args),
+            "context_task_list" => self.with_bound_ref(|ctx| handle_task_list(ctx, args)),
+            "context_task_update" => self.with_bound_mut(|ctx| handle_task_update(ctx, args)),
+            "context_claim" => self.with_bound_mut(|ctx| handle_claim(ctx, args)),
             _ => Err(ContextError::invalid("unknown tool")),
         };
         match outcome {
@@ -91,6 +110,26 @@ impl AdapterSession {
                 })
             }
         }
+    }
+
+    fn with_bound_ref<F>(&self, f: F) -> Result<Value, ContextError>
+    where
+        F: FnOnce(&BoundAdapterContext) -> Result<Value, ContextError>,
+    {
+        let Some(ctx) = self.bound.as_ref() else {
+            return Err(ContextError::unbound("connection not bound"));
+        };
+        f(ctx)
+    }
+
+    fn with_bound_mut<F>(&mut self, f: F) -> Result<Value, ContextError>
+    where
+        F: FnOnce(&mut BoundAdapterContext) -> Result<Value, ContextError>,
+    {
+        let Some(ctx) = self.bound.as_mut() else {
+            return Err(ContextError::unbound("connection not bound"));
+        };
+        f(ctx)
     }
 
     fn handle_search(&mut self, args: Value) -> Result<Value, ContextError> {
@@ -159,6 +198,7 @@ impl AdapterSession {
             sock,
             &BootstrapIpcRequest::RegisterManualPair {
                 connection_id: conn_id,
+                provider_hint: self.provider_hint.clone(),
             },
         )?;
         match resp {
@@ -200,6 +240,34 @@ impl AdapterSession {
                 actor,
             });
             self.pending_pair = None;
+        }
+    }
+
+    fn try_managed_descendant_bind(&mut self) {
+        let Some(ref sock) = self.bootstrap_socket else {
+            return;
+        };
+        if !sock.exists() {
+            return;
+        }
+        let Ok(BootstrapIpcResponse::Granted { payload }) = send_bootstrap_request(
+            sock,
+            &BootstrapIpcRequest::TryManagedBind {
+                provider_hint: self.provider_hint.clone(),
+            },
+        ) else {
+            return;
+        };
+        if let Ok(store) = ContextStore::open(
+            &payload.db_path,
+            StoreConfig::for_adapter(payload.workspace_id.clone()),
+        ) {
+            let actor = actor_from_payload(&payload);
+            self.bound = Some(BoundAdapterContext {
+                payload,
+                store,
+                actor,
+            });
         }
     }
 }

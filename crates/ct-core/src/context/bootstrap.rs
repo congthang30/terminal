@@ -1,78 +1,51 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-
+pub use crate::context::bootstrap_types::{
+    BOOTSTRAP_NONCE_TTL_MS, BootstrapGrantPayload, ConnectionStatus, ConnectionVerificationLevel,
+    IssueBootstrapInput, IssuedBootstrap, LiveConnectionRecord, MANUAL_PAIR_WINDOW_TTL_MS,
+    ManagedPaneLaunch, ManualPairFingerprint, PendingPairSummary, TypedLaunchRecord,
+    constant_time_eq, format_fingerprint_128,
+};
 use crate::context::digest::sha256_hex;
 use crate::context::error::ContextError;
 use crate::context::identity::{
-    AgentInstanceId, AppRunId, ConnectionId, ConversationKey, GrantId, PaneGeneration, ProviderId,
-    ThreadId, WorkspaceId, encode_hex, generate_opaque_id, generate_random_bytes,
+    AppRunId, ConnectionId, encode_hex, generate_opaque_id, generate_random_bytes,
 };
-use crate::context::policy::{ContextClock, GrantScope};
+use crate::context::policy::ContextClock;
+use crate::pty::platform_ipc::{pid_is_descendant_with_start_time, read_linux_process_start_time};
 
-pub const BOOTSTRAP_NONCE_TTL_MS: i64 = 60 * 1000;
-pub const MANUAL_PAIR_WINDOW_TTL_MS: i64 = 60 * 1000;
+const MAX_BOOTSTRAP_RECORDS: usize = 128;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BootstrapGrantPayload {
-    pub workspace_id: WorkspaceId,
-    pub db_path: PathBuf,
-    pub thread_id: ThreadId,
-    pub grant_id: GrantId,
-    pub principal: String,
-    pub author_label: String,
-    pub provider: Option<ProviderId>,
-    pub connection_id: ConnectionId,
-    pub conversation_key: Option<ConversationKey>,
-    pub pane_generation: PaneGeneration,
-}
-
-#[derive(Debug, Clone)]
-pub struct IssueBootstrapInput {
+pub(crate) struct StoredBootstrapRecord {
     pub app_run_id: AppRunId,
     pub ancestor_pid: u32,
+    pub ancestor_start_time: Option<u64>,
+    pub nonce_sha256: String,
     pub payload: BootstrapGrantPayload,
-}
-
-#[derive(Debug, Clone)]
-pub struct IssuedBootstrap {
-    pub launch_id: String,
-    pub nonce_hex: String,
     pub expires_ms: i64,
+    pub consumed: bool,
+    pub revoked: bool,
 }
 
-struct StoredBootstrapRecord {
-    app_run_id: AppRunId,
-    ancestor_pid: u32,
-    nonce_sha256: String,
-    payload: BootstrapGrantPayload,
-    expires_ms: i64,
-    consumed: bool,
-    revoked: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManualPairFingerprint {
-    pub pair_id: String,
-    pub connection_id: ConnectionId,
-    pub fingerprint: String,
-    pub expires_ms: i64,
-}
-
-struct ManualPairPending {
-    fingerprint: ManualPairFingerprint,
-    approved_payload: Option<BootstrapGrantPayload>,
-    confirmed: bool,
-    revoked: bool,
+pub(crate) struct ManualPairPending {
+    pub fingerprint: ManualPairFingerprint,
+    pub peer_pid: u32,
+    pub provider_hint: Option<String>,
+    pub matched_pane_id: Option<String>,
+    pub verification_level: ConnectionVerificationLevel,
+    pub approved_payload: Option<BootstrapGrantPayload>,
+    pub confirmed: bool,
+    pub revoked: bool,
 }
 
 pub struct BootstrapRegistry {
-    clock: ContextClock,
-    expected_uid: u32,
-    records: HashMap<String, StoredBootstrapRecord>,
-    pair_window_open_until_ms: Option<i64>,
-    manual_pairs: HashMap<String, ManualPairPending>,
+    pub(crate) clock: ContextClock,
+    pub(crate) expected_uid: u32,
+    pub(crate) records: HashMap<String, StoredBootstrapRecord>,
+    pub(crate) pair_window_open_until_ms: Option<i64>,
+    pub(crate) manual_pairs: HashMap<String, ManualPairPending>,
+    pub(crate) managed_panes: HashMap<String, ManagedPaneLaunch>,
+    pub(crate) live_connections: HashMap<ConnectionId, LiveConnectionRecord>,
 }
 
 impl BootstrapRegistry {
@@ -83,20 +56,41 @@ impl BootstrapRegistry {
             records: HashMap::new(),
             pair_window_open_until_ms: None,
             manual_pairs: HashMap::new(),
+            managed_panes: HashMap::new(),
+            live_connections: HashMap::new(),
+        }
+    }
+
+    pub fn prune_expired(&mut self) {
+        let now_ms = self.clock.now_ms();
+        self.records
+            .retain(|_, r| !r.revoked && r.expires_ms > now_ms && !r.consumed);
+        self.manual_pairs
+            .retain(|_, p| !p.revoked && p.fingerprint.expires_ms > now_ms);
+        for conn in self.live_connections.values_mut() {
+            if conn.status == ConnectionStatus::Authorized && conn.expires_ms <= now_ms {
+                conn.status = ConnectionStatus::Expired;
+            }
         }
     }
 
     pub fn issue(&mut self, input: IssueBootstrapInput) -> Result<IssuedBootstrap, ContextError> {
+        self.prune_expired();
+        if self.records.len() >= MAX_BOOTSTRAP_RECORDS {
+            return Err(ContextError::busy("too many pending bootstrap launches"));
+        }
         let launch_id = generate_opaque_id("lch", 12)?;
         let raw_nonce = generate_random_bytes::<32>()?;
         let nonce_hex = encode_hex(&raw_nonce);
         let nonce_sha256 = sha256_hex(nonce_hex.as_bytes());
         let expires_ms = self.clock.now_ms().saturating_add(BOOTSTRAP_NONCE_TTL_MS);
+        let ancestor_start_time = read_linux_process_start_time(input.ancestor_pid);
         self.records.insert(
             launch_id.clone(),
             StoredBootstrapRecord {
                 app_run_id: input.app_run_id,
                 ancestor_pid: input.ancestor_pid,
+                ancestor_start_time,
                 nonce_sha256,
                 payload: input.payload,
                 expires_ms,
@@ -142,7 +136,7 @@ impl BootstrapRegistry {
         if &rec.app_run_id != app_run_id {
             return Err(ContextError::denied("app run id mismatch"));
         }
-        if !crate::pty::platform_ipc::pid_is_descendant_of(peer_pid, rec.ancestor_pid) {
+        if !pid_is_descendant_with_start_time(peer_pid, rec.ancestor_pid, rec.ancestor_start_time) {
             return Err(ContextError::denied(
                 "peer process ancestry verification failed",
             ));
@@ -153,129 +147,69 @@ impl BootstrapRegistry {
             return Err(ContextError::denied("invalid bootstrap proof"));
         }
         rec.consumed = true;
-        Ok(rec.payload.clone())
-    }
-
-    pub fn open_manual_pair_window(&mut self) -> i64 {
-        let until = self
-            .clock
-            .now_ms()
-            .saturating_add(MANUAL_PAIR_WINDOW_TTL_MS);
-        self.pair_window_open_until_ms = Some(until);
-        until
-    }
-
-    pub fn close_manual_pair_window(&mut self) {
-        self.pair_window_open_until_ms = None;
-        for item in self.manual_pairs.values_mut() {
-            item.revoked = true;
-        }
-    }
-
-    pub fn register_manual_pair(
-        &mut self,
-        connection_id: ConnectionId,
-        peer_uid: u32,
-    ) -> Result<ManualPairFingerprint, ContextError> {
-        if peer_uid != self.expected_uid {
-            return Err(ContextError::denied("peer uid mismatch"));
-        }
-        let now_ms = self.clock.now_ms();
-        let Some(until) = self.pair_window_open_until_ms else {
-            return Err(ContextError::denied("manual pairing window is closed"));
-        };
-        if until <= now_ms {
-            return Err(ContextError::denied("manual pairing window expired"));
-        }
-        let pair_id = generate_opaque_id("pair", 10)?;
-        let fp_bytes = generate_random_bytes::<16>()?;
-        let fingerprint = format_fingerprint_128(&fp_bytes);
-        let fp = ManualPairFingerprint {
-            pair_id: pair_id.clone(),
-            connection_id,
-            fingerprint,
-            expires_ms: until,
-        };
-        self.manual_pairs.insert(
-            pair_id,
-            ManualPairPending {
-                fingerprint: fp.clone(),
-                approved_payload: None,
-                confirmed: false,
-                revoked: false,
-            },
+        let payload = rec.payload.clone();
+        self.record_live_connection(
+            &payload,
+            None,
+            peer_pid,
+            ConnectionVerificationLevel::PaneVerified,
+            false,
         );
-        Ok(fp)
+        Ok(payload)
     }
 
-    pub fn confirm_manual_pair(
-        &mut self,
-        pair_id: &str,
-        payload: BootstrapGrantPayload,
-    ) -> Result<(), ContextError> {
-        let now_ms = self.clock.now_ms();
-        let Some(entry) = self.manual_pairs.get_mut(pair_id) else {
-            return Err(ContextError::not_found("pairing session not found"));
-        };
-        if entry.revoked || entry.fingerprint.expires_ms <= now_ms {
-            return Err(ContextError::denied("pairing session expired"));
+    pub fn register_managed_pane(&mut self, launch: ManagedPaneLaunch) {
+        self.managed_panes.insert(launch.pane_id.clone(), launch);
+    }
+
+    pub fn revoke_managed_pane(&mut self, pane_id: &str) {
+        if let Some(m) = self.managed_panes.get_mut(pane_id) {
+            m.revoked = true;
         }
-        entry.confirmed = true;
-        entry.approved_payload = Some(payload);
-        Ok(())
+        for conn in self.live_connections.values_mut() {
+            if conn.pane_id.as_deref() == Some(pane_id) {
+                conn.status = ConnectionStatus::Disconnected;
+            }
+        }
     }
 
-    pub fn poll_manual_pair(
+    pub fn try_bind_managed_descendant(
         &mut self,
-        pair_id: &str,
         peer_uid: u32,
+        peer_pid: u32,
+        provider_hint: Option<&str>,
     ) -> Result<Option<BootstrapGrantPayload>, ContextError> {
         if peer_uid != self.expected_uid {
             return Err(ContextError::denied("peer uid mismatch"));
         }
-        let now_ms = self.clock.now_ms();
-        let Some(entry) = self.manual_pairs.get_mut(pair_id) else {
-            return Err(ContextError::not_found("pairing session not found"));
+        let matched = self.managed_panes.values().find(|m| {
+            !m.revoked
+                && m.payload.is_some()
+                && pid_is_descendant_with_start_time(peer_pid, m.shell_pid, m.shell_start_time)
+                && match (provider_hint, m.provider.as_ref()) {
+                    (Some(h), Some(p)) => p.as_str().eq_ignore_ascii_case(h),
+                    _ => true,
+                }
+        });
+        let Some(m) = matched else {
+            return Ok(None);
         };
-        if entry.revoked || entry.fingerprint.expires_ms <= now_ms {
-            return Err(ContextError::denied("pairing session expired"));
+        if m.provider.as_ref().is_some_and(|p| p.as_str() == "agy") && !m.is_isolated_server {
+            return Err(ContextError::denied(
+                "shared agy server requires isolated --no-server or explicit conversation proof",
+            ));
         }
-        if entry.confirmed {
-            return Ok(entry.approved_payload.take());
-        }
-        Ok(None)
+        let Some(payload) = m.payload.clone() else {
+            return Ok(None);
+        };
+        let pane_id = Some(m.pane_id.clone());
+        self.record_live_connection(
+            &payload,
+            pane_id,
+            peer_pid,
+            ConnectionVerificationLevel::PaneVerified,
+            false,
+        );
+        Ok(Some(payload))
     }
-}
-
-pub fn format_fingerprint_128(bytes: &[u8; 16]) -> String {
-    let hex = encode_hex(bytes).to_ascii_uppercase();
-    format!(
-        "{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..16],
-        &hex[16..24],
-        &hex[24..32]
-    )
-}
-
-pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-#[derive(Debug, Clone)]
-pub struct TypedLaunchRecord {
-    pub app_run_id: AppRunId,
-    pub workspace_id: WorkspaceId,
-    pub thread_id: ThreadId,
-    pub instance_id: AgentInstanceId,
-    pub pane_generation: PaneGeneration,
-    pub executable_path: PathBuf,
-    pub scope: GrantScope,
 }

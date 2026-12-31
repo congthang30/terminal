@@ -107,21 +107,56 @@ fn full_handoff_lifecycle_fencing_lease_expiry_and_human_verification() {
         .expect("block");
     assert_eq!(blocked.status, TaskStatus::Blocked);
 
-    // New fresh task completes and requires human verification.
+    // Blocked task can be cleanly resumed with a new fencing token & lease!
+    let resumed = store
+        .resume_task(&agy, &blocked.id, blocked.revision, Some(60_000))
+        .expect("resume");
+    assert_eq!(resumed.status, TaskStatus::Working);
+    assert!(resumed.active_fencing_token > blocked.active_fencing_token);
+
+    // Publish real implementation entry and verify nonexistent result_entry_id is rejected.
+    let op = ct_core::context::OperationIdentity::mint_manual().expect("op");
+    let impl_rec = store
+        .publish(
+            &agy,
+            &op,
+            ct_core::context::PublishInput {
+                thread_id: thread.id.clone(),
+                kind: ct_core::context::EntryKind::Implementation,
+                body: "Applied OneEuro filter fix.".into(),
+                title: Some("Fix".into()),
+                summary: None,
+                tags: Vec::new(),
+                task_id: None,
+                parents: Vec::new(),
+                supersedes: None,
+                details: None,
+                source_turn: None,
+                audience_principals: None,
+                verification_status: None,
+                allow_duplicate_intent: false,
+            },
+        )
+        .expect("publish impl");
+    assert_eq!(
+        store
+            .complete_task(
+                &agy,
+                &resumed.id,
+                resumed.active_fencing_token,
+                "ent_missing"
+            )
+            .err()
+            .map(|e| e.code),
+        Some(ContextErrorCode::NotFound)
+    );
     let t2 = store
-        .create_task_draft(base_task(&thread.id, "agy-01", "Retry fix"))
-        .expect("t2");
-    let t2 = store
-        .dispatch_task(&human, &t2.id, t2.revision)
-        .expect("d2");
-    let t2 = store
-        .accept_task(&agy, &t2.id, t2.revision, Some(60_000))
-        .expect("a2");
-    let t2 = store
-        .start_task_work(&agy, &t2.id, t2.active_fencing_token)
-        .expect("w2");
-    let t2 = store
-        .complete_task(&agy, &t2.id, t2.active_fencing_token, "ent_impl_2")
+        .complete_task(
+            &agy,
+            &resumed.id,
+            resumed.active_fencing_token,
+            impl_rec.entry_ref.id.as_str(),
+        )
         .expect("c2");
     assert_eq!(t2.status, TaskStatus::Completed);
 
