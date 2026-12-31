@@ -39,12 +39,15 @@ pub(crate) fn make_shared_runtime() -> Arc<SharedStateRuntime> {
     let fallback = std::env::temp_dir()
         .join(format!("ct-terminal-uid-{uid}"))
         .join("bootstrap.sock");
+    let cfg = ct_core::context::RuntimeConfig::default();
     let host = SharedStateRuntime::default_location()
-        .or_else(|_| SharedStateRuntime::new(fallback.clone()))
-        .unwrap_or_else(|_| match SharedStateRuntime::new(fallback) {
-            Ok(h) => h,
-            Err(_) => std::process::abort(),
-        });
+        .or_else(|_| SharedStateRuntime::new_with_config(fallback.clone(), cfg))
+        .unwrap_or_else(
+            |_| match SharedStateRuntime::new_with_config(fallback, cfg) {
+                Ok(h) => h,
+                Err(_) => std::process::abort(),
+            },
+        );
     Arc::new(host)
 }
 
@@ -198,7 +201,8 @@ impl CtTerminalApp {
             let pane_key = managed_pane_key(&self.workspace_root, &pid_str);
             let pane_key_for_session = pane_key.clone();
             let label = preset.name.clone();
-            if let Some((_, _, _, ref thread_title)) = ctx_target {
+            let mcp_on = host.is_mcp_enabled();
+            if mcp_on && let Some((_, _, _, ref thread_title)) = ctx_target {
                 let pending = crate::views::context_state::format_pane_badge(
                     thread_title,
                     crate::views::context_state::PaneBadgePhase::Connecting,
@@ -214,33 +218,43 @@ impl CtTerminalApp {
             let pid_for_register = pid_cb.clone();
             let label_for_register = label.clone();
             cx.spawn(async move |_, cx| {
-                let thread_title = ctx_target.as_ref().map(|(_, _, _, t)| t.clone());
+                let thread_title = if mcp_on {
+                    ctx_target.as_ref().map(|(_, _, _, t)| t.clone())
+                } else {
+                    None
+                };
                 let thread_id = ctx_target.as_ref().map(|(_, _, tid, _)| tid.clone());
-                let res = cx
+                let (runtime_res, mcp_res) = cx
                     .background_executor()
                     .spawn(async move {
-                        let auth = ctx_target
-                            .as_ref()
-                            .map(|(ws_id, db_path, tid, _)| (ws_id, db_path.as_path(), tid, label));
-                        host.register_managed_pane(
-                            pane_key,
-                            shell_pid,
-                            prov.clone(),
-                            is_isolated_server,
-                            auth,
-                        )
-                        .map_err(|e| e.to_string())?;
-                        register_runtime_agent(
+                        let runtime_res = register_runtime_agent(
                             &host,
                             runtime_ws.as_ref(),
                             thread_id,
-                            prov,
+                            prov.clone(),
                             launch_instance_id,
                             &pane_key_for_session,
                             &pid_for_register,
                             &label_for_register,
                         )
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| error.to_string());
+                        let mcp_res = if host.is_mcp_enabled() {
+                            let auth = ctx_target.as_ref().map(|(ws_id, db_path, tid, _)| {
+                                (ws_id, db_path.as_path(), tid, label)
+                            });
+                            host.register_managed_pane(
+                                pane_key,
+                                shell_pid,
+                                prov,
+                                is_isolated_server,
+                                auth,
+                            )
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                        } else {
+                            Ok(())
+                        };
+                        (runtime_res, mcp_res)
                     })
                     .await;
                 if let Err(err) = weak_app.update(cx, |app, cx| {
@@ -248,8 +262,8 @@ impl CtTerminalApp {
                         return;
                     }
                     if let Some(ref title) = thread_title {
-                        let badge = match &res {
-                            Ok(_) => Some(crate::views::context_state::format_pane_badge(
+                        let badge = match &mcp_res {
+                            Ok(()) => Some(crate::views::context_state::format_pane_badge(
                                 title,
                                 crate::views::context_state::PaneBadgePhase::ReadOnly,
                             )),
@@ -265,8 +279,11 @@ impl CtTerminalApp {
                 }) {
                     tracing::debug!(error = %err, "managed pane badge update dropped");
                 }
-                if let Err(err) = res {
-                    tracing::warn!(error = %err, "managed pane registration failed");
+                if let Err(err) = runtime_res {
+                    tracing::warn!(error = %err, "runtime agent registration failed");
+                }
+                if let Err(err) = mcp_res {
+                    tracing::warn!(error = %err, "managed MCP pane registration failed");
                 }
             })
             .detach();

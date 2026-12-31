@@ -206,6 +206,7 @@ impl ContextPanelView {
                                 },
                             },
                         )?;
+                        let mcp_on = host_c.is_mcp_enabled();
                         Ok(WorkspaceContextSnapshot {
                             workspace_id: ws_c.clone(),
                             db_path: db_c,
@@ -217,9 +218,17 @@ impl ContextPanelView {
                             next_cursor: snap.next_cursor,
                             applied_query: q_applied,
                             grants: snap.grants,
-                            pending_pairs: host_c.list_pending_pairs(),
-                            live_connections: host_c.list_connections(Some(&ws_c)),
-                            pairing_window_open: host_c.is_pairing_window_open(),
+                            pending_pairs: if mcp_on {
+                                host_c.list_pending_pairs()
+                            } else {
+                                Vec::new()
+                            },
+                            live_connections: if mcp_on {
+                                host_c.list_connections(Some(&ws_c))
+                            } else {
+                                Vec::new()
+                            },
+                            pairing_window_open: mcp_on && host_c.is_pairing_window_open(),
                             claims: snap.claims,
                             auto_publish_policies: snap.auto_publish_policies,
                             tasks: snap.tasks,

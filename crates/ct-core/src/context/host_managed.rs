@@ -119,6 +119,9 @@ impl SharedStateRuntime {
             resolve_grant_policy(ConnectionVerificationLevel::PaneVerified, mode)?;
         let eff_level = scope.verification_level;
 
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         self.ensure_ipc_started()?;
         let same_ws_ids: Vec<GrantId> = prior_grants
             .iter()

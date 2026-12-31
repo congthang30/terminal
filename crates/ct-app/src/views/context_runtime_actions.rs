@@ -159,6 +159,12 @@ impl ContextPanelView {
         let next = !self.shared_runtime.is_mcp_enabled();
         match self.shared_runtime.set_mcp_enabled(next) {
             Ok(()) => {
+                if !next {
+                    self.pending_pairs.clear();
+                    self.live_connections.clear();
+                    self.pairing_window_open = false;
+                }
+                self.notify_saved_state(cx);
                 self.status_notice = Some(if next {
                     "MCP adapter enabled (runtime core remains active).".into()
                 } else {

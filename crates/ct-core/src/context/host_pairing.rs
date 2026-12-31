@@ -16,6 +16,9 @@ use crate::context::store_grants::CreateGrantInput;
 
 impl SharedStateRuntime {
     pub fn open_pairing_window(&self) -> Result<i64, ContextError> {
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         self.ensure_ipc_started()?;
         let mut reg = self
             .registry

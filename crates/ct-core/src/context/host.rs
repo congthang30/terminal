@@ -24,12 +24,12 @@ pub struct SharedStateRuntime {
     pub(crate) registry: Arc<Mutex<BootstrapRegistry>>,
     #[cfg(unix)]
     ipc_server: Mutex<Option<BootstrapIpcServer>>,
-    ipc_running: Arc<AtomicBool>,
-    mcp_enabled: AtomicBool,
-    lifecycle_lock: Mutex<()>,
+    pub(crate) ipc_running: Arc<AtomicBool>,
+    pub(crate) mcp_enabled: AtomicBool,
+    pub(crate) lifecycle_lock: Mutex<()>,
     pub(crate) binding_lock: Mutex<()>,
-    workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
-    enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
+    pub(crate) workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
+    pub(crate) enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
 }
 
@@ -65,7 +65,10 @@ impl SharedStateRuntime {
     }
 
     pub fn default_location() -> Result<Self, ContextError> {
-        Self::new(default_bootstrap_socket_path()?)
+        Self::new_with_config(
+            default_bootstrap_socket_path()?,
+            crate::context::host_health::RuntimeConfig::default(),
+        )
     }
 
     pub fn app_run_id(&self) -> &AppRunId {
@@ -86,6 +89,9 @@ impl SharedStateRuntime {
 
     #[cfg(unix)]
     pub fn ensure_ipc_started(&self) -> Result<(), ContextError> {
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         let mut guard = self
             .ipc_server
             .lock()
@@ -122,6 +128,9 @@ impl SharedStateRuntime {
 
     #[cfg(not(unix))]
     pub fn ensure_ipc_started(&self) -> Result<(), ContextError> {
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         Ok(())
     }
 
@@ -132,35 +141,6 @@ impl SharedStateRuntime {
         let rt = Self::new(base_socket_path)?;
         rt.mcp_enabled.store(config.mcp_enabled, Ordering::Release);
         Ok(rt)
-    }
-
-    pub fn is_mcp_enabled(&self) -> bool {
-        self.mcp_enabled.load(Ordering::Acquire)
-    }
-
-    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), ContextError> {
-        let _lc = self
-            .lifecycle_lock
-            .lock()
-            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
-        self.mcp_enabled.store(enabled, Ordering::Release);
-        if !enabled {
-            self.stop_ipc();
-        } else {
-            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
-            if has_enabled {
-                self.ensure_ipc_started()?;
-            }
-        }
-        Ok(())
-    }
-
-    pub fn active_worker_count(&self) -> usize {
-        self.workers.lock().map_or(0, |w| w.len())
-    }
-
-    pub fn is_ipc_running(&self) -> bool {
-        self.ipc_running.load(Ordering::Acquire)
     }
 
     pub fn workspace_worker(

@@ -104,9 +104,15 @@ impl ContextPanelView {
                             Ok((ws.store_epoch, ws.current_revision, synced))
                         })
                         .ok();
-                    let pairs = host.list_pending_pairs();
-                    let conns = host.list_connections(Some(&ws_id));
-                    let open = host.is_pairing_window_open();
+                    let (pairs, conns, open) = if host.is_mcp_enabled() {
+                        (
+                            host.list_pending_pairs(),
+                            host.list_connections(Some(&ws_id)),
+                            host.is_pairing_window_open(),
+                        )
+                    } else {
+                        (Vec::new(), Vec::new(), false)
+                    };
                     (sync_out, pairs, conns, open)
                 })
                 .await;

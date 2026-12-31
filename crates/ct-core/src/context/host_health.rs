@@ -8,15 +8,9 @@ use crate::context::identity::WorkspaceId;
 use crate::context::schema::read_user_version;
 use crate::context::store::ContextStore;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RuntimeConfig {
     pub mcp_enabled: bool,
-}
-
-impl Default for RuntimeConfig {
-    fn default() -> Self {
-        Self { mcp_enabled: true }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +100,47 @@ impl ContextStore {
 }
 
 impl SharedStateRuntime {
+    pub fn is_mcp_enabled(&self) -> bool {
+        self.mcp_enabled.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
+        self.mcp_enabled
+            .store(enabled, std::sync::atomic::Ordering::Release);
+        if !enabled {
+            let ws_ids: Vec<WorkspaceId> = self
+                .enabled_workspaces
+                .lock()
+                .map(|m| m.keys().cloned().collect())
+                .unwrap_or_default();
+            if let Ok(mut reg) = self.registry.lock() {
+                reg.close_manual_pair_window();
+                for ws_id in &ws_ids {
+                    reg.revoke_workspace_connections(ws_id);
+                }
+            }
+            self.stop_ipc();
+        } else {
+            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
+            if has_enabled {
+                self.ensure_ipc_started()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn active_worker_count(&self) -> usize {
+        self.workers.lock().map_or(0, |w| w.len())
+    }
+
+    pub fn is_ipc_running(&self) -> bool {
+        self.ipc_running.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     pub fn health_report(
         &self,
         workspace_id: &WorkspaceId,

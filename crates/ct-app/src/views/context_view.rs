@@ -120,6 +120,10 @@ impl ContextPanelView {
             cx.new(|cx| InlineTextField::new(id_s, ph_s, t, None, None, cx))
         };
         let is_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
+        let want_mcp = saved.as_ref().is_some_and(|s| s.mcp_enabled);
+        if let Err(err) = shared_runtime.set_mcp_enabled(want_mcp) {
+            tracing::debug!(error = %err, "initial mcp mode apply skipped");
+        }
         let default_thread_id = saved
             .as_ref()
             .and_then(|s| s.default_thread_id.as_deref())
@@ -249,6 +253,10 @@ impl ContextPanelView {
         self.workspace_name = workspace_name;
         self.workspace_root = workspace_root;
         let want_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
+        let want_mcp = saved.as_ref().is_some_and(|s| s.mcp_enabled);
+        if let Err(err) = self.shared_runtime.set_mcp_enabled(want_mcp) {
+            tracing::debug!(error = %err, "workspace mcp mode apply skipped");
+        }
         self.is_enabled = false;
         self.toggle_phase = if want_enabled {
             ContextTogglePhase::Enabling
