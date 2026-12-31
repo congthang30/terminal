@@ -57,7 +57,8 @@ pub(crate) fn parse_agy_transcript_jsonl(conv_id: &str, raw: &str) -> Vec<Parsed
 }
 
 pub(crate) fn parse_codex_rollout_jsonl(session_id: &str, raw: &str) -> Vec<ParsedSessionMessage> {
-    let mut out = Vec::new();
+    let mut modern = Vec::new();
+    let mut legacy = Vec::new();
     for (idx, line) in raw.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || !trimmed.starts_with('{') {
@@ -66,9 +67,16 @@ pub(crate) fn parse_codex_rollout_jsonl(session_id: &str, raw: &str) -> Vec<Pars
         let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
             continue;
         };
+        let top_type = val.get("type").and_then(Value::as_str).unwrap_or("");
         let Some(payload) = val.get("payload") else {
             continue;
         };
+        if top_type == "response_item" {
+            if let Some(msg) = parse_codex_response_item(session_id, idx, payload) {
+                modern.push(msg);
+            }
+            continue;
+        }
         let ptype = payload.get("type").and_then(Value::as_str).unwrap_or("");
         let role = match ptype {
             "user_message" => ConversationRole::User,
@@ -85,13 +93,85 @@ pub(crate) fn parse_codex_rollout_jsonl(session_id: &str, raw: &str) -> Vec<Pars
             continue;
         }
         let digest = sha256_hex(format!("{session_id}|{idx}|{ptype}|{text}").as_bytes());
-        out.push(ParsedSessionMessage {
+        legacy.push(ParsedSessionMessage {
             source_event_id: format!("codex:{session_id}:{}", &digest[..20]),
             role,
             body: text.to_string(),
         });
     }
-    out
+    if !modern.is_empty() { modern } else { legacy }
+}
+
+fn parse_codex_response_item(
+    session_id: &str,
+    idx: usize,
+    payload: &Value,
+) -> Option<ParsedSessionMessage> {
+    if payload.get("type").and_then(Value::as_str) != Some("message") {
+        return None;
+    }
+    let role_str = payload.get("role").and_then(Value::as_str)?;
+    let role = match role_str {
+        "user" => ConversationRole::User,
+        "assistant" => {
+            let phase = payload.get("phase").and_then(Value::as_str);
+            if phase.is_some_and(|p| p != "final_answer") {
+                return None;
+            }
+            ConversationRole::Assistant
+        }
+        _ => return None,
+    };
+    let arr = payload.get("content").and_then(Value::as_array)?;
+    let mut parts = Vec::new();
+    for item in arr {
+        let ctype = item.get("type").and_then(Value::as_str).unwrap_or("");
+        let allowed = match role {
+            ConversationRole::User => ctype == "input_text",
+            ConversationRole::Assistant => ctype == "output_text" || ctype == "text",
+            _ => false,
+        };
+        if !allowed {
+            continue;
+        }
+        let Some(text) = item.get("text").and_then(Value::as_str) else {
+            continue;
+        };
+        let cleaned = text.trim();
+        if cleaned.is_empty() {
+            continue;
+        }
+        if role == ConversationRole::User && is_codex_injected_user_wrapper(cleaned) {
+            continue;
+        }
+        parts.push(cleaned.to_string());
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let body = parts.join("\n");
+    let source_event_id = payload
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(|id| format!("codex:{session_id}:item:{id}"))
+        .unwrap_or_else(|| {
+            let d = sha256_hex(format!("{session_id}|{idx}|{role_str}|{body}").as_bytes());
+            format!("codex:{session_id}:{}", &d[..20])
+        });
+    Some(ParsedSessionMessage {
+        source_event_id,
+        role,
+        body,
+    })
+}
+
+fn is_codex_injected_user_wrapper(text: &str) -> bool {
+    text.starts_with("<environment_context>")
+        || text.starts_with("<permissions instructions>")
+        || text.starts_with("<collaboration_mode>")
+        || text.starts_with("<turn_aborted>")
+        || text.starts_with("# AGENTS.md")
 }
 
 pub(crate) fn parse_claude_project_jsonl(session_id: &str, raw: &str) -> Vec<ParsedSessionMessage> {

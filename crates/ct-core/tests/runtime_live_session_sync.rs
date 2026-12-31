@@ -52,8 +52,27 @@ fn setup_fake_agy(agy_root: &Path, ws_root: &Path, other_root: &Path) -> TestRes
     Ok(())
 }
 
+fn setup_fake_codex_modern(codex_root: &Path, ws_root: &Path) -> TestResult {
+    let codex_sess_dir = codex_root.join("sessions/2026/12/31");
+    fs::create_dir_all(&codex_sess_dir)?;
+    fs::write(
+        codex_sess_dir.join("rollout-2026-12-31-modern.jsonl"),
+        format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n\
+             {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"dev-1\",\"role\":\"developer\",\"content\":[{{\"type\":\"input_text\",\"text\":\"SYSTEM_PROMPT_HIDDEN\"}}]}}}}\n\
+             {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"env-1\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"<environment_context>cwd</environment_context>\"}}]}}}}\n\
+             {{\"type\":\"response_item\",\"payload\":{{\"type\":\"reasoning\",\"id\":\"rsn-1\",\"summary\":[]}}}}\n\
+             {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"u-1\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"xin chào\"}}]}}}}\n\
+             {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"c-1\",\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":[{{\"type\":\"output_text\",\"text\":\"thinking aloud\"}}]}}}}\n\
+             {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"a-1\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{{\"type\":\"output_text\",\"text\":\"Xin chào! Mình có thể giúp gì cho bạn?\"}}]}}}}\n",
+            ws_root.display()
+        ),
+    )?;
+    Ok(())
+}
+
 #[test]
-fn live_session_sync_captures_workspace_agy_codex_claude_and_serves_readonly_codex() -> TestResult {
+fn live_session_sync_captures_workspace_agy_and_codex_bidirectionally_and_readonly() -> TestResult {
     let dir = TempDir::new()?;
     let ws_root = dir.path().join("mn-mocap");
     let other_root = dir.path().join("other-repo");
@@ -65,19 +84,7 @@ fn live_session_sync_captures_workspace_agy_codex_claude_and_serves_readonly_cod
     let claude_root = dir.path().join("claude-home");
     fs::create_dir_all(&agy_root)?;
     setup_fake_agy(&agy_root, &ws_root, &other_root)?;
-
-    let codex_sess_dir = codex_root.join("sessions/2026/12/31");
-    fs::create_dir_all(&codex_sess_dir)?;
-    fs::write(
-        codex_sess_dir.join("rollout-2026-12-31-abc.jsonl"),
-        format!(
-            "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n\
-             {{\"type\":\"event_msg\",\"payload\":{{\"type\":\"agent_reasoning\",\"text\":\"hidden chain\"}}}}\n\
-             {{\"type\":\"event_msg\",\"payload\":{{\"type\":\"user_message\",\"message\":\"check hand tracking\"}}}}\n\
-             {{\"type\":\"event_msg\",\"payload\":{{\"type\":\"agent_message\",\"message\":\"Verified hand tracker pipeline.\"}}}}\n",
-            ws_root.display()
-        ),
-    )?;
+    setup_fake_codex_modern(&codex_root, &ws_root)?;
 
     let ws_id = WorkspaceId::generate()?;
     let db_path = dir.path().join("context.sqlite");
@@ -117,43 +124,67 @@ fn live_session_sync_captures_workspace_agy_codex_claude_and_serves_readonly_cod
     )?;
     assert_eq!(resynced, 0);
 
-    // Register a fresh Codex pane instance and checkpoint WAL.
     let codex_pane_inst = AgentInstanceId::generate()?;
-    store.register_agent_instance(RegisterAgentInstance {
-        agent_id: AgentId::generate()?,
-        instance_id: codex_pane_inst.clone(),
-        provider_id: ProviderId::parse("codex")?,
-        display_name: "OpenAI Codex".into(),
-        terminal_id: "pane-2".into(),
-        capabilities: Vec::new(),
-        permission_scope: AgentPermissionScope::FullConversationShared,
-        runtime_status: AgentRuntimeStatus::Active,
-        now_ms: 1_700_000_020_000,
-    })?;
+    let agy_pane_inst = AgentInstanceId::generate()?;
+    for (inst, prov, name, tid) in [
+        (&codex_pane_inst, "codex", "OpenAI Codex", "pane-1"),
+        (&agy_pane_inst, "agy", "Antigravity CLI", "pane-2"),
+    ] {
+        store.register_agent_instance(RegisterAgentInstance {
+            agent_id: AgentId::generate()?,
+            instance_id: inst.clone(),
+            provider_id: ProviderId::parse(prov)?,
+            display_name: name.into(),
+            terminal_id: tid.into(),
+            capabilities: Vec::new(),
+            permission_scope: AgentPermissionScope::FullConversationShared,
+            runtime_status: AgentRuntimeStatus::Active,
+            now_ms: 1_700_000_020_000,
+        })?;
+    }
     store.checkpoint_wal()?;
     drop(store);
 
-    // Open strictly read-only (simulating Codex workspace-write sandbox) and resolve the exact user prompt.
+    // Direction 1: Codex reads Agy strictly read-only.
     let ro_store = ContextStore::open_read_only(&db_path, ws_id)?;
-    let bundle = ro_store.resolve_context(ResolveContextRequest {
+    let codex_bundle = ro_store.resolve_context(ResolveContextRequest {
         requesting_instance_id: codex_pane_inst,
         prompt: "m thấy đoạn chat t với agy k".into(),
         thread_id: None,
         now_ms: 1_700_000_025_000,
     })?;
-    let pkg = compile_context_package(&bundle, TokenBudgetPreset::Standard, &[]);
-    let rendered: String = pkg
+    let codex_pkg = compile_context_package(&codex_bundle, TokenBudgetPreset::Standard, &[]);
+    let codex_text: String = codex_pkg
         .sections
         .iter()
         .map(|s| s.content.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(rendered.contains("hi"), "expected user 'hi' in: {rendered}");
+    assert!(codex_text.contains("Hi! How can I help you with mn-mocap today?"));
+    assert!(!codex_text.contains("secret internal reasoning"));
+    assert!(!codex_text.contains("TOP_SECRET_OTHER_WORKSPACE"));
+
+    // Direction 2: Agy reads Codex 0.179.0 modern rollout (excluding developer/env/commentary).
+    let agy_bundle = ro_store.resolve_context(ResolveContextRequest {
+        requesting_instance_id: agy_pane_inst,
+        prompt: "t vừa nhắn với codex gì vậy".into(),
+        thread_id: None,
+        now_ms: 1_700_000_026_000,
+    })?;
+    let agy_pkg = compile_context_package(&agy_bundle, TokenBudgetPreset::Standard, &[]);
+    let agy_text: String = agy_pkg
+        .sections
+        .iter()
+        .map(|s| s.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(agy_text.contains("xin chào"), "got: {agy_text}");
     assert!(
-        rendered.contains("Hi! How can I help you with mn-mocap today?"),
-        "expected Agy reply in: {rendered}"
+        agy_text.contains("Xin chào! Mình có thể giúp gì cho bạn?"),
+        "got: {agy_text}"
     );
-    assert!(!rendered.contains("secret internal reasoning"));
-    assert!(!rendered.contains("TOP_SECRET_OTHER_WORKSPACE"));
+    assert!(!agy_text.contains("SYSTEM_PROMPT_HIDDEN"));
+    assert!(!agy_text.contains("environment_context"));
+    assert!(!agy_text.contains("thinking aloud"));
     Ok(())
 }

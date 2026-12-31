@@ -140,7 +140,8 @@ fn sync_codex_workspace(
     collect_jsonl(&sessions_dir, 4, 80, &mut files);
     files.sort_by_key(|(_, mtime)| std::cmp::Reverse(*mtime));
     let mut captured = 0usize;
-    for (path, _) in files.into_iter().take(16) {
+    let mut matched = 0usize;
+    for (path, _) in files.into_iter().take(24) {
         if !codex_file_has_cwd(&path, norm_root, raw_root) {
             continue;
         }
@@ -154,7 +155,10 @@ fn sync_codex_workspace(
         let activity_ms = file_mtime_ms(&path, now_ms);
         let msgs = parse_codex_rollout_jsonl(sid, &raw);
         captured += commit_synced_messages(store, "codex", "Codex 01", sid, &msgs, activity_ms);
-        break;
+        matched += 1;
+        if matched >= MAX_AGY_CONVERSATIONS {
+            break;
+        }
     }
     captured
 }

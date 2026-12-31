@@ -213,14 +213,20 @@ pub(crate) fn collect_jsonl(
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    for entry in entries.flatten() {
+    let mut items: Vec<(String, PathBuf, fs::Metadata)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            Some((name, e.path(), meta))
+        })
+        .collect();
+    // Sort descending by name so YYYY/MM/DD date folders and newest rollouts are scanned first.
+    items.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path, meta) in items {
         if out.len() >= limit {
             break;
         }
-        let path = entry.path();
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
         if meta.is_dir() {
             collect_jsonl(&path, depth - 1, limit, out);
         } else if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {

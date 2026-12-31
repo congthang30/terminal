@@ -76,11 +76,16 @@ fn handle_conversation_latest(
         .and_then(Value::as_str)
         .map(ProviderId::parse)
         .transpose()?;
+    let thread_id = args
+        .get("thread_id")
+        .and_then(Value::as_str)
+        .map(ct_core::context::ThreadId::parse)
+        .transpose()?;
     let conv = ctx.store.get_latest_conversation(ConversationListFilter {
         requesting_instance_id: inst,
         provider_id: provider,
         owner_instance_id: None,
-        thread_id: Some(ctx.payload.thread_id.clone()),
+        thread_id,
         since_ms: None,
         until_ms: None,
         limit: 1,
@@ -176,10 +181,15 @@ fn handle_context_get(ctx: &BoundAdapterContext, args: Value) -> Result<Value, C
         .get("budget")
         .and_then(Value::as_str)
         .map_or(TokenBudgetPreset::Standard, TokenBudgetPreset::parse_label);
+    let thread_id = args
+        .get("thread_id")
+        .and_then(Value::as_str)
+        .map(ct_core::context::ThreadId::parse)
+        .transpose()?;
     let bundle = ctx.store.resolve_context(ResolveContextRequest {
         requesting_instance_id: inst,
         prompt,
-        thread_id: Some(ctx.payload.thread_id.clone()),
+        thread_id,
         now_ms: ContextClock::System.now_ms(),
     })?;
     let pkg = compile_context_package(&bundle, budget, &[]);
