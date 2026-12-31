@@ -5,8 +5,11 @@ use crate::context::handoff::{AgentTask, DEFAULT_TASK_LEASE_MS, TaskStatus};
 use crate::context::identity::generate_opaque_id;
 use crate::context::policy::Actor;
 use crate::context::search_fts::invalidate_summary_cache_tx;
-use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
+use crate::context::store::{
+    ContextStore, allocate_revision_tx, emit_notice_tx, read_workspace_state,
+};
 use crate::context::store_grants::verify_actor_thread_scope_tx;
+use crate::context::store_grants_row::parse_grant_row;
 
 const MIN_LEASE_MS: i64 = 1_000;
 const MAX_LEASE_MS: i64 = 3_600_000;
@@ -32,8 +35,9 @@ impl ContextStore {
         )
     }
 
-    /// Re-verifies inside an atomic SQLite transaction that an active, writable, non-single-doc
-    /// grant exists for the task's `target_principal` on `task.thread_id` before dispatching.
+    /// Re-verifies inside one atomic SQLite `IMMEDIATE` transaction that an active, writable,
+    /// non-single-doc grant exists for the task's `target_principal` on `task.thread_id` before
+    /// transitioning `Draft -> Pending` (zero TOCTOU window).
     pub fn dispatch_task_verified(
         &mut self,
         actor: &Actor,
@@ -43,20 +47,87 @@ impl ContextStore {
         if !actor.is_human() {
             return Err(ContextError::denied("only user may dispatch task offers"));
         }
-        let task = self.get_task(task_id)?;
-        let grants = self.list_active_grants()?;
-        let has_writable_target = grants.iter().any(|g| {
-            g.thread_id == task.thread_id
-                && g.principal == task.target_principal
-                && g.scope.single_doc_ref.is_none()
-                && !g.scope.allowed_write_kinds.is_empty()
-        });
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let ws = read_workspace_state(&tx)?;
+        if !ws.enabled {
+            return Err(ContextError::denied("workspace shared context disabled"));
+        }
+        let task = load_task_by_id(&tx, task_id)?;
+        if task.status != TaskStatus::Draft || task.revision != expected_revision {
+            return Err(ContextError::conflict("task state or revision mismatch"));
+        }
+        let mut stmt = tx
+            .prepare(
+                "SELECT id,thread_id,principal,instance_id,connection_id,conversation_key,
+                        binding_epoch,policy_epoch,scope_json,expires_ms,revoked_ms
+                 FROM grant_binding
+                 WHERE thread_id=?1 AND principal=?2 AND revoked_ms IS NULL
+                   AND expires_ms>?3 AND policy_epoch=?4",
+            )
+            .map_err(map_sqlite_error)?;
+        let rows = stmt
+            .query_map(
+                rusqlite::params![
+                    task.thread_id.as_str(),
+                    task.target_principal,
+                    now_ms,
+                    ws.policy_epoch
+                ],
+                parse_grant_row,
+            )
+            .map_err(map_sqlite_error)?;
+        let mut has_writable_target = false;
+        for row in rows {
+            let g = row.map_err(map_sqlite_error)??;
+            if g.scope.single_doc_ref.is_none() && !g.scope.allowed_write_kinds.is_empty() {
+                has_writable_target = true;
+                break;
+            }
+        }
+        drop(stmt);
         if !has_writable_target {
             return Err(ContextError::denied(
                 "target agent lacks an active writable grant on this thread",
             ));
         }
-        self.dispatch_task(actor, task_id, expected_revision)
+        let rev = allocate_revision_tx(&tx)?;
+        let updated = tx
+            .execute(
+                "UPDATE agent_task SET status='pending', revision=revision+1, updated_revision=?1
+                 WHERE id=?2 AND status='draft' AND revision=?3",
+                rusqlite::params![rev, task_id, expected_revision],
+            )
+            .map_err(map_sqlite_error)?;
+        if updated != 1 {
+            return Err(ContextError::conflict("concurrent task dispatch conflict"));
+        }
+        record_task_event_tx(
+            &tx,
+            task_id,
+            actor.principal(),
+            Some(TaskStatus::Draft),
+            TaskStatus::Pending,
+            task.active_fencing_token,
+            None,
+            now_ms,
+            rev,
+        )?;
+        emit_notice_tx(
+            &tx,
+            rev,
+            0,
+            Some(task.thread_id.as_str()),
+            task_id,
+            "task_pending",
+        )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
+        let out = load_task_by_id(&tx, task_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(out)
     }
 
     pub fn accept_task(
@@ -185,59 +256,6 @@ impl ContextStore {
             Some(task.thread_id.as_str()),
             task_id,
             "task_working",
-        )?;
-        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
-        let out = load_task_by_id(&tx, task_id)?;
-        tx.commit().map_err(map_sqlite_error)?;
-        Ok(out)
-    }
-
-    pub fn block_task(
-        &mut self,
-        actor_principal: &str,
-        task_id: &str,
-        reason: &str,
-    ) -> Result<AgentTask, ContextError> {
-        let now_ms = self.now_ms();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(map_sqlite_error)?;
-        let task = load_task_by_id(&tx, task_id)?;
-        if !task.status.can_transition_to(TaskStatus::Blocked) {
-            return Err(ContextError::conflict("cannot block task in current state"));
-        }
-        let rev = allocate_revision_tx(&tx)?;
-        tx.execute(
-            "UPDATE task_attempt SET is_active=0 WHERE task_id=?1 AND is_active=1",
-            rusqlite::params![task_id],
-        )
-        .map_err(map_sqlite_error)?;
-        tx.execute(
-            "UPDATE agent_task
-             SET status='blocked', revision=revision+1, lease_expires_ms=NULL, updated_revision=?1
-             WHERE id=?2",
-            rusqlite::params![rev, task_id],
-        )
-        .map_err(map_sqlite_error)?;
-        record_task_event_tx(
-            &tx,
-            task_id,
-            actor_principal,
-            Some(task.status),
-            TaskStatus::Blocked,
-            task.active_fencing_token,
-            Some(reason),
-            now_ms,
-            rev,
-        )?;
-        emit_notice_tx(
-            &tx,
-            rev,
-            0,
-            Some(task.thread_id.as_str()),
-            task_id,
-            "task_blocked",
         )?;
         invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;

@@ -1,4 +1,4 @@
-use ct_core::context::{AcquireClaimInput, ContextError};
+use ct_core::context::{AcquireClaimInput, ContextError, TaskStatus};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -43,6 +43,7 @@ pub(crate) fn handle_task_list(
     let parsed: TaskListArgs = serde_json::from_value(args)
         .map_err(|_| ContextError::invalid("invalid context_task_list arguments"))?;
     let mut tasks = ctx.store.list_tasks(&ctx.payload.thread_id)?;
+    tasks.retain(|t| t.status != TaskStatus::Draft);
     if parsed.only_mine {
         tasks.retain(|t| t.target_principal == ctx.actor.principal());
     }

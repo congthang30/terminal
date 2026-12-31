@@ -222,4 +222,57 @@ impl ContextStore {
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)
     }
+
+    pub fn block_task(
+        &mut self,
+        actor_principal: &str,
+        task_id: &str,
+        reason: &str,
+    ) -> Result<AgentTask, ContextError> {
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let task = load_task_by_id(&tx, task_id)?;
+        if !task.status.can_transition_to(TaskStatus::Blocked) {
+            return Err(ContextError::conflict("cannot block task in current state"));
+        }
+        let rev = allocate_revision_tx(&tx)?;
+        tx.execute(
+            "UPDATE task_attempt SET is_active=0 WHERE task_id=?1 AND is_active=1",
+            rusqlite::params![task_id],
+        )
+        .map_err(map_sqlite_error)?;
+        tx.execute(
+            "UPDATE agent_task
+             SET status='blocked', revision=revision+1, lease_expires_ms=NULL, updated_revision=?1
+             WHERE id=?2",
+            rusqlite::params![rev, task_id],
+        )
+        .map_err(map_sqlite_error)?;
+        record_task_event_tx(
+            &tx,
+            task_id,
+            actor_principal,
+            Some(task.status),
+            TaskStatus::Blocked,
+            task.active_fencing_token,
+            Some(reason),
+            now_ms,
+            rev,
+        )?;
+        emit_notice_tx(
+            &tx,
+            rev,
+            0,
+            Some(task.thread_id.as_str()),
+            task_id,
+            "task_blocked",
+        )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
+        let out = load_task_by_id(&tx, task_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(out)
+    }
 }

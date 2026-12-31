@@ -10,7 +10,7 @@ use crate::context::identity::{ThreadId, generate_opaque_id};
 use crate::context::policy::Actor;
 use crate::context::registry::{ensure_private_dir, write_private_file_atomic};
 use crate::context::resolve::evaluate_entry_freshness;
-use crate::context::safety::sanitize_plain_text;
+use crate::context::safety::{check_no_secrets, sanitize_plain_text};
 use crate::context::store::{ContextStore, read_workspace_state};
 
 const MAX_EXPORT_ENTRIES: usize = 500;
@@ -87,7 +87,11 @@ impl ContextStore {
                 row.verification.as_str(),
                 row.created_revision
             ));
-            let safe_body = sanitize_plain_text(body_slice).replace("```", "``\u{200B}`");
+            let safe_body = if check_no_secrets(body_slice).is_err() {
+                "[redacted: potential secret pattern detected]".to_string()
+            } else {
+                sanitize_plain_text(body_slice).replace("```", "``\u{200B}`")
+            };
             sections.push_str("```text\n");
             sections.push_str(&safe_body);
             if !safe_body.ends_with('\n') {
