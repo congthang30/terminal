@@ -10,6 +10,7 @@ pub mod export;
 pub mod git_evidence;
 pub mod handoff;
 pub mod identity;
+pub mod ingest;
 pub mod maintenance;
 pub mod policy;
 pub mod provider_setup;

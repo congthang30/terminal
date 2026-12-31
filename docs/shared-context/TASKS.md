@@ -9,15 +9,15 @@
 | Metric | Value |
 | --- | --- |
 | Total tasks | 122 |
-| Completed (`DONE`) | 97 |
-| Remaining (`TODO` / `IN PROGRESS`) | 21 |
+| Completed (`DONE`) | 108 |
+| Remaining (`TODO` / `IN PROGRESS`) | 8 |
 | Blocked (`BLOCKED`) | 0 |
-| Not verified (`NOT VERIFIED`) | 3 |
+| Not verified (`NOT VERIFIED`) | 6 |
 | Deferred / Unsupported (`DEFERRED` / `NOT APPLICABLE`) | 1 |
-| Progress (`DONE / Total`) | 79.5% |
-| Current milestone | R9.x |
-| Current task | R9.0-001 |
-| Next executable task | R9.0-001 (Provider-specific Auto Publish framework + R9.1 Codex, R9.2 Claude, R9.3 Agy UNSUPPORTED, R9.4 Gemini) |
+| Progress (`DONE / Total`) | 88.5% |
+| Current milestone | R10 |
+| Current task | R10-001 |
+| Next executable task | R10-001 (Vietnamese FTS5 search, NFC/NFD + Đ/đ folding, template summary, benchmarks) |
 
 ## Milestone Breakdown
 
@@ -29,8 +29,8 @@
 | **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 17 | 1 (`NOT VERIFIED`) | 0 | DONE (LOCAL) |
 | **R8.1** | Git Evidence & Advisory File Claims | 11 | 11 | 0 | 0 | DONE |
 | **R8.2** | Task Management & Agent Handoff | 13 | 13 | 0 | 0 | DONE |
-| **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 0 | 0 | 14 | IN PROGRESS |
-| **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 0 | 0 | 8 | TODO |
+| **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 11 | 3 (`NOT VERIFIED`) | 0 | DONE (GUARDED) |
+| **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 0 | 0 | 8 | IN PROGRESS |
 
 ---
 
@@ -180,20 +180,20 @@
 
 | ID | Title | Prio | Deps | Files | Requirements & Acceptance | Tests / Evidence | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R9.0-001 | Provider ingestion framework, consent gate, version allowlist & kill switch | P0 | R7.3-012 | `crates/ct-core/src/context/ingest/mod.rs`, `policy.rs` | Level 1/2/3 matrix, opt-in consent record (provider, version, workspace, thread, kind, expiry), per-version kill switch reverting to Level 2, privacy & secret filtering, no hidden reasoning/system prompt/raw PTY | Framework unit tests | TODO | - |
-| R9.1-001 | R9.1 Codex Stop-hook adapter (`ingest/codex.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/codex.rs` | Parse Codex Stop payload (`session_id`, `turn_id`, `last_assistant_message`), reject null/empty, subagent, continuation, interrupt/cancel/error; build stable provider_event key `codex:<conv>:<turn>:<ord>` | Positive & negative Codex hook fixture tests | TODO | - |
-| R9.1-002 | R9.1 Codex deduplication, fork/resume/compaction & fallback tests | P0 | R9.1-001 | `crates/ct-core/tests/context_ingest.rs` | Duplicate Stop hook -> replay receipt; unknown schema/version -> stop & fallback Level 2; fork/resume -> require rebind; secret canary blocked | Codex ingest regression suite PASS | TODO | - |
-| R9.1-003 | R9.1 Codex native CLI Level 3 pilot verification | P1 | R9.1-002 | `docs/shared-context/TEST-REPORT.md` | Keep Level 3 disabled by default until native pilot verified; document `NOT VERIFIED` honestly | Honest capability gate | TODO | - |
-| R9.2-001 | R9.2 Claude Code Stop-hook adapter (`ingest/claude.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/claude.rs` | Parse Claude Stop payload (`session_id`, `turn_id`/`stop_hook_active`, `last_assistant_message`), strictly reject `StopFailure`, `SubagentStop`, `stop_hook_active=true` (continuation), interrupts, streaming deltas | Positive & negative Claude hook fixture tests | TODO | - |
-| R9.2-002 | R9.2 Claude deduplication, error-in-message rejection & fallback tests | P0 | R9.2-001 | `crates/ct-core/tests/context_ingest.rs` | Reject `StopFailure` containing error text, reject missing turn identity, duplicate replay, fallback Level 2/1 | Claude ingest regression suite PASS | TODO | - |
-| R9.2-003 | R9.2 Claude native CLI Level 3 pilot verification | P1 | R9.2-002 | `docs/shared-context/TEST-REPORT.md` | Keep Level 3 disabled by default until native pilot verified | Honest capability gate | TODO | - |
-| R9.3-001 | R9.3 Antigravity CLI (`agy`) explicit Level 3 UNSUPPORTED enforcement (`ingest/agy.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/agy.rs` | Explicitly classify Agy Level 3 as `Unsupported` (Stop hook lacks verified final text; NEVER read `transcriptPath` to guess final); route cleanly to Level 2 (Explicit Agent Publish) and Level 1 (Manual Share) | Tests proving Agy L3 always fails closed + L1/L2 fallback | TODO | - |
-| R9.3-002 | R9.3 Agy shared-server vs `--no-server` compatibility guard | P0 | R9.3-001 | `crates/ct-core/src/context/ingest/agy.rs` | Enforce conversation-proof check on Agy connections; fail closed on multiplexed server without call-level proof | Unit tests for isolated vs shared server policy | TODO | - |
-| R9.4-001 | R9.4 Gemini CLI AfterAgent-hook adapter (`ingest/gemini.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/gemini.rs` | Parse Gemini `AfterAgent` payload (`session_id`, `turn_id`, `prompt_response`, terminal status); strictly reject `AfterModel`, retries, cancelled/failed turns, missing consent/account entitlement | Positive & negative Gemini hook fixture tests | TODO | - |
-| R9.4-002 | R9.4 Gemini deduplication, schema-drift & fallback tests | P0 | R9.4-001 | `crates/ct-core/tests/context_ingest.rs` | Unknown fields/version drift stops ingestion and reverts to Level 2/1; NVM PATH & account limitation documented | Gemini ingest regression suite PASS | TODO | - |
-| R9.4-003 | R9.4 Gemini native CLI Level 3 pilot verification | P1 | R9.4-002 | `docs/shared-context/TEST-REPORT.md` | Keep Level 3 disabled by default until native pilot verified | Honest capability gate | TODO | - |
-| R9.x-001 | Hook CLI ingestion subcommand in `ct-context-mcp` (`--ingest-hook <provider>`) | P1 | R9.1-001, R9.2-001, R9.4-001 | `crates/ct-context-mcp/src/hook_cli.rs` | Bounded stdin JSON reader, validates consent/version/turn, commits via `ContextStore` (never writes to stdout/PTY, never auto-configures user hooks) | CLI hook ingestion E2E tests | TODO | - |
-| R9.x-002 | Auto Publish consent & kill-switch settings UI in `9 · Agents` | P1 | R9.x-001, R7.2-005 | `crates/ct-app/src/views/agents_context.rs` | Display per-provider Level 1/2/3 capability matrix (Agy L3 = `Unsupported`, others opt-in disabled by default with kill switch) | UI wiring + `scripts/check.sh` | TODO | - |
+| R9.0-001 | Provider ingestion framework, consent gate, version allowlist & kill switch | P0 | R7.3-012 | `crates/ct-core/src/context/ingest/mod.rs`, `policy.rs` | Level 1/2/3 matrix, opt-in consent record (provider, version, workspace, thread, kind, expiry), per-version kill switch reverting to Level 2, privacy & secret filtering, no hidden reasoning/system prompt/raw PTY | Framework unit tests | DONE | r9.x |
+| R9.1-001 | R9.1 Codex Stop-hook adapter (`ingest/codex.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/codex.rs` | Parse Codex Stop payload (`session_id`, `turn_id`, `last_assistant_message`), reject null/empty, subagent, continuation, interrupt/cancel/error; build stable provider_event key `codex:<conv>:<turn>:<ord>` | Positive & negative Codex hook fixture tests | DONE | r9.x |
+| R9.1-002 | R9.1 Codex deduplication, fork/resume/compaction & fallback tests | P0 | R9.1-001 | `crates/ct-core/tests/context_ingest.rs` | Duplicate Stop hook -> replay receipt; unknown schema/version -> stop & fallback Level 2; fork/resume -> require rebind; secret canary blocked | Codex ingest regression suite PASS | DONE | r9.x |
+| R9.1-003 | R9.1 Codex native CLI Level 3 pilot verification | P1 | R9.1-002 | `docs/shared-context/TEST-REPORT.md` | Keep Level 3 disabled by default until native pilot verified; document `NOT VERIFIED` honestly | Honest capability gate | NOT VERIFIED | - |
+| R9.2-001 | R9.2 Claude Code Stop-hook adapter (`ingest/claude.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/claude.rs` | Parse Claude Stop payload (`session_id`, `turn_id`/`stop_hook_active`, `last_assistant_message`), strictly reject `StopFailure`, `SubagentStop`, `stop_hook_active=true` (continuation), interrupts, streaming deltas | Positive & negative Claude hook fixture tests | DONE | r9.x |
+| R9.2-002 | R9.2 Claude deduplication, error-in-message rejection & fallback tests | P0 | R9.2-001 | `crates/ct-core/tests/context_ingest.rs` | Reject `StopFailure` containing error text, reject missing turn identity, duplicate replay, fallback Level 2/1 | Claude ingest regression suite PASS | DONE | r9.x |
+| R9.2-003 | R9.2 Claude native CLI Level 3 pilot verification | P1 | R9.2-002 | `docs/shared-context/TEST-REPORT.md` | Keep Level 3 disabled by default until native pilot verified | Honest capability gate | NOT VERIFIED | - |
+| R9.3-001 | R9.3 Antigravity CLI (`agy`) explicit Level 3 UNSUPPORTED enforcement (`ingest/agy.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/agy.rs` | Explicitly classify Agy Level 3 as `Unsupported` (Stop hook lacks verified final text; NEVER read `transcriptPath` to guess final); route cleanly to Level 2 (Explicit Agent Publish) and Level 1 (Manual Share) | Tests proving Agy L3 always fails closed + L1/L2 fallback | DONE | r9.x |
+| R9.3-002 | R9.3 Agy shared-server vs `--no-server` compatibility guard | P0 | R9.3-001 | `crates/ct-core/src/context/ingest/agy.rs` | Enforce conversation-proof check on Agy connections; fail closed on multiplexed server without call-level proof | Unit tests for isolated vs shared server policy | DONE | r9.x |
+| R9.4-001 | R9.4 Gemini CLI AfterAgent-hook adapter (`ingest/gemini.rs`) | P0 | R9.0-001 | `crates/ct-core/src/context/ingest/gemini.rs` | Parse Gemini `AfterAgent` payload (`session_id`, `turn_id`, `prompt_response`, terminal status); strictly reject `AfterModel`, retries, cancelled/failed turns, missing consent/account entitlement | Positive & negative Gemini hook fixture tests | DONE | r9.x |
+| R9.4-002 | R9.4 Gemini deduplication, schema-drift & fallback tests | P0 | R9.4-001 | `crates/ct-core/tests/context_ingest.rs` | Unknown fields/version drift stops ingestion and reverts to Level 2/1; NVM PATH & account limitation documented | Gemini ingest regression suite PASS | DONE | r9.x |
+| R9.4-003 | R9.4 Gemini native CLI Level 3 pilot verification | P1 | R9.4-002 | `docs/shared-context/TEST-REPORT.md` | Keep Level 3 disabled by default until native pilot verified | Honest capability gate | NOT VERIFIED | - |
+| R9.x-001 | Hook CLI ingestion subcommand in `ct-context-mcp` (`--ingest-hook <provider>`) | P1 | R9.1-001, R9.2-001, R9.4-001 | `crates/ct-context-mcp/src/hook_cli.rs` | Bounded stdin JSON reader, validates consent/version/turn, commits via `ContextStore` (never writes to stdout/PTY, never auto-configures user hooks) | CLI hook ingestion E2E tests | DONE | r9.x |
+| R9.x-002 | Auto Publish consent & kill-switch settings UI in `9 · Agents` | P1 | R9.x-001, R7.2-005 | `crates/ct-app/src/views/agents_context.rs` | Display per-provider Level 1/2/3 capability matrix (Agy L3 = `Unsupported`, others opt-in disabled by default with kill switch) | UI wiring + `scripts/check.sh` | DONE | r9.x |
 
 ---
 
