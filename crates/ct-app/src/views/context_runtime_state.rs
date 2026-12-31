@@ -1,4 +1,4 @@
-use ct_core::context::ConversationId;
+use ct_core::context::{AgentInstanceId, ConversationId};
 use ct_core::shared_runtime::{
     AgentInstanceRecord, AuthorizedConversationSummary, CapturedConversationMessage,
     CompiledContextPackage, RuntimeHealthReport, TokenBudgetPreset, WorkspaceConflictReport,
@@ -8,12 +8,16 @@ use ct_core::shared_runtime::{
 pub struct RuntimePanelState {
     pub health: Option<RuntimeHealthReport>,
     pub agents: Vec<AgentInstanceRecord>,
+    pub selected_inspect_agent_id: Option<AgentInstanceId>,
     pub conversations: Vec<AuthorizedConversationSummary>,
     pub selected_conversation_id: Option<ConversationId>,
     pub selected_messages: Vec<CapturedConversationMessage>,
     pub conflicts: Vec<WorkspaceConflictReport>,
     pub compiled_preview: Option<CompiledContextPackage>,
     pub budget_preset: TokenBudgetPreset,
+    pub last_sync_ms: Option<i64>,
+    pub last_sync_error: Option<String>,
+    pub last_synced_count: usize,
     pub is_loading: bool,
 }
 
@@ -22,15 +26,27 @@ impl Default for RuntimePanelState {
         Self {
             health: None,
             agents: Vec::new(),
+            selected_inspect_agent_id: None,
             conversations: Vec::new(),
             selected_conversation_id: None,
             selected_messages: Vec::new(),
             conflicts: Vec::new(),
             compiled_preview: None,
             budget_preset: TokenBudgetPreset::Standard,
+            last_sync_ms: None,
+            last_sync_error: None,
+            last_synced_count: 0,
             is_loading: false,
         }
     }
+}
+
+pub fn parse_saved_budget(
+    saved: Option<&ct_core::config_types::SavedContextState>,
+) -> TokenBudgetPreset {
+    saved
+        .and_then(|s| s.delivery_budget.as_deref())
+        .map_or(TokenBudgetPreset::Standard, TokenBudgetPreset::parse_label)
 }
 
 pub fn format_health_summary(h: &RuntimeHealthReport) -> String {

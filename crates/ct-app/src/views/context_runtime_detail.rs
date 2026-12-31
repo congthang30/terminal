@@ -1,3 +1,4 @@
+use ct_core::shared_runtime::TokenBudgetPreset;
 use gpui::{Context, FontWeight, div, prelude::*, px};
 
 use crate::theme::{
@@ -5,6 +6,37 @@ use crate::theme::{
 };
 use crate::views::context_render::{ctx_btn, render_notice_bar};
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
+
+pub(crate) fn render_budget_selector(
+    active: TokenBudgetPreset,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> impl IntoElement + use<> {
+    let presets = [
+        ("1K", TokenBudgetPreset::Minimal),
+        ("3K", TokenBudgetPreset::Standard),
+        ("8K", TokenBudgetPreset::Extended),
+        ("16K", TokenBudgetPreset::Deep),
+    ];
+    let mut row = div().flex().items_center().gap(px(4.0)).child(
+        div()
+            .text_size(px(FONT_SIZE_SMALL))
+            .text_color(theme.text_dim)
+            .child("Delivery Budget:"),
+    );
+    for (label, preset) in presets {
+        row = row.child(ctx_btn(
+            format!("rt-budget-{label}"),
+            label,
+            active == preset,
+            theme,
+            cx.listener(move |this, _, _, cx| {
+                this.set_delivery_budget(preset, cx);
+            }),
+        ));
+    }
+    row
+}
 
 pub(crate) fn render_disabled_state(
     view: &ContextPanelView,

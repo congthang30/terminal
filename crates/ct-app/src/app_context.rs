@@ -168,6 +168,7 @@ impl CtTerminalApp {
         let launch_instance_id = runtime_ws
             .as_ref()
             .and_then(|_| AgentInstanceId::generate().ok());
+        let delivery_budget = self.agents_view.read(cx).active_delivery_budget(cx);
         let is_agy_cmd = preset.command.trim() == "agy";
         let startup_cmd = build_agent_startup_cmd(
             &preset.id,
@@ -175,6 +176,7 @@ impl CtTerminalApp {
             runtime_ws.as_ref(),
             &self.workspace_root,
             launch_instance_id.as_ref(),
+            delivery_budget,
         );
         let is_isolated_server = !is_agy_cmd
             || startup_cmd

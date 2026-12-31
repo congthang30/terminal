@@ -1,87 +1,85 @@
-use ct_core::shared_runtime::TokenBudgetPreset;
 use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_MD, SPACE_SM, ThemeTokens,
+    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
 use crate::views::context_render::ctx_btn;
-use crate::views::context_runtime_detail::render_inspector_col;
+use crate::views::context_runtime_detail::{render_budget_selector, render_inspector_col};
 use crate::views::context_runtime_state::{format_health_summary, format_storage_kb};
 use crate::views::context_view::ContextPanelView;
 
-pub(crate) fn render_runtime_panel(
+pub(crate) fn render_conversations_panel(
+    view: &ContextPanelView,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> impl IntoElement + use<> {
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .p(px(SPACE_MD))
+        .gap(px(SPACE_MD))
+        .overflow_hidden()
+        .child(render_conversations_col(view, theme, cx))
+        .child(render_inspector_col(view, theme))
+}
+
+pub(crate) fn render_inspector_panel(
     view: &ContextPanelView,
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
     let rs = &view.runtime_state;
-    let mcp_on = view.shared_runtime.is_mcp_enabled();
-    let health_line = rs.health.as_ref().map_or_else(
-        || "Click 'Refresh Runtime' to load SQLite health, conversations, and agents.".to_string(),
-        |h| {
-            format!(
-                "{} · {}",
-                format_health_summary(h),
-                format_storage_kb(h.storage_bytes)
-            )
-        },
-    );
+    let mut agent_row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(SPACE_SM))
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_dim)
+                .child("Inspect as agent:"),
+        );
+    if rs.agents.is_empty() {
+        agent_row = agent_row.child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_muted)
+                .child("No registered agent instances yet."),
+        );
+    } else {
+        for agent in &rs.agents {
+            let is_sel = rs.selected_inspect_agent_id.as_ref() == Some(&agent.instance_id);
+            let iid = agent.instance_id.clone();
+            agent_row = agent_row.child(ctx_btn(
+                format!("rt-agent-{}", agent.instance_id.as_str()),
+                format!("{} ({})", agent.display_name, agent.provider_id.as_str()),
+                is_sel,
+                theme,
+                cx.listener(move |this, _, _, cx| {
+                    this.runtime_state.selected_inspect_agent_id = Some(iid.clone());
+                    cx.notify();
+                }),
+            ));
+        }
+    }
 
     let controls = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap(px(SPACE_SM))
-        .pb(px(SPACE_SM))
-        .border_b_1()
-        .border_color(theme.border_subtle)
-        .child(ctx_btn(
-            "rt-refresh",
-            if rs.is_loading {
-                "Loading..."
-            } else {
-                "Refresh Runtime"
-            },
-            true,
-            theme,
-            cx.listener(|this, _, _, cx| this.refresh_runtime_panel_async(cx)),
-        ))
-        .child(ctx_btn(
-            "rt-toggle-mcp",
-            if mcp_on { "MCP: ON" } else { "MCP: OFF" },
-            mcp_on,
-            theme,
-            cx.listener(|this, _, _, cx| this.toggle_mcp_adapter_mode(cx)),
-        ))
-        .child(ctx_btn(
-            "rt-gen-proj",
-            "Generate .ct-context/",
-            false,
-            theme,
-            cx.listener(|this, _, _, cx| this.generate_projections_async(cx)),
-        ))
+        .child(div().w(px(280.0)).child(view.search_input.clone()))
+        .child(render_budget_selector(rs.budget_preset, theme, cx))
         .child(ctx_btn(
             "rt-inspect",
             "Inspect Context",
-            false,
+            true,
             theme,
             cx.listener(|this, _, _, cx| this.inspect_compiled_context_async(cx)),
-        ))
-        .child(render_budget_selector(rs.budget_preset, theme, cx));
-
-    let health_bar = div()
-        .text_size(px(FONT_SIZE_SMALL))
-        .text_color(theme.text_muted)
-        .child(health_line);
-
-    let columns = div()
-        .flex()
-        .flex_1()
-        .min_w_0()
-        .min_h_0()
-        .gap(px(SPACE_MD))
-        .child(render_conversations_col(view, theme, cx))
-        .child(render_inspector_col(view, theme));
+        ));
 
     div()
         .flex()
@@ -92,41 +90,82 @@ pub(crate) fn render_runtime_panel(
         .p(px(SPACE_MD))
         .gap(px(SPACE_SM))
         .overflow_hidden()
+        .child(agent_row)
         .child(controls)
-        .child(health_bar)
-        .child(columns)
+        .child(render_inspector_col(view, theme))
 }
 
-fn render_budget_selector(
-    active: TokenBudgetPreset,
+pub(crate) fn render_sync_health_panel(
+    view: &ContextPanelView,
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
-    let presets = [
-        ("1K", TokenBudgetPreset::Minimal),
-        ("3K", TokenBudgetPreset::Standard),
-        ("8K", TokenBudgetPreset::Extended),
-        ("16K", TokenBudgetPreset::Deep),
-    ];
-    let mut row = div().flex().items_center().gap(px(4.0)).child(
-        div()
-            .text_size(px(FONT_SIZE_SMALL))
-            .text_color(theme.text_dim)
-            .child("Budget:"),
+    let rs = &view.runtime_state;
+    let health_line = rs.health.as_ref().map_or_else(
+        || "Click 'Refresh' to load SQLite health, sessions, and storage metrics.".to_string(),
+        |h| {
+            format!(
+                "{} · {}",
+                format_health_summary(h),
+                format_storage_kb(h.storage_bytes)
+            )
+        },
     );
-    for (label, preset) in presets {
-        row = row.child(ctx_btn(
-            format!("rt-budget-{label}"),
-            label,
-            active == preset,
-            theme,
-            cx.listener(move |this, _, _, cx| {
-                this.runtime_state.budget_preset = preset;
-                cx.notify();
-            }),
-        ));
-    }
-    row
+    let sync_line = match (&rs.last_sync_error, rs.last_sync_ms) {
+        (Some(err), _) => format!("Last sync error: {err}"),
+        (None, Some(ms)) => format!(
+            "Last successful sync: ts={ms} ({} new messages)",
+            rs.last_synced_count
+        ),
+        (None, None) => "Waiting for first native session sync tick...".to_string(),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .p(px(SPACE_LG))
+        .gap(px(SPACE_MD))
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_STATUS))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_primary)
+                .child("Native Session Sync & Storage Health"),
+        )
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(if rs.last_sync_error.is_some() {
+                    theme.status_error
+                } else {
+                    theme.status_ready
+                })
+                .child(sync_line),
+        )
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_muted)
+                .child(health_line),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(SPACE_SM))
+                .child(render_budget_selector(rs.budget_preset, theme, cx))
+                .child(ctx_btn(
+                    "rt-rebuild-conv-fts",
+                    "Rebuild Conversation Index",
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.rebuild_conversation_index_async(cx)),
+                )),
+        )
 }
 
 fn render_conversations_col(
@@ -149,7 +188,7 @@ fn render_conversations_col(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child("No captured conversations yet."),
+                .child("No captured conversations yet. Open Agy, Codex, or Claude to sync."),
         );
     } else {
         for c in &rs.conversations {

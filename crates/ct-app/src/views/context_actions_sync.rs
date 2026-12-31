@@ -95,15 +95,13 @@ impl ContextPanelView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let sync_out = host
-                        .run_on_workspace(&ws_id, &path, 256, move |store| {
-                            let synced =
-                                sync_workspace_native_sessions(store, &ws_root, store.now_ms())
-                                    .unwrap_or(0);
-                            let ws = store.workspace_state()?;
-                            Ok((ws.store_epoch, ws.current_revision, synced))
-                        })
-                        .ok();
+                    let sync_out = host.run_on_workspace(&ws_id, &path, 256, move |store| {
+                        let now_ms = store.now_ms();
+                        let sync_res = sync_workspace_native_sessions(store, &ws_root, now_ms)
+                            .map_err(|e| e.to_string());
+                        let ws = store.workspace_state()?;
+                        Ok((ws.store_epoch, ws.current_revision, sync_res, now_ms))
+                    });
                     let (pairs, conns, open) = if host.is_mcp_enabled() {
                         (
                             host.list_pending_pairs(),
@@ -131,17 +129,43 @@ impl ContextPanelView {
                 v.pending_pairs = pairs;
                 v.live_connections = conns;
                 v.pairing_window_open = open;
-                let synced_count = sync_opt.as_ref().map_or(0, |(_, _, n)| *n);
-                let db_changed = sync_opt.is_some_and(|(ep, r, _)| {
-                    should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r)
-                });
+                let (synced_count, db_changed) = match sync_opt {
+                    Ok((ep, r, sync_res, now_ms)) => {
+                        let count = match sync_res {
+                            Ok(n) => {
+                                v.runtime_state.last_sync_ms = Some(now_ms);
+                                v.runtime_state.last_sync_error = None;
+                                v.runtime_state.last_synced_count = n;
+                                n
+                            }
+                            Err(err_msg) => {
+                                v.runtime_state.last_sync_error = Some(err_msg);
+                                0
+                            }
+                        };
+                        let db_chg =
+                            should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r);
+                        (count, db_chg)
+                    }
+                    Err(err) => {
+                        v.runtime_state.last_sync_error = Some(err.to_string());
+                        (0, false)
+                    }
+                };
                 if db_changed {
                     v.refresh_workspace_async(cx);
                 } else if changed {
                     v.reconcile_selected_handoff_target();
                     cx.notify();
                 }
-                if synced_count > 0 && v.sub_panel == ContextSubPanel::Runtime {
+                if synced_count > 0
+                    && matches!(
+                        v.sub_panel,
+                        ContextSubPanel::Conversations
+                            | ContextSubPanel::Inspector
+                            | ContextSubPanel::SyncHealth
+                    )
+                {
                     v.refresh_runtime_panel_async(cx);
                 }
             }) {

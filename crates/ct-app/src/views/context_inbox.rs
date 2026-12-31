@@ -7,7 +7,7 @@ use ct_core::context::{
 use gpui::Context;
 
 use crate::views::context_state::{EligibleHandoffTarget, eligible_handoff_targets_for_thread};
-use crate::views::context_view::{ContextPanelView, ContextSubPanel};
+use crate::views::context_view::{AdvancedSubPanel, ContextPanelView, ContextSubPanel};
 
 impl ContextPanelView {
     pub(crate) fn eligible_handoff_targets(&self) -> Vec<EligibleHandoffTarget> {
@@ -210,7 +210,8 @@ impl ContextPanelView {
                 id: eid,
                 version: 1,
             });
-        self.sub_panel = ContextSubPanel::Timeline;
+        self.sub_panel = ContextSubPanel::Advanced;
+        self.advanced_tab = AdvancedSubPanel::Documents;
         self.load_entry_preview_async(eref, cx);
         cx.notify();
     }

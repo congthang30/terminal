@@ -7,7 +7,7 @@ use ct_core::context::{
 };
 use ct_core::shared_runtime::{
     AgentPermissionScope, AgentRuntimeStatus, NativeIdentityStatus, RegisterAgentInstance,
-    SharedStateRuntime, StartSessionInput,
+    SharedStateRuntime, StartSessionInput, TokenBudgetPreset,
 };
 
 use crate::app_context_launch::build_agent_startup_cmd;
@@ -59,6 +59,11 @@ pub(crate) fn prepare_restored_panes_for_runtime(
     else {
         return;
     };
+    let delivery_budget = session
+        .shared_context
+        .as_ref()
+        .and_then(|s| s.delivery_budget.as_deref())
+        .map_or(TokenBudgetPreset::Standard, TokenBudgetPreset::parse_label);
     let runtime_ws = (ws_id.clone(), db_path.clone());
     let workspace_root = session.workspace_root.clone();
     let mut to_register = Vec::new();
@@ -81,6 +86,7 @@ pub(crate) fn prepare_restored_panes_for_runtime(
             Some(&runtime_ws),
             &workspace_root,
             Some(&instance_id),
+            delivery_budget,
         );
         let display_name = if pane.title.trim().is_empty() {
             base_cmd
@@ -159,7 +165,66 @@ fn register_restored_agents(
 #[cfg(test)]
 mod tests {
     use super::canonical_saved_agent_cmd;
-    use crate::app_context_launch::resolve_runtime_helper_bin_with_dir;
+    use crate::app_context_launch::{
+        build_agent_startup_cmd, resolve_runtime_helper_bin_with_dir, shell_single_quote,
+    };
+    use ct_core::context::{AgentInstanceId, WorkspaceId};
+    use ct_core::shared_runtime::TokenBudgetPreset;
+    use std::path::PathBuf;
+
+    #[test]
+    fn builds_session_launch_commands_with_budget_and_preserves_plain_when_disabled() {
+        let ws_pair = (
+            WorkspaceId::parse("ws_demo123456").unwrap_or_else(|_| unreachable!()),
+            PathBuf::from("/tmp/ct test/context.sqlite"),
+        );
+        let inst = AgentInstanceId::parse("ag_codex_123456").unwrap_or_else(|_| unreachable!());
+        let codex = build_agent_startup_cmd(
+            "codex",
+            "codex",
+            Some(&ws_pair),
+            "/tmp/my repo",
+            Some(&inst),
+            TokenBudgetPreset::Extended,
+        )
+        .unwrap_or_default();
+        assert!(codex.starts_with("codex -c 'developer_instructions=\""));
+        assert!(codex.contains("--runtime-deliver") && codex.contains("--budget"));
+        assert!(codex.contains("extended") && codex.contains("ag_codex_123456"));
+        let claude = build_agent_startup_cmd(
+            "claude",
+            "claude",
+            Some(&ws_pair),
+            "/tmp/my repo",
+            Some(&inst),
+            TokenBudgetPreset::Standard,
+        )
+        .unwrap_or_default();
+        assert!(claude.starts_with("claude --append-system-prompt '"));
+        let agy = build_agent_startup_cmd(
+            "agy",
+            "agy",
+            Some(&ws_pair),
+            "/tmp/my repo",
+            Some(&inst),
+            TokenBudgetPreset::Deep,
+        )
+        .unwrap_or_default();
+        assert!(agy.starts_with("agy --no-server --add-dir '"));
+        assert_eq!(shell_single_quote("a'b"), "'a'\\''b'");
+        assert_eq!(
+            build_agent_startup_cmd(
+                "codex",
+                "codex",
+                None,
+                "/tmp/repo",
+                None,
+                TokenBudgetPreset::Standard,
+            )
+            .as_deref(),
+            Some("codex")
+        );
+    }
 
     #[test]
     fn prefers_ct_runtime_and_falls_back_to_ct_context_mcp() {

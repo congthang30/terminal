@@ -88,6 +88,7 @@ impl ContextPanelView {
                         v.status_notice = Some(format!("Shared Context active (rev {rev})."));
                         v.notify_saved_state(cx);
                         v.refresh_workspace_async(cx);
+                        v.refresh_runtime_panel_async(cx);
                     }
                     Err(msg) => {
                         v.is_enabled = false;

@@ -223,8 +223,9 @@ impl ContextPanelView {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let Some(first_agent) = self.runtime_state.agents.first().cloned() else {
-            self.error_notice = Some("No registered agent instance to inspect context for.".into());
+        let Some(selected_id) = self.runtime_state.selected_inspect_agent_id.clone() else {
+            self.error_notice =
+                Some("Select an Agent Instance above before inspecting compiled context.".into());
             cx.notify();
             return;
         };
@@ -245,7 +246,7 @@ impl ContextPanelView {
                 .spawn(async move {
                     host.run_on_workspace(&ws_id, &path, 1024, move |store| {
                         let bundle = store.resolve_context(ResolveContextRequest {
-                            requesting_instance_id: first_agent.instance_id,
+                            requesting_instance_id: selected_id,
                             prompt,
                             thread_id: None,
                             now_ms: store.now_ms(),

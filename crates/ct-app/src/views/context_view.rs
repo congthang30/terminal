@@ -13,7 +13,7 @@ use gpui::{Context, Entity, Window, prelude::*};
 
 use crate::theme::ThemeTokens;
 use crate::views::context_render::render_context_panel;
-use crate::views::context_runtime_state::RuntimePanelState;
+use crate::views::context_runtime_state::{RuntimePanelState, parse_saved_budget};
 use crate::views::text_field::InlineTextField;
 
 pub type PullSelectionCallback = Arc<dyn Fn(&gpui::App) -> Option<String> + Send + Sync>;
@@ -24,11 +24,19 @@ pub type PaneBadgeCallback =
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContextSubPanel {
-    Timeline,
+    Conversations,
+    Inspector,
+    SyncHealth,
+    Advanced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvancedSubPanel {
+    McpAdapter,
+    Documents,
     ManualShare,
-    Access,
-    Inbox,
-    Runtime,
+    Handoff,
+    ExportProjections,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +68,7 @@ pub struct ContextPanelView {
     pub(crate) pair_provider_override: Option<String>,
     pub(crate) applied_search_query: String,
     pub(crate) sub_panel: ContextSubPanel,
+    pub(crate) advanced_tab: AdvancedSubPanel,
     pub(crate) threads: Vec<ThreadRecord>,
     pub(crate) show_archived: bool,
     pub(crate) selected_thread_id: Option<ThreadId>,
@@ -120,8 +129,10 @@ impl ContextPanelView {
             cx.new(|cx| InlineTextField::new(id_s, ph_s, t, None, None, cx))
         };
         let is_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
-        let want_mcp = saved.as_ref().is_some_and(|s| s.mcp_enabled);
-        if let Err(err) = shared_runtime.set_mcp_enabled(want_mcp) {
+        let budget_preset = parse_saved_budget(saved.as_ref());
+        if let Err(err) =
+            shared_runtime.set_mcp_enabled(saved.as_ref().is_some_and(|s| s.mcp_enabled))
+        {
             tracing::debug!(error = %err, "initial mcp mode apply skipped");
         }
         let default_thread_id = saved
@@ -156,7 +167,8 @@ impl ContextPanelView {
             pairing_window_open: false,
             pair_provider_override: None,
             applied_search_query: String::new(),
-            sub_panel: ContextSubPanel::Timeline,
+            sub_panel: ContextSubPanel::Conversations,
+            advanced_tab: AdvancedSubPanel::McpAdapter,
             threads: Vec::new(),
             show_archived: false,
             selected_thread_id: default_thread_id.clone(),
@@ -181,7 +193,10 @@ impl ContextPanelView {
             share_kind: EntryKind::Requirement,
             status_notice: None,
             error_notice: None,
-            runtime_state: RuntimePanelState::default(),
+            runtime_state: RuntimePanelState {
+                budget_preset,
+                ..RuntimePanelState::default()
+            },
             new_thread_input: make_field("ctx-new-thread", "New thread title...", cx),
             search_input: make_field("ctx-search", "Search Vietnamese, identifiers...", cx),
             share_title_input: make_field("ctx-share-title", "Entry title (optional)...", cx),
@@ -253,8 +268,11 @@ impl ContextPanelView {
         self.workspace_name = workspace_name;
         self.workspace_root = workspace_root;
         let want_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
-        let want_mcp = saved.as_ref().is_some_and(|s| s.mcp_enabled);
-        if let Err(err) = self.shared_runtime.set_mcp_enabled(want_mcp) {
+        self.runtime_state.budget_preset = parse_saved_budget(saved.as_ref());
+        if let Err(err) = self
+            .shared_runtime
+            .set_mcp_enabled(saved.as_ref().is_some_and(|s| s.mcp_enabled))
+        {
             tracing::debug!(error = %err, "workspace mcp mode apply skipped");
         }
         self.is_enabled = false;
@@ -275,7 +293,6 @@ impl ContextPanelView {
         cx.notify();
     }
 }
-
 impl Render for ContextPanelView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         render_context_panel(self, cx)

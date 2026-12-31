@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use ct_core::context::{AgentInstanceId, WorkspaceId};
+use ct_core::shared_runtime::TokenBudgetPreset;
 
 const AGY_SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 
@@ -49,6 +50,7 @@ pub(crate) fn build_agent_startup_cmd(
     runtime_ws: Option<&(WorkspaceId, PathBuf)>,
     workspace_root: &str,
     instance_id: Option<&AgentInstanceId>,
+    delivery_budget: TokenBudgetPreset,
 ) -> Option<String> {
     let trimmed = raw_cmd.trim();
     if trimmed.is_empty() {
@@ -66,6 +68,7 @@ pub(crate) fn build_agent_startup_cmd(
         };
     };
     let helper_bin = resolve_runtime_helper_bin();
+    let budget_label = delivery_budget.to_label();
     if trimmed == "agy" {
         let instructions = build_local_helper_instructions(
             &helper_bin,
@@ -74,6 +77,7 @@ pub(crate) fn build_agent_startup_cmd(
             workspace_root,
             "agy",
             inst,
+            &budget_label,
             true,
         );
         return match write_agy_session_rules_dir(inst, &instructions) {
@@ -95,6 +99,7 @@ pub(crate) fn build_agent_startup_cmd(
             workspace_root,
             "codex",
             inst,
+            &budget_label,
             false,
         );
         let arg = format!(
@@ -111,6 +116,7 @@ pub(crate) fn build_agent_startup_cmd(
             workspace_root,
             "claude",
             inst,
+            &budget_label,
             false,
         );
         return Some(format!(
@@ -121,6 +127,10 @@ pub(crate) fn build_agent_startup_cmd(
     Some(raw_cmd.to_string())
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "formats deterministic session-only runtime delivery CLI command"
+)]
 fn build_local_helper_instructions(
     helper_bin: &str,
     db_path: &Path,
@@ -128,16 +138,18 @@ fn build_local_helper_instructions(
     workspace_root: &str,
     provider: &str,
     instance_id: &AgentInstanceId,
+    budget_label: &str,
     prefer_over_mcp: bool,
 ) -> String {
     let cmd = format!(
-        "{} --runtime-deliver --db {} --workspace-id {} --workspace-root {} --provider {} --instance-id {} --delivery-format plain --prompt \"<user_question>\"",
+        "{} --runtime-deliver --db {} --workspace-id {} --workspace-root {} --provider {} --instance-id {} --budget {} --delivery-format plain --prompt \"<user_question>\"",
         shell_single_quote(helper_bin),
         shell_single_quote(&db_path.to_string_lossy()),
         shell_single_quote(ws_id.as_str()),
         shell_single_quote(workspace_root),
         shell_single_quote(provider),
         shell_single_quote(instance_id.as_str()),
+        shell_single_quote(budget_label),
     );
     let mcp_note = if prefer_over_mcp {
         " Do NOT call `ct-context/*` MCP tools or inspect `~/.codex`/`~/.claude` files directly; ALWAYS use this local shell command first."
@@ -237,63 +249,4 @@ pub(crate) fn shell_single_quote(value: &str) -> String {
     }
     out.push('\'');
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use std::error::Error;
-    use std::path::PathBuf;
-
-    use ct_core::context::{AgentInstanceId, WorkspaceId};
-
-    use super::{build_agent_startup_cmd, shell_single_quote};
-
-    #[test]
-    fn builds_codex_claude_and_agy_session_only_launch_commands() -> Result<(), Box<dyn Error>> {
-        let ws = WorkspaceId::parse("ws_demo123456")?;
-        let inst = AgentInstanceId::parse("ag_codex_123456")?;
-        let agy_inst = AgentInstanceId::parse("ag_agy_123456")?;
-        let db = PathBuf::from("/tmp/ct test/context.sqlite");
-        let codex = build_agent_startup_cmd(
-            "codex",
-            "codex",
-            Some(&(ws.clone(), db.clone())),
-            "/tmp/my repo",
-            Some(&inst),
-        )
-        .ok_or("missing codex cmd")?;
-        assert!(codex.starts_with("codex -c 'developer_instructions=\""));
-        assert!(codex.contains("--runtime-deliver"));
-        assert!(codex.contains("ag_codex_123456"));
-
-        let claude = build_agent_startup_cmd(
-            "claude",
-            "claude",
-            Some(&(ws.clone(), db.clone())),
-            "/tmp/my repo",
-            Some(&inst),
-        )
-        .ok_or("missing claude cmd")?;
-        assert!(claude.starts_with("claude --append-system-prompt '"));
-
-        let agy = build_agent_startup_cmd(
-            "agy",
-            "agy",
-            Some(&(ws, db)),
-            "/tmp/my repo",
-            Some(&agy_inst),
-        )
-        .ok_or("missing agy cmd")?;
-        assert!(agy.starts_with("agy --no-server --add-dir '"));
-        assert!(agy.contains("ag_agy_123456"));
-
-        assert_eq!(shell_single_quote("a'b"), "'a'\\''b'");
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_plain_command_when_shared_context_disabled() {
-        let cmd = build_agent_startup_cmd("codex", "codex", None, "/tmp/repo", None);
-        assert_eq!(cmd.as_deref(), Some("codex"));
-    }
 }

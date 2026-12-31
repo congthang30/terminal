@@ -5,7 +5,7 @@ use ct_core::context::{
 };
 use gpui::Context;
 
-use crate::views::context_view::{ContextPanelView, ContextSubPanel};
+use crate::views::context_view::{AdvancedSubPanel, ContextPanelView, ContextSubPanel};
 
 impl ContextPanelView {
     pub fn pull_selection_into_share(&mut self, cx: &mut Context<Self>) {
@@ -13,7 +13,8 @@ impl ContextPanelView {
         if let Some(selected) = cb(cx) {
             self.share_body_input
                 .update(cx, |f, cx| f.set_value(selected, cx));
-            self.sub_panel = ContextSubPanel::ManualShare;
+            self.sub_panel = ContextSubPanel::Advanced;
+            self.advanced_tab = AdvancedSubPanel::ManualShare;
             self.status_notice = Some("Pulled selection into preview (not shared yet).".into());
         } else {
             self.error_notice = Some("No terminal selection available in focused pane.".into());
@@ -81,7 +82,8 @@ impl ContextPanelView {
                     Ok(rec) => {
                         v.share_title_input.update(cx, |f, cx| f.clear(cx));
                         v.share_body_input.update(cx, |f, cx| f.clear(cx));
-                        v.sub_panel = ContextSubPanel::Timeline;
+                        v.sub_panel = ContextSubPanel::Advanced;
+                        v.advanced_tab = AdvancedSubPanel::Documents;
                         v.status_notice = Some(format!(
                             "Shared {}@v{} at rev {}",
                             rec.entry_ref.id.as_str(),
