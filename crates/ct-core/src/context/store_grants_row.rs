@@ -90,3 +90,25 @@ fn build_grant_binding(
         revoked_ms,
     })
 }
+
+impl crate::context::store::ContextStore {
+    pub fn verify_active_grant_instance(
+        &self,
+        grant_id: &GrantId,
+        actor: &crate::context::policy::Actor,
+    ) -> Result<AgentInstanceId, ContextError> {
+        let ws = self.workspace_state()?;
+        if !ws.enabled {
+            return Err(ContextError::denied("workspace shared context disabled"));
+        }
+        let grant = load_grant_by_id(&self.conn, grant_id)?
+            .ok_or_else(|| ContextError::denied("grant not found"))?;
+        crate::context::policy::validate_grant_active(
+            &grant,
+            actor,
+            ws.policy_epoch,
+            self.now_ms(),
+        )?;
+        Ok(grant.instance_id)
+    }
+}

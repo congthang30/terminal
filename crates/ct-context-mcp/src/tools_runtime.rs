@@ -27,6 +27,9 @@ pub(crate) fn handle_runtime_tool(
 }
 
 fn handle_workspace_state(ctx: &BoundAdapterContext) -> Result<Value, ContextError> {
+    let _ = ctx
+        .store
+        .verify_active_grant_instance(&ctx.payload.grant_id, &ctx.actor)?;
     let ws = ctx.store.workspace_state()?;
     let seq = ctx.store.latest_runtime_event_sequence()?;
     let conflicts = ctx
@@ -42,6 +45,9 @@ fn handle_workspace_state(ctx: &BoundAdapterContext) -> Result<Value, ContextErr
 }
 
 fn handle_agent_list(ctx: &BoundAdapterContext) -> Result<Value, ContextError> {
+    let _ = ctx
+        .store
+        .verify_active_grant_instance(&ctx.payload.grant_id, &ctx.actor)?;
     let agents = ctx.store.list_agent_instances()?;
     serde_json::to_value(json!({ "agents": agents }))
         .map_err(|_| ContextError::invalid("agent list encode failed"))
@@ -51,19 +57,18 @@ fn resolve_caller_instance(
     ctx: &BoundAdapterContext,
     args: &Value,
 ) -> Result<AgentInstanceId, ContextError> {
+    let bound_instance = ctx
+        .store
+        .verify_active_grant_instance(&ctx.payload.grant_id, &ctx.actor)?;
     if let Some(raw) = args.get("instance_id").and_then(Value::as_str) {
-        return AgentInstanceId::parse(raw);
+        let requested = AgentInstanceId::parse(raw)?;
+        if requested != bound_instance {
+            return Err(ContextError::denied(
+                "caller cannot impersonate another agent instance",
+            ));
+        }
     }
-    let agents = ctx.store.list_agent_instances()?;
-    if let Some(found) = agents
-        .iter()
-        .find(|a| a.display_name == ctx.payload.author_label)
-        .or_else(|| agents.first())
-    {
-        Ok(found.instance_id.clone())
-    } else {
-        Err(ContextError::denied("no registered agent instance found"))
-    }
+    Ok(bound_instance)
 }
 
 fn handle_conversation_latest(
@@ -247,6 +252,9 @@ fn handle_context_acknowledge(
 }
 
 fn handle_evidence_get(ctx: &BoundAdapterContext) -> Result<Value, ContextError> {
+    let _ = ctx
+        .store
+        .verify_active_grant_instance(&ctx.payload.grant_id, &ctx.actor)?;
     let tests = ctx
         .store
         .list_test_evidence(Some(&ctx.payload.thread_id), 20)?;
