@@ -60,19 +60,26 @@ fn protocol_guards_manual_pairing_secret_blocking_and_oversized_frame() {
         &mut stdout,
         json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}),
     );
-    assert_eq!(bad_ver["error"]["code"], -32602);
+    assert_eq!(bad_ver["result"]["protocolVersion"], "2025-11-25");
+
+    let invalid_ver = send_rpc(
+        &mut stdin,
+        &mut stdout,
+        json!({"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":20251125}}),
+    );
+    assert_eq!(invalid_ver["error"]["code"], -32602);
 
     let init = send_rpc(
         &mut stdin,
         &mut stdout,
-        json!({"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
     );
     assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
 
     let list = send_rpc(
         &mut stdin,
         &mut stdout,
-        json!({"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}),
     );
     assert_eq!(list["result"]["tools"].as_array().expect("t").len(), 7);
 
@@ -87,7 +94,7 @@ fn protocol_guards_manual_pairing_secret_blocking_and_oversized_frame() {
     let pair = send_rpc(
         &mut stdin,
         &mut stdout,
-        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"context_pair_info","arguments":{}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"context_pair_info","arguments":{}}}),
     );
     assert_eq!(pair["result"]["isError"], false);
     let fp = pair["result"]["structuredContent"]["fingerprint"]
@@ -99,7 +106,7 @@ fn protocol_guards_manual_pairing_secret_blocking_and_oversized_frame() {
         &mut stdin,
         &mut stdout,
         json!({
-            "jsonrpc":"2.0","id":6,"method":"tools/call",
+            "jsonrpc":"2.0","id":7,"method":"tools/call",
             "params":{"name":"context_search","arguments":{"request_id":"forbidden"}}
         }),
     );

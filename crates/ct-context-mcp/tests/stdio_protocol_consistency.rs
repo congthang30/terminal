@@ -76,6 +76,36 @@ fn tool_names(list_resp: &Value) -> Vec<String> {
 }
 
 #[test]
+fn initialize_falls_back_to_latest_for_unsupported_protocol_version() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let mut mcp = LiveMcp::spawn(&tmp.path().join("bootstrap.sock"), None);
+    let init = mcp.rpc("initialize", json!({"protocolVersion": "2026-01-01"}));
+    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
+    mcp.send_notification("notifications/initialized");
+    assert!(!tool_names(&mcp.rpc("tools/list", json!({}))).is_empty());
+    mcp.close();
+}
+
+#[test]
+fn initialize_uses_latest_supported_protocol_when_version_is_missing() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let mut mcp = LiveMcp::spawn(&tmp.path().join("bootstrap.sock"), None);
+    let init = mcp.rpc("initialize", json!({}));
+    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
+    mcp.close();
+}
+
+#[test]
+fn initialize_rejects_non_string_protocol_version_as_invalid_params() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let mut mcp = LiveMcp::spawn(&tmp.path().join("bootstrap.sock"), None);
+    let init = mcp.rpc("initialize", json!({"protocolVersion": 20251125}));
+    assert_eq!(init["error"]["code"], -32602);
+    assert_eq!(mcp.rpc("tools/list", json!({}))["error"]["code"], -32002);
+    mcp.close();
+}
+
+#[test]
 fn p1_04_tools_catalog_is_stable_across_pairing_and_cached_host_can_invoke_collab_tools() {
     let tmp = tempfile::tempdir().expect("tmp");
     let sock = tmp.path().join("run").join("bootstrap.sock");

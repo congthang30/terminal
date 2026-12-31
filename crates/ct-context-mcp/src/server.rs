@@ -8,7 +8,8 @@ use crate::transport::{
     FrameRead, JsonRpcRequest, JsonRpcResponse, read_bounded_frame, write_frame,
 };
 
-const SUPPORTED_PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2024-11-05"];
+const LATEST_PROTOCOL: &str = "2025-11-25";
+const SUPPORTED_PROTOCOLS: &[&str] = &[LATEST_PROTOCOL, "2025-06-18", "2024-11-05"];
 
 pub struct McpServer {
     session: AdapterSession,
@@ -82,18 +83,25 @@ impl McpServer {
     }
 
     fn handle_initialize(&mut self, id: Value, params: &Value) -> JsonRpcResponse {
-        let requested = params
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .unwrap_or("2025-11-25");
-        if !SUPPORTED_PROTOCOLS.contains(&requested) {
-            return JsonRpcResponse::err(id, -32602, "unsupported protocol version");
-        }
+        let Some(params) = params.as_object() else {
+            return JsonRpcResponse::err(id, -32602, "initialize params must be an object");
+        };
+        let protocol = match params.get("protocolVersion") {
+            None => LATEST_PROTOCOL,
+            Some(Value::String(requested)) => SUPPORTED_PROTOCOLS
+                .iter()
+                .find(|supported| **supported == requested)
+                .copied()
+                .unwrap_or(LATEST_PROTOCOL),
+            Some(_) => {
+                return JsonRpcResponse::err(id, -32602, "protocolVersion must be a string");
+            }
+        };
         self.initialized = true;
         JsonRpcResponse::ok(
             id,
             json!({
-                "protocolVersion": requested,
+                "protocolVersion": protocol,
                 "capabilities": {
                     "tools": { "listChanged": false }
                 },
