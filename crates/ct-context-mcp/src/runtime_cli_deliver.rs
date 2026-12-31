@@ -1,0 +1,106 @@
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use ct_core::context::{
+    AgentInstanceId, ContextClock, ContextStore, ProviderId, StoreConfig, WorkspaceId,
+};
+use ct_core::shared_runtime::{
+    DeliveryMethod, DeliveryState, RecordDeliveryInput, ResolveContextRequest, TokenBudgetPreset,
+    compile_context_package, format_provider_delivery,
+};
+
+use super::runtime_cli::flag_val;
+
+pub(crate) fn run_deliver(args: &[String]) -> ExitCode {
+    let (Some(db), Some(ws_raw), Some(provider_raw), Some(inst_raw)) = (
+        flag_val(args, "--db"),
+        flag_val(args, "--workspace-id"),
+        flag_val(args, "--provider"),
+        flag_val(args, "--instance-id"),
+    ) else {
+        eprintln!(
+            "usage: --runtime-deliver --db <path> --workspace-id <id> --provider <id> --instance-id <id> [--prompt <text> | stdin hook JSON] [--budget minimal|standard|extended|deep] [--delivery-format plain|codex-hook|claude-hook|json]"
+        );
+        return ExitCode::from(2);
+    };
+    let (Ok(ws_id), Ok(provider_id), Ok(instance_id)) = (
+        WorkspaceId::parse(ws_raw),
+        ProviderId::parse(&provider_raw),
+        AgentInstanceId::parse(&inst_raw),
+    ) else {
+        eprintln!("invalid id parameter");
+        return ExitCode::from(2);
+    };
+    let prompt = match flag_val(args, "--prompt") {
+        Some(p) => p,
+        None => {
+            let mut raw = String::new();
+            if io::stdin().read_to_string(&mut raw).is_err() {
+                eprintln!("failed reading stdin");
+                return ExitCode::from(2);
+            }
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+                && let Some(p) = val
+                    .get("prompt")
+                    .or_else(|| val.get("user_prompt"))
+                    .and_then(serde_json::Value::as_str)
+            {
+                p.to_string()
+            } else {
+                raw
+            }
+        }
+    };
+    let mut store = match ContextStore::open(&PathBuf::from(db), StoreConfig::for_app(ws_id)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("store open failed: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let now_ms = ContextClock::System.now_ms();
+    let bundle = match store.resolve_context(ResolveContextRequest {
+        requesting_instance_id: instance_id.clone(),
+        prompt,
+        thread_id: None,
+        now_ms,
+    }) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("resolve failed: {e}");
+            return ExitCode::from(3);
+        }
+    };
+    let budget = flag_val(args, "--budget")
+        .as_deref()
+        .map_or(TokenBudgetPreset::Standard, TokenBudgetPreset::parse_label);
+    let pkg = compile_context_package(&bundle, budget, &[]);
+    let format = flag_val(args, "--delivery-format").unwrap_or_else(|| "plain".into());
+    let method = match format.as_str() {
+        "codex-hook" | "claude-hook" => DeliveryMethod::BeforePromptHook,
+        "session-start" => DeliveryMethod::SessionStartContext,
+        _ => DeliveryMethod::LocalHelper,
+    };
+    if let Err(err) = store.record_context_delivery(RecordDeliveryInput {
+        session_id: None,
+        instance_id,
+        provider_id,
+        delivery_method: method,
+        context_revision: pkg.workspace_revision,
+        delivery_state: DeliveryState::Delivered,
+        token_estimate: pkg.estimated_tokens,
+        source_refs: pkg.source_references.clone(),
+        delivered_ms: now_ms,
+    }) {
+        eprintln!("warning: delivery audit log failed: {err}");
+    }
+    if format == "json" {
+        if let Ok(s) = serde_json::to_string_pretty(&pkg) {
+            println!("{s}");
+        }
+    } else {
+        println!("{}", format_provider_delivery(&provider_raw, method, &pkg));
+    }
+    ExitCode::SUCCESS
+}

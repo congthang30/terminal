@@ -35,6 +35,10 @@ struct CliOptions {
 }
 
 fn main() -> ExitCode {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = ct_context_mcp::runtime_cli::try_run_runtime_cli(&raw_args) {
+        return code;
+    }
     let opts = match parse_args() {
         Ok(o) => o,
         Err(msg) => {
