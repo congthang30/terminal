@@ -1,15 +1,15 @@
 # R11 — Native Provider Spike
 
 **Ngày kiểm chứng:** 2026-12-31  
-**Trạng thái:** `BLOCKED` — Agy hiện chỉ cho phép MCP server từ cấu hình toàn cục; chưa chạy được đường Agy → SQLite → Codex bằng dữ liệu thử nghiệm.  
-**Phạm vi:** CLI thật và MCP stdio; không sửa cấu hình toàn cục, không đọc nội dung hội thoại người dùng.
+**Trạng thái:** TEST A PASS có giới hạn; TEST B CHƯA CHẠY vì Shared State Runtime/Provider Adapter chưa được triển khai (R12–R15).
+**Phạm vi:** CLI thật với marker tổng hợp; thay đổi config Agy chỉ tạm thời, có backup/restore; không dùng hội thoại thật hoặc dữ liệu nhạy cảm.
 
 ## Kết quả đã xác minh
 
 | Provider | CLI đã cài | Cách cấu hình quan sát được | Kết quả spike | Mức xác minh |
 | --- | --- | --- | --- | --- |
-| Agy | `1.6.7` | `--settings` từ chối key `mcpServers`; `agy mcp add` báo sẽ ghi `~/.gemini/config/mcp_config.json`. `agy mcp list` trong thư mục thử nghiệm vẫn cho thấy binary MCP cấu hình toàn cục `/usr/bin/ct-context-mcp`. | CLI thật đã gọi `context_pair_info` và nhận `DENIED`; một lần gọi `context_search` nhận `UNBOUND`. Không đọc được marker thử nghiệm, không publish. | MCP tool invocation thật: PASS; ghép nối và truy xuất qua SQLite thử nghiệm: NOT VERIFIED. |
-| Codex | `0.179.0` | CLI cho override `mcp_servers.*` theo lệnh; phiên `codex exec --ephemeral` được cấu hình với server thử nghiệm. | `context_search` bị chặn vì noninteractive exec không thể xin phê duyệt MCP. `approval_policy="never"` cũng từ chối lời gọi MCP. | MCP config được nhận; tool execution: BLOCKED bởi phê duyệt tương tác. |
+| Agy | 1.6.7 | MCP test entry chỉ được thêm tạm vào config toàn cục qua guard có backup/hash/restore. | CLI thật pair, đọc exact requirement và publish exact analysis vào SQLite tổng hợp. | TEST A publish PASS; full conversation capture chưa được chứng minh. |
+| Codex | 0.179.0 | MCP stdio server được khai báo session-only qua CLI override. | CLI thật đọc đúng hai body và author qua read-only pairing; đọc lại sau restart. | TEST A retrieval PASS; TEST B chưa chạy. |
 | Claude Code | `2.1.348` | `--mcp-config` / `--strict-mcp-config` có trong help. | Chưa gọi turn thật trong spike này. | Chưa kiểm chứng. |
 | Gemini CLI | Không tìm thấy executable `gemini` trong `PATH`. | Không áp dụng. | Chưa thể chạy. | Không khả dụng trên host hiện tại. |
 
@@ -18,33 +18,43 @@
 1. Chạy `--version` và `--help` của Agy, Codex và Claude; không đăng nhập hoặc cài provider.
 2. Tạo host Shared Context tạm trong `/tmp`, SQLite tạm và requirement tổng hợp `NPS-AGY-CODEX-2026-01`.
 3. Xác nhận host tạm trả `pair_window_open: true` qua UDS; harness có thể tạo manual pairing trực tiếp và ghi grant chỉ vào DB tổng hợp.
-4. Tạo MCP config trong `.agents/mcp_config.json` của thư mục `/tmp` rồi chạy Agy thật. CLI vẫn liệt kê cấu hình toàn cục và gọi binary `/usr/bin/ct-context-mcp`, thay vì binary/UDS tạm; lời gọi pairing bị `DENIED`, truy vấn tiếp bị `UNBOUND`.
-5. Thử `agy --settings` với MCP config: CLI báo `unknown setting "mcpServers"`. `agy mcp add` với `XDG_CONFIG_HOME` tạm vẫn cố mở `/home/congthang/.gemini/config/mcp_config.json`; thao tác bị filesystem từ chối và không ghi thành công.
-6. Chạy Codex CLI với MCP server tổng hợp, read-only sandbox và ephemeral session. CLI ghi nhận tool approval không khả dụng ở exec mode; lần thử chính sách `never` cũng không chạy tool.
-7. Không có message Agy được capture/publish và Codex không đọc được marker. Kết quả này không chứng minh full conversation capture hoặc sync hoạt động.
+4. Agy project config không được CLI dùng trong lần kiểm tra đầu; với sự cho phép rõ ràng, guard chỉ thêm một server tạm vào config toàn cục, rồi Agy gọi đúng binary/UDS của harness.
+5. Trước khi có sự cho phép, agy --settings từ chối mcpServers và agy mcp add không thể ghi config. Sau khi được phép, guard backup file, ghi duy nhất test entry và phục hồi nguyên bytes sau khi CLI thoát.
+6. Codex CLI dùng MCP server tổng hợp với read-only grant; Codex đọc đúng requirement và analysis, kể cả sau khi host restart trên cùng database.
+7. Agy/Codex publish/read thành công cho entry được chọn. Không có capture tự động tất cả message, do đó không gọi đây là full conversation sync.
 
 ## Capability matrix tạm thời
 
 | Capability | Codex CLI | Agy CLI |
 | --- | --- | --- |
 | Native TUI còn được giữ nguyên khi tích hợp MCP | Chưa kiểm chứng trực tiếp; không có thao tác mô phỏng phím | Chưa kiểm chứng trực tiếp; lần chạy là print mode |
-| MCP stdio process có thể được khai báo tạm | Có qua `-c mcp_servers...` | Chưa tìm được cách session/project scoped trên bản `1.6.7`; CLI trỏ tới global config |
-| Gọi MCP tool tự động ở CLI không tương tác | Bị approval gate chặn | Tool được gọi, nhưng authorization tới host thử nghiệm không được thiết lập |
+| MCP stdio process có thể được khai báo tạm | Có qua CLI override | Đã dùng tạm trong cấu hình toàn cục có guard; file được khôi phục nguyên trạng |
+| Gọi MCP tool trong CLI | Đã gọi search/read thành công sau pairing | Đã gọi pair/search/read/publish trong print mode |
 | Capture toàn bộ prompt và final response | Chưa kiểm chứng | Chưa kiểm chứng; code hiện tại ghi Agy Level 3 `UNSUPPORTED` |
 | Giữ nguyên native session identity | Chưa kiểm chứng | Chưa kiểm chứng |
 | Full conversation SQLite sync | Chưa kiểm chứng | Chưa kiểm chứng |
 
+## Kết quả sau khi được phép dùng cấu hình Agy tạm thời
+
+- Config guard sao lưu chính xác file toàn cục, thêm đúng một server ct-r11-native-spike, chạy CLI Agy thật với marker tổng hợp, rồi khôi phục file byte-for-byte.
+- Hash sau khôi phục khớp trước test: bcaf48d84dec9fc3c4ed30ec7091cdaaf73ecb5acfa94ccd781d2bdb9bea18b9; entry tạm không còn.
+- Agy tìm và đọc đúng requirement, publish analysis body Agy native spike reply: deterministic-blue-17. SQLite ghi author Spike User và Agy Native Spike riêng.
+- Codex 0.179.0 qua MCP read-only đọc đúng hai body và author. Sau restart host trên cùng database, Codex đọc lại đúng hai body; row count vẫn một requirement và một analysis.
+- Đây là TEST A. Nó xác minh MCP stdio, pairing, persistence và exact retrieval cho entry được publish chủ động.
+- TEST A chưa chứng minh tự capture mọi prompt/final response, raw timestamp, native session mapping hoặc retrieval khi MCP tắt. Database hiện lưu entry, không phải conversation/message records.
+- TEST B hiện chưa chạy vì Shared State Runtime và provider-neutral conversation store chưa tồn tại; dependency chuyển sang R12–R15, không chặn các milestone đó.
+
 ## Kết luận và điều kiện tiếp tục
 
-MCP handshake/CLI discovery không đồng nghĩa với full conversation sync. Spike chưa đạt vertical slice Agy → CT-Terminal → SQLite → Codex. Đường an toàn tiếp theo là dùng một cấu hình MCP chỉ dành cho lần thử Agy, bảo toàn bản gốc và khôi phục nguyên trạng sau đó, đồng thời xử lý MCP approval tương tác cho Codex. Hiện chưa được phép sửa cấu hình toàn cục Agy và chưa có provider path nào đã chứng minh capture message tự động.
+MCP handshake/CLI discovery không đồng nghĩa với full conversation sync. TEST A exact publish/read/restart đã pass qua MCP; TEST B chưa chạy. Native hooks, session-file, structured-stream và MCP adapter phải được đánh giá riêng theo docs/shared-runtime/06-provider-capability-matrix.md.
 
-Native CLI configuration is provider setup, not project database state. Khi được cho phép chạy test cấu hình Agy, cần:
+Cấu hình CLI toàn cục chỉ được thay đổi tạm theo quyền người dùng. Guard đã sao lưu, thêm một entry, khôi phục byte-for-byte và kiểm tra SHA-256.
 
-- tạo backup có mode riêng tư;
-- chỉ thêm server tạm tới executable/UDS trong `/tmp`;
-- xác nhận cấu hình parse và Agy gọi đúng binary tạm;
-- chạy test với marker tổng hợp, không gửi dữ liệu hội thoại người dùng;
-- khôi phục byte-for-byte cấu hình ban đầu dù test thành công hay lỗi;
-- kiểm tra sau cùng không còn process, socket hay MCP entry tạm.
+
+
+
+
+
+
 
 Không dùng kết quả mock/harness làm bằng chứng provider production-ready. Native PTY/TUI hiện không bị thay đổi.

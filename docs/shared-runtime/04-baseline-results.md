@@ -46,7 +46,7 @@ Không đo mới trong Phase Zero. Các số `16.5x`/10k và số cũ khác tron
 
 ## Native provider pilot
 
-R11 đã thực hiện một spike có giới hạn bằng CLI thật và dữ liệu tổng hợp; chi tiết ở `05-native-provider-spike.md`. Agy CLI `1.6.7` chỉ dùng global MCP config trong lần chạy này; thao tác thay đổi config bị chặn và không sửa được cấu hình. Codex CLI `0.179.0` nhận session-only MCP override nhưng tool call cần approval tương tác. Chưa xác minh Agy → SQLite → Codex, không có full conversation capture, và không có benchmark native-provider. R11 Native Provider Spike còn `BLOCKED`.
+R11 TEST A MCP Integration đã pass bằng Agy/Codex CLI thật với dữ liệu tổng hợp, bao gồm host restart; config Agy được khôi phục nguyên trạng và SHA-256 sau khôi phục khớp. TEST B New Architecture chưa chạy vì Runtime/Provider Adapter chưa tồn tại. Kết quả không chứng minh full conversation capture; xem 05-native-provider-spike.md và 06-provider-capability-matrix.md.
 
 ## Baseline conclusion
 
