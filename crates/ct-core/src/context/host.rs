@@ -11,7 +11,7 @@ use crate::context::bootstrap_discovery::{
 use crate::context::bootstrap_ipc::BootstrapIpcServer;
 use crate::context::bootstrap_ipc::default_bootstrap_socket_path;
 use crate::context::error::ContextError;
-use crate::context::identity::{AppRunId, WorkspaceId};
+use crate::context::identity::{AppRunId, SessionId, WorkspaceId};
 use crate::context::policy::ContextClock;
 use crate::context::store::{ContextStore, StoreConfig};
 use crate::context::worker::ContextWorker;
@@ -29,6 +29,13 @@ pub struct SharedStateRuntime {
     pub(crate) binding_lock: Mutex<()>,
     workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
     enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
+    pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
+}
+
+pub(crate) struct ManagedSessionRecord {
+    pub(crate) workspace_id: WorkspaceId,
+    pub(crate) db_path: PathBuf,
+    pub(crate) session_id: SessionId,
 }
 
 impl SharedStateRuntime {
@@ -51,6 +58,7 @@ impl SharedStateRuntime {
             binding_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
             enabled_workspaces: Mutex::new(HashMap::new()),
+            managed_sessions: Mutex::new(HashMap::new()),
         })
     }
 

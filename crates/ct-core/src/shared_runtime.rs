@@ -8,4 +8,6 @@ pub use identity::{
     AgentCapability, AgentInstanceRecord, AgentPermissionScope, AgentRuntimeStatus,
     RegisterAgentInstance,
 };
-pub use sessions::{NativeIdentityStatus, RuntimeSessionRecord, StartSessionInput};
+pub use sessions::{
+    NativeIdentityStatus, ResumeSessionInput, RuntimeSessionRecord, StartSessionInput,
+};

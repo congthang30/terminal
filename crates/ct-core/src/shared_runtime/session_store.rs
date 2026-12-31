@@ -1,5 +1,6 @@
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::{ContextStore, SessionId, WorkspaceId};
+use crate::shared_runtime::sessions::ResumeSessionInput;
 use crate::shared_runtime::sessions::{RuntimeSessionRecord, StartSessionInput};
 
 impl ContextStore {
@@ -22,6 +23,16 @@ impl ContextStore {
                 |row| row.get(0),
             )
             .map_err(map_sqlite_error)?;
+        tx.execute(
+            "UPDATE runtime_session SET ended_at=?1,last_seen_at=?1
+             WHERE workspace_id=?2 AND instance_id=?3 AND ended_at IS NULL",
+            rusqlite::params![
+                input.started_at,
+                workspace_id.as_str(),
+                input.instance_id.as_str()
+            ],
+        )
+        .map_err(map_sqlite_error)?;
         tx.execute(
             "INSERT INTO runtime_session(session_id,workspace_id,instance_id,provider_id,provider_session_id,
              terminal_id,parent_session_id,current_thread_id,native_identity_status,started_at,last_seen_at)
@@ -76,6 +87,66 @@ impl ContextStore {
         session_id: &SessionId,
     ) -> Result<RuntimeSessionRecord, ContextError> {
         read_session(&self.conn, self.workspace_id(), session_id)
+    }
+
+    pub fn resume_runtime_session(
+        &mut self,
+        input: ResumeSessionInput,
+    ) -> Result<RuntimeSessionRecord, ContextError> {
+        if input.provider_session_id.is_empty()
+            || input.provider_session_id.len() > 512
+            || input.provider_session_id.chars().any(char::is_control)
+            || input.terminal_id.is_empty()
+            || input.terminal_id.len() > 160
+            || input.resumed_at < 0
+        {
+            return Err(ContextError::invalid("session resume fields invalid"));
+        }
+        let workspace_id = self.workspace_id().clone();
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let session_id: SessionId = tx
+            .query_row(
+                "SELECT session_id FROM runtime_session
+                 WHERE workspace_id=?1 AND instance_id=?2 AND provider_id=?3
+                   AND provider_session_id=?4",
+                rusqlite::params![
+                    workspace_id.as_str(),
+                    input.instance_id.as_str(),
+                    input.provider_id.as_str(),
+                    input.provider_session_id,
+                ],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(map_sqlite_error)
+            .and_then(SessionId::parse)?;
+        tx.execute(
+            "UPDATE runtime_session SET terminal_id=?1,last_seen_at=?2,ended_at=NULL
+             WHERE workspace_id=?3 AND session_id=?4",
+            rusqlite::params![
+                input.terminal_id,
+                input.resumed_at,
+                workspace_id.as_str(),
+                session_id.as_str()
+            ],
+        )
+        .map_err(map_sqlite_error)?;
+        tx.execute(
+            "UPDATE agent_instance SET terminal_id=?1,last_seen_at=?2,runtime_status='active'
+             WHERE workspace_id=?3 AND instance_id=?4",
+            rusqlite::params![
+                input.terminal_id,
+                input.resumed_at,
+                workspace_id.as_str(),
+                input.instance_id.as_str()
+            ],
+        )
+        .map_err(map_sqlite_error)?;
+        let record = read_session(&tx, &workspace_id, &session_id)?;
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(record)
     }
 }
 

@@ -33,6 +33,15 @@ pub struct StartSessionInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeSessionInput {
+    pub provider_id: ProviderId,
+    pub instance_id: AgentInstanceId,
+    pub provider_session_id: String,
+    pub terminal_id: String,
+    pub resumed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeSessionRecord {
     pub workspace_id: WorkspaceId,
     pub session_id: SessionId,

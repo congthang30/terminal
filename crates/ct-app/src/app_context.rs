@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
 use ct_core::config::workspace_session_slug;
-use ct_core::context::ProviderId;
-use ct_core::shared_runtime::SharedStateRuntime;
+use ct_core::context::{AgentId, AgentInstanceId, ProviderId, SessionId};
+use ct_core::shared_runtime::{
+    AgentPermissionScope, AgentRuntimeStatus, NativeIdentityStatus, RegisterAgentInstance,
+    SharedStateRuntime, StartSessionInput,
+};
 use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, Window};
 
@@ -42,6 +45,71 @@ pub(crate) fn make_shared_runtime() -> Arc<SharedStateRuntime> {
             Err(_) => std::process::abort(),
         });
     Arc::new(host)
+}
+
+fn register_runtime_agent(
+    runtime: &SharedStateRuntime,
+    target: Option<&(
+        ct_core::context::WorkspaceId,
+        std::path::PathBuf,
+        ct_core::context::ThreadId,
+        String,
+    )>,
+    provider_id: Option<ProviderId>,
+    terminal_key: &str,
+    terminal_id: &str,
+    display_name: &str,
+) -> Result<(), ct_core::context::ContextError> {
+    let (Some((workspace_id, db_path, thread_id, _)), Some(provider_id)) = (target, provider_id)
+    else {
+        return Ok(());
+    };
+    let instance_id =
+        AgentInstanceId::parse(format!("ag_{}_{}", provider_id.as_str(), terminal_id))?;
+    let agent_id = AgentId::parse(format!("agent_{}_{}", provider_id.as_str(), terminal_id))?;
+    let terminal_id = terminal_id.to_string();
+    let display_name = display_name.to_string();
+    let workspace_id = workspace_id.clone();
+    let db_path = db_path.clone();
+    let thread_id = thread_id.clone();
+    let session_id = runtime.run_on_workspace(&workspace_id, &db_path, 512, move |store| {
+        let now_ms = store.now_ms();
+        store.register_agent_instance(RegisterAgentInstance {
+            agent_id,
+            instance_id: instance_id.clone(),
+            provider_id,
+            display_name,
+            terminal_id: terminal_id.clone(),
+            capabilities: Vec::new(),
+            permission_scope: AgentPermissionScope::ThreadShared,
+            runtime_status: AgentRuntimeStatus::Starting,
+            now_ms,
+        })?;
+        let session_id = SessionId::generate()?;
+        store.start_runtime_session(StartSessionInput {
+            session_id: session_id.clone(),
+            instance_id,
+            provider_session_id: None,
+            terminal_id,
+            parent_session_id: None,
+            current_thread_id: Some(thread_id),
+            identity_status: NativeIdentityStatus::Unverified,
+            started_at: now_ms,
+        })?;
+        Ok(session_id)
+    })?;
+    if let Err(error) = runtime.track_managed_session(
+        terminal_key.to_string(),
+        workspace_id.clone(),
+        db_path.clone(),
+        session_id.clone(),
+    ) {
+        runtime.run_on_workspace(&workspace_id, &db_path, 128, move |store| {
+            store.end_runtime_session(&session_id, store.now_ms())
+        })?;
+        return Err(error);
+    }
+    Ok(())
 }
 
 impl CtTerminalApp {
@@ -111,6 +179,7 @@ impl CtTerminalApp {
             let host = Arc::clone(&self.shared_runtime);
             let pid_str = pane_id.as_str().to_string();
             let pane_key = managed_pane_key(&self.workspace_root, &pid_str);
+            let pane_key_for_session = pane_key.clone();
             let label = preset.name.clone();
             if let Some((_, _, _, ref thread_title)) = ctx_target {
                 let pending = crate::views::context_state::format_pane_badge(
@@ -125,6 +194,8 @@ impl CtTerminalApp {
             let ws_name = self.profile_name.clone();
             let ws_root = self.workspace_root.clone();
             let pid_cb = pid_str;
+            let pid_for_register = pid_cb.clone();
+            let label_for_register = label.clone();
             cx.spawn(async move |_, cx| {
                 let thread_title = ctx_target.as_ref().map(|(_, _, _, t)| t.clone());
                 let res = cx
@@ -136,11 +207,20 @@ impl CtTerminalApp {
                         host.register_managed_pane(
                             pane_key,
                             shell_pid,
-                            prov,
+                            prov.clone(),
                             is_isolated_server,
                             auth,
                         )
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| e.to_string())?;
+                        register_runtime_agent(
+                            &host,
+                            ctx_target.as_ref(),
+                            prov,
+                            &pane_key_for_session,
+                            &pid_for_register,
+                            &label_for_register,
+                        )
+                        .map_err(|error| error.to_string())
                     })
                     .await;
                 if let Err(err) = weak_app.update(cx, |app, cx| {
