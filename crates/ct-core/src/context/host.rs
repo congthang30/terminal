@@ -32,7 +32,13 @@ pub struct SharedStateRuntime {
     pub(crate) enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
     pub(crate) mcp_enabled_workspaces: Mutex<HashSet<WorkspaceId>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
-    pub(crate) pending_revocations: Mutex<Vec<PaneGrantOwnership>>,
+    pub(crate) pending_revocations: Mutex<Vec<PendingGrantRevocation>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PendingGrantRevocation {
+    pub(crate) pane_id: Option<String>,
+    pub(crate) ownership: PaneGrantOwnership,
 }
 
 pub(crate) struct ManagedSessionRecord {

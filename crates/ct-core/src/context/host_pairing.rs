@@ -239,7 +239,7 @@ impl SharedStateRuntime {
                 None => reg.revoke_managed_pane(pane_id),
             }
         };
-        let revoke_ok = match self.revoke_owned_grants(&drained) {
+        let revoke_ok = match self.revoke_pane_grants(pane_id, &drained) {
             Ok(()) => true,
             Err(err) => {
                 tracing::warn!(error = %err, "managed pane SQLite grant revoke failed");
@@ -266,7 +266,7 @@ impl SharedStateRuntime {
             .lock()
             .map(|mut r| r.revoke_workspace_panes_by_prefix(workspace_prefix))
             .unwrap_or_default();
-        if let Err(err) = self.revoke_owned_grants(&drained) {
+        if let Err(err) = self.revoke_workspace_prefix_grants(workspace_prefix, &drained) {
             tracing::warn!(error = %err, "workspace panes SQLite grant revoke failed");
         }
         self.end_managed_sessions_by_prefix(Some(workspace_prefix));
