@@ -1,11 +1,14 @@
 pub mod compiler;
 pub mod conversations;
+pub mod coordination;
 pub mod delivery;
 mod event_replay;
 mod event_store;
 pub mod events;
 pub mod graph;
 pub mod identity;
+pub mod projections;
+mod projections_io;
 pub mod providers;
 pub mod registry;
 mod registry_ops;
@@ -13,6 +16,9 @@ pub mod resolver;
 mod session_ops;
 mod session_store;
 pub mod sessions;
+pub mod sync;
+pub mod verification;
+pub mod verification_ack;
 
 pub use crate::context::{RuntimeConfig, RuntimeHealthReport, SharedStateRuntime};
 pub use compiler::{
@@ -27,6 +33,7 @@ pub use conversations::{
     LatestMessageQuery, MessageCompletionState, ReadConversationInput,
     RetrievedConversationMessage,
 };
+pub use coordination::{WorkspaceConflictKind, WorkspaceConflictReport};
 pub use delivery::{ContextDeliveryRecord, RecordDeliveryInput, format_provider_delivery};
 pub use event_replay::{FailedRuntimeEventRecord, MAX_EVENT_REPLAY_BATCH, RuntimeCheckpoint};
 pub use events::{AppendRuntimeEvent, EventVisibility, RuntimeEventRecord};
@@ -38,6 +45,10 @@ pub use graph::{
 pub use identity::{
     AgentCapability, AgentInstanceRecord, AgentPermissionScope, AgentRuntimeStatus,
     RegisterAgentInstance,
+};
+pub use projections::{
+    DEFAULT_MAX_PROJECTION_BYTES, ProjectionConfig, ProjectionRunReport,
+    generate_shared_context_projections,
 };
 pub use providers::{
     DeliveryMethod, DeliveryModeClass, DeliveryState, ParsedProviderEvent,
@@ -51,4 +62,12 @@ pub use resolver::{
 pub use session_ops::{ForkSessionInput, SessionVerificationEvidence};
 pub use sessions::{
     NativeIdentityStatus, ResumeSessionInput, RuntimeSessionRecord, StartSessionInput,
+};
+pub use sync::{
+    ContextFreshnessState, ContextFreshnessStatus, DEFAULT_EVENT_BUS_CAPACITY, RuntimeEventBus,
+    RuntimeSyncNotice, WorkspaceDelta,
+};
+pub use verification::{EvidenceState, RecordTestEvidenceInput, TestEvidenceRecord};
+pub use verification_ack::{
+    AckValidationStatus, ContextAcknowledgementRecord, RecordAcknowledgementInput,
 };

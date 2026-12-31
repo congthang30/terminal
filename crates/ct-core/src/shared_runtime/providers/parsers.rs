@@ -53,10 +53,7 @@ pub fn parse_agy_stream_json(ndjson: &str) -> Result<Vec<ParsedProviderEvent>, C
             || event_type == "assistant"
             || role_field == "assistant"
         {
-            let target = val
-                .get("result")
-                .filter(|r| r.is_object())
-                .unwrap_or(&val);
+            let target = val.get("result").filter(|r| r.is_object()).unwrap_or(&val);
             let Some(text) = extract_visible_text(target) else {
                 continue;
             };
