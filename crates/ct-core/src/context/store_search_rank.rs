@@ -49,6 +49,9 @@ pub(crate) fn matches_search_filters(
     {
         return false;
     }
+    if input.provider_unknown_only && meta.provider.is_some() {
+        return false;
+    }
     if let Some(ref expected_provider) = input.provider
         && meta.provider.as_ref() != Some(expected_provider)
     {

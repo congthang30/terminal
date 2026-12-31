@@ -17,7 +17,8 @@ use crate::views::text_field::InlineTextField;
 pub type PullSelectionCallback = Arc<dyn Fn(&gpui::App) -> Option<String> + Send + Sync>;
 pub type ContextStateDirtyCallback =
     Arc<dyn Fn(String, String, SavedContextState, &mut gpui::App) + Send + Sync>;
-pub type PaneBadgeCallback = Arc<dyn Fn(String, Option<String>, &mut gpui::App) + Send + Sync>;
+pub type PaneBadgeCallback =
+    Arc<dyn Fn(String, String, String, Option<String>, &mut gpui::App) + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContextSubPanel {

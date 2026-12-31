@@ -66,6 +66,7 @@ pub fn parse_search_args(args: Value) -> Result<SearchInput, ContextError> {
         thread_id: None,
         kind: raw.kind,
         provider: raw.provider,
+        provider_unknown_only: false,
         query: raw.query,
         related_to: raw.related_to,
         task_id: raw.task_id,

@@ -161,4 +161,82 @@ impl ContextPanelView {
         })
         .detach();
     }
+
+    pub fn load_more_preview_async(&mut self, cx: &mut Context<Self>) {
+        const MAX_PREVIEW_BYTES: usize = 128 * 1024;
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let Some(tid) = self.selected_thread_id.clone() else {
+            return;
+        };
+        let Some(sel) = self.selected_entry.as_mut() else {
+            return;
+        };
+        if sel.body.len() >= MAX_PREVIEW_BYTES {
+            self.status_notice = Some("Preview memory limit (128 KiB) reached.".into());
+            cx.notify();
+            return;
+        }
+        let Some(cursor) = sel.next.take() else {
+            return;
+        };
+        let entry_ref = sel.meta.entry_ref.clone();
+        let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
+        let pseq = self.preview_seq;
+        let actor = self.human_actor();
+        let host = Arc::clone(&self.context_host);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 4096, move |store| {
+                        store.read_historical(
+                            &actor,
+                            ReadInput {
+                                thread_id: tid,
+                                entry_ref,
+                                bytes: Some(8192),
+                                cursor: Some(cursor),
+                            },
+                        )
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if !should_apply_thread_callback(v.workspace_epoch, epoch, v.thread_epoch, t_epoch)
+                    || v.preview_seq != pseq
+                {
+                    return;
+                }
+                match res {
+                    Ok(page) => {
+                        if let Some(cur) = v.selected_entry.as_mut()
+                            && cur.meta.entry_ref == page.meta.entry_ref
+                        {
+                            cur.body.push_str(&page.body);
+                            cur.truncated = page.truncated || cur.body.len() >= MAX_PREVIEW_BYTES;
+                            cur.next = if cur.body.len() >= MAX_PREVIEW_BYTES {
+                                None
+                            } else {
+                                page.next
+                            };
+                            v.error_notice = None;
+                        }
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "load more preview dropped");
+            }
+        })
+        .detach();
+        cx.notify();
+    }
 }

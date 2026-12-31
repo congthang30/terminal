@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use ct_core::context::{
     Actor, AgentTask, AutoPublishProviderPolicy, EntryMeta, EntryRef, FileClaim, GrantBinding,
-    LiveConnectionRecord, PendingPairSummary, ProviderId, SearchInput, StoreEpoch, ThreadId,
-    ThreadRecord, WorkspaceId, WorkspaceSnapshotRequest,
+    LiveConnectionRecord, PendingPairSummary, SearchInput, StoreEpoch, ThreadId, ThreadRecord,
+    WorkspaceId, WorkspaceSnapshotRequest,
 };
 use gpui::Context;
 
@@ -138,8 +138,9 @@ impl ContextPanelView {
                         v.clear_all_workspace_drafts_and_state(cx);
                         v.pane_pins.clear();
                         let badge_cb = Arc::clone(&v.on_pane_badge);
+                        let (ws_n, ws_r) = (v.workspace_name.clone(), v.workspace_root.clone());
                         for pid in panes_to_clear {
-                            badge_cb(pid, None, cx);
+                            badge_cb(ws_n.clone(), ws_r.clone(), pid, None, cx);
                         }
                         v.status_notice = Some(format!(
                             "Shared Context disabled & all active grants revoked (rev {rev})."
@@ -174,10 +175,8 @@ impl ContextPanelView {
         let show_archived = self.show_archived;
         let preferred = self.selected_thread_id.clone();
         let kind_filter = self.kind_filter;
-        let provider_filter = self
-            .provider_filter
-            .as_deref()
-            .and_then(|p| ProviderId::parse(p).ok());
+        let (provider_filter, provider_unknown_only) =
+            crate::views::context_state::parse_provider_filter(self.provider_filter.as_deref());
         let query = self.search_input.read(cx).value().trim().to_string();
         let actor = self.human_actor();
         let host = Arc::clone(&self.context_host);
@@ -200,6 +199,7 @@ impl ContextPanelView {
                                 search_input: SearchInput {
                                     kind: kind_filter,
                                     provider: provider_filter,
+                                    provider_unknown_only,
                                     query: (!query.is_empty()).then_some(query),
                                     limit: Some(20),
                                     ..SearchInput::default()

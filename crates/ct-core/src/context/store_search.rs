@@ -29,6 +29,7 @@ pub struct SearchInput {
     pub thread_id: Option<ThreadId>,
     pub kind: Option<EntryKind>,
     pub provider: Option<ProviderId>,
+    pub provider_unknown_only: bool,
     pub query: Option<String>,
     pub related_to: Option<EntryRef>,
     pub task_id: Option<String>,
@@ -87,6 +88,7 @@ impl ContextStore {
             self.collect_authorized_candidates(actor, thread_id, grant.as_ref(), &input)?;
         let is_empty_filter = input.kind.is_none()
             && input.provider.is_none()
+            && !input.provider_unknown_only
             && input
                 .query
                 .as_deref()

@@ -1,4 +1,52 @@
-use ct_core::context::{GrantBinding, LiveConnectionRecord, ThreadId};
+use ct_core::config::workspace_session_slug;
+use ct_core::context::{
+    AuthorizationMode, GrantBinding, LiveConnectionRecord, ProviderId, ThreadId,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneBadgePhase {
+    Connecting,
+    ReadOnly,
+    ReadWrite,
+    SingleDoc,
+    Error,
+}
+
+pub fn format_pane_badge(thread_title: &str, phase: PaneBadgePhase) -> String {
+    match phase {
+        PaneBadgePhase::Connecting => format!("{thread_title} · Connecting…"),
+        PaneBadgePhase::ReadOnly => format!("{thread_title} · RO"),
+        PaneBadgePhase::ReadWrite => format!("{thread_title} · R/W"),
+        PaneBadgePhase::SingleDoc => format!("{thread_title} · 1-Doc"),
+        PaneBadgePhase::Error => format!("{thread_title} · Auth Error"),
+    }
+}
+
+pub fn badge_phase_for_mode(mode: &AuthorizationMode) -> PaneBadgePhase {
+    match mode {
+        AuthorizationMode::ReadOnly => PaneBadgePhase::ReadOnly,
+        AuthorizationMode::SingleDocument(_) => PaneBadgePhase::SingleDoc,
+        AuthorizationMode::ExplicitUserThreadWrite | AuthorizationMode::ConversationBound(_) => {
+            PaneBadgePhase::ReadWrite
+        }
+    }
+}
+
+pub fn extract_local_pane_id(workspace_root: &str, managed_key: &str) -> Option<String> {
+    let prefix = format!("{}:", workspace_session_slug("ws", workspace_root));
+    managed_key
+        .strip_prefix(&prefix)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+pub fn parse_provider_filter(raw: Option<&str>) -> (Option<ProviderId>, bool) {
+    match raw.map(str::trim) {
+        None | Some("") => (None, false),
+        Some("unknown") => (None, true),
+        Some(other) => (ProviderId::parse(other).ok(), false),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EligibleHandoffTarget {
@@ -75,3 +123,7 @@ pub fn should_trigger_live_refresh(
 ) -> bool {
     next_rev != last_rev || last_epoch != Some(next_epoch)
 }
+
+#[cfg(test)]
+#[path = "context_state_tests.rs"]
+mod tests;

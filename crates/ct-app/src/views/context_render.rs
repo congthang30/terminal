@@ -5,8 +5,9 @@ use crate::theme::{
 };
 use crate::views::context_access_panel::render_access_panel;
 use crate::views::context_inbox_render::render_inbox_panel;
-use crate::views::context_panels::{render_manual_share_panel, render_preview_pane};
-use crate::views::context_timeline::{render_entries_column, render_threads_sidebar};
+use crate::views::context_panels::render_preview_pane;
+use crate::views::context_threads_render::{render_manual_share_panel, render_threads_sidebar};
+use crate::views::context_timeline::render_entries_column;
 use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
 
 pub(crate) fn ctx_btn(
@@ -99,9 +100,7 @@ fn render_disabled_state(
     let sub = div()
         .text_size(px(FONT_SIZE_SMALL))
         .text_color(theme.text_muted)
-        .child(
-            "SQLite storage stays unopened until enabled. No PTY injection or automatic capture.",
-        );
+        .child("SQLite stays unopened until enabled. No PTY injection or auto-capture.");
     let mut box_el = div()
         .flex()
         .flex_col()

@@ -3,7 +3,7 @@ use crate::context::bootstrap_types::{
     BootstrapGrantPayload, ConnectionStatus, ConnectionVerificationLevel, LiveConnectionRecord,
     PaneGrantOwnership,
 };
-use crate::context::identity::{GrantId, PaneGeneration, WorkspaceId};
+use crate::context::identity::{GrantId, PaneGeneration, ThreadId, WorkspaceId};
 
 impl BootstrapRegistry {
     pub fn mark_grant_revoked(&mut self, grant_id: &GrantId) -> Vec<String> {
@@ -51,6 +51,62 @@ impl BootstrapRegistry {
             }
         }
         affected_panes
+    }
+
+    pub fn revoke_thread_connections(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        thread_id: &ThreadId,
+    ) -> Vec<String> {
+        let mut affected_panes = Vec::new();
+        for conn in self.live_connections.values_mut() {
+            if &conn.workspace_id == workspace_id && &conn.thread_id == thread_id {
+                conn.status = ConnectionStatus::Revoked;
+                if let Some(ref pid) = conn.pane_id
+                    && !affected_panes.contains(pid)
+                {
+                    affected_panes.push(pid.clone());
+                }
+            }
+        }
+        for (pid, m) in &mut self.managed_panes {
+            if m.payload
+                .as_ref()
+                .is_some_and(|p| &p.workspace_id == workspace_id && &p.thread_id == thread_id)
+            {
+                m.revoked = true;
+                m.payload = None;
+                if !affected_panes.contains(pid) {
+                    affected_panes.push(pid.clone());
+                }
+            }
+        }
+        for pair in self.manual_pairs.values_mut() {
+            if pair
+                .approved_payload
+                .as_ref()
+                .is_some_and(|p| &p.workspace_id == workspace_id && &p.thread_id == thread_id)
+            {
+                pair.revoked = true;
+                pair.approved_payload = None;
+            }
+        }
+        affected_panes
+    }
+
+    pub fn revoke_workspace_panes_by_prefix(&mut self, prefix: &str) -> Vec<PaneGrantOwnership> {
+        let pane_ids: Vec<String> = self
+            .managed_panes
+            .keys()
+            .chain(self.pane_grants.keys())
+            .filter(|k| k.starts_with(prefix))
+            .cloned()
+            .collect();
+        let mut drained = Vec::new();
+        for pid in pane_ids {
+            drained.extend(self.revoke_managed_pane(&pid));
+        }
+        drained
     }
 
     pub fn revoke_all_managed_panes(&mut self) -> Vec<PaneGrantOwnership> {

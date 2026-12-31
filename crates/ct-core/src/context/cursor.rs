@@ -236,6 +236,11 @@ fn search_cursor_mac(
         .as_ref()
         .map(|r| format!("{}@{}", r.id.as_str(), r.version))
         .unwrap_or_default();
+    let prov_key = if input.provider_unknown_only {
+        "__unknown__"
+    } else {
+        input.provider.as_ref().map_or("", |p| p.as_str())
+    };
     let payload = format!(
         "ct-sc-v1|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         ws.id.as_str(),
@@ -245,7 +250,7 @@ fn search_cursor_mac(
         principal,
         thread_id.as_str(),
         input.kind.map_or("", |k| k.as_str()),
-        input.provider.as_ref().map_or("", |p| p.as_str()),
+        prov_key,
         input.query.as_deref().unwrap_or(""),
         rel,
         input.task_id.as_deref().unwrap_or(""),

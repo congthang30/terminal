@@ -81,6 +81,8 @@ impl CtTerminalApp {
         if let Err(err) = save_workspace_session_only(&session) {
             tracing::warn!(error = %err, "failed to save unloaded workspace session");
         }
+        let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
+        self.context_host.unregister_workspace_panes(&prefix);
         ws.home_view.update(cx, |home, cx| home.terminate_all(cx));
         ws.terminal_view
             .update(cx, |term, cx| term.terminate_all(cx));

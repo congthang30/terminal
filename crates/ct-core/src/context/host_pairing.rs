@@ -231,6 +231,31 @@ impl SharedContextHost {
         true
     }
 
+    pub fn revoke_thread_connections(
+        &self,
+        workspace_id: &WorkspaceId,
+        thread_id: &ThreadId,
+    ) -> Vec<String> {
+        self.registry
+            .lock()
+            .map(|mut reg| reg.revoke_thread_connections(workspace_id, thread_id))
+            .unwrap_or_default()
+    }
+
+    pub fn unregister_workspace_panes(&self, workspace_prefix: &str) {
+        let Ok(_bind_guard) = self.binding_lock.lock() else {
+            return;
+        };
+        let drained = self
+            .registry
+            .lock()
+            .map(|mut reg| reg.revoke_workspace_panes_by_prefix(workspace_prefix))
+            .unwrap_or_default();
+        if let Err(err) = self.revoke_owned_grants(&drained) {
+            tracing::debug!(error = %err, "unregister workspace panes SQLite revoke failed");
+        }
+    }
+
     pub fn unregister_all_managed_panes(&self) {
         let Ok(_bind_guard) = self.binding_lock.lock() else {
             return;

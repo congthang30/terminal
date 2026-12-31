@@ -1,9 +1,7 @@
-use ct_core::context::EntryKind;
-use gpui::{Context, FontWeight, div, prelude::*, px};
+use gpui::{ClipboardItem, Context, FontWeight, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
-    ThemeTokens,
+    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,
 };
 use crate::views::context_render::ctx_btn;
 use crate::views::context_view::ContextPanelView;
@@ -61,6 +59,30 @@ pub(crate) fn render_preview_pane(
     let meta = &read.meta;
     let entry_id = meta.entry_ref.id.clone();
     let is_confirming_del = view.pending_delete_id.as_deref() == Some(entry_id.as_str());
+    let copy_body = read.body.clone();
+    let has_more_preview = read.truncated && read.next.is_some();
+    let loaded_bytes = read.body.len();
+    let details_line = read.details.as_ref().map(|d| {
+        let mut parts = Vec::new();
+        if let Some(ch) = &d.changes
+            && !ch.is_empty()
+        {
+            let files: Vec<&str> = ch.iter().map(|c| c.file.as_str()).collect();
+            parts.push(format!("Reported files: {}", files.join(", ")));
+        }
+        if let Some(t) = &d.tests {
+            parts.push(format!(
+                "Reported tests: {} passed / {} failed",
+                t.passed, t.failed
+            ));
+        }
+        if let Some(ki) = &d.known_issues
+            && !ki.is_empty()
+        {
+            parts.push(format!("Issues: {}", ki.join("; ")));
+        }
+        parts.join("  |  ")
+    });
 
     pane = pane
         .child(
@@ -85,6 +107,18 @@ pub(crate) fn render_preview_pane(
                         .flex()
                         .items_center()
                         .gap(px(SPACE_XS))
+                        .child(ctx_btn(
+                            "ctx-copy-entry",
+                            "Copy",
+                            false,
+                            theme,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_body.clone()));
+                                this.status_notice =
+                                    Some("Copied authorized entry content to clipboard.".into());
+                                cx.notify();
+                            }),
+                        ))
                         .child(ctx_btn(
                             "ctx-delete-entry",
                             if is_confirming_del {
@@ -136,6 +170,33 @@ pub(crate) fn render_preview_pane(
                 .child(read.body.clone()),
         );
 
+    if read.truncated {
+        let mut tr_row = div().flex().items_center().gap(px(SPACE_SM)).child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.status_busy)
+                .child(format!("Preview truncated ({loaded_bytes} bytes loaded).")),
+        );
+        if has_more_preview {
+            tr_row = tr_row.child(ctx_btn(
+                "ctx-preview-more",
+                "Load More Preview",
+                true,
+                theme,
+                cx.listener(|this, _, _, cx| this.load_more_preview_async(cx)),
+            ));
+        }
+        pane = pane.child(tr_row);
+    }
+    if let Some(dline) = details_line.filter(|s| !s.is_empty()) {
+        pane = pane.child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_muted)
+                .child(dline),
+        );
+    }
+
     if let Some(parents) = &meta.parent_refs {
         let mut p_row = div()
             .flex()
@@ -183,69 +244,4 @@ pub(crate) fn render_preview_pane(
         );
     }
     pane
-}
-
-pub(crate) fn render_manual_share_panel(
-    view: &ContextPanelView,
-    theme: &ThemeTokens,
-    cx: &mut Context<ContextPanelView>,
-) -> impl IntoElement + use<> {
-    let mut kinds = div().flex().flex_wrap().gap(px(SPACE_XS));
-    for kind in EntryKind::all() {
-        let k = *kind;
-        kinds = kinds.child(ctx_btn(
-            format!("ctx-share-kind-{}", k.as_str()),
-            k.as_str(),
-            view.share_kind == k,
-            theme,
-            cx.listener(move |this, _, _, cx| {
-                this.share_kind = k;
-                cx.notify();
-            }),
-        ));
-    }
-
-    div()
-        .id("ctx-manual-share-scroll")
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .gap(px(SPACE_MD))
-        .p(px(SPACE_LG))
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_STATUS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
-                .child(format!(
-                    "Manual Share (Level 1) → Thread: {}",
-                    view.selected_thread_title()
-                        .unwrap_or_else(|| "None selected".into())
-                )),
-        )
-        .child(kinds)
-        .child(view.share_title_input.clone())
-        .child(view.share_body_input.clone())
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(SPACE_SM))
-                .child(ctx_btn(
-                    "ctx-share-pull",
-                    "Pull Focused Pane Selection",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.pull_selection_into_share(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-share-confirm",
-                    "Confirm & Share to Thread",
-                    true,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.submit_manual_share(cx)),
-                )),
-        )
 }

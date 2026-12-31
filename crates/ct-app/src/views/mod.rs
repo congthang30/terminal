@@ -16,6 +16,7 @@ pub mod context_inbox_render;
 pub mod context_panels;
 pub mod context_render;
 pub mod context_state;
+pub mod context_threads_render;
 pub mod context_timeline;
 pub mod context_view;
 pub mod docker_render;

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use ct_core::context::{ProviderId, SearchInput};
+use ct_core::context::SearchInput;
 use gpui::Context;
 
-use crate::views::context_state::should_trigger_live_refresh;
+use crate::views::context_state::{parse_provider_filter, should_trigger_live_refresh};
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
@@ -25,10 +25,8 @@ impl ContextPanelView {
         let t_epoch = self.thread_epoch;
         let seq = self.refresh_seq;
         let kind_filter = self.kind_filter;
-        let provider_filter = self
-            .provider_filter
-            .as_deref()
-            .and_then(|p| ProviderId::parse(p).ok());
+        let (provider_filter, provider_unknown_only) =
+            parse_provider_filter(self.provider_filter.as_deref());
         let query = self.applied_search_query.clone();
         let actor = self.human_actor();
         let host = Arc::clone(&self.context_host);
@@ -43,6 +41,7 @@ impl ContextPanelView {
                             SearchInput {
                                 kind: kind_filter,
                                 provider: provider_filter,
+                                provider_unknown_only,
                                 query: (!query.is_empty()).then_some(query),
                                 limit: Some(20),
                                 cursor: Some(cursor),
@@ -131,6 +130,67 @@ impl ContextPanelView {
                 }
             }) {
                 tracing::debug!(error = %err, "live sync callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn set_selected_thread_default(&mut self, cx: &mut Context<Self>) {
+        let Some(tid) = self.selected_thread_id.clone() else {
+            return;
+        };
+        let title = self
+            .selected_thread_title()
+            .unwrap_or_else(|| tid.as_str().into());
+        self.default_thread_id = Some(tid);
+        self.notify_saved_state(cx);
+        self.status_notice = Some(format!("Set default thread to '{title}'."));
+        cx.notify();
+    }
+
+    pub fn rename_selected_thread_from_input(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
+        let Some(tid) = self.selected_thread_id.clone() else {
+            return;
+        };
+        let title = self.new_thread_input.read(cx).value().trim().to_string();
+        if title.is_empty() {
+            self.error_notice = Some("Type the new title in the thread box first.".into());
+            cx.notify();
+            return;
+        }
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.context_host);
+        self.new_thread_input.update(cx, |f, cx| f.clear(cx));
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 512, move |store| {
+                        store.rename_thread(&tid, &title)
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok(thr) => {
+                        v.status_notice = Some(format!("Renamed thread to '{}'", thr.title));
+                        v.refresh_workspace_async(cx);
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "rename thread callback dropped");
             }
         })
         .detach();

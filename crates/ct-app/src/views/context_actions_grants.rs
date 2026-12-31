@@ -5,6 +5,7 @@ use ct_core::context::{AuthorizationMode, GrantId, ProviderId};
 use gpui::Context;
 
 use crate::app_context::managed_pane_key;
+use crate::views::context_state::{badge_phase_for_mode, extract_local_pane_id, format_pane_badge};
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
@@ -166,6 +167,7 @@ impl ContextPanelView {
             AuthorizationMode::ConversationBound(_) => "Conversation-Bound",
             AuthorizationMode::SingleDocument(_) => "1-Doc",
         };
+        let badge_label = format_pane_badge(&thread_title, badge_phase_for_mode(&mode));
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -195,7 +197,13 @@ impl ContextPanelView {
                         });
                         v.notify_saved_state(cx);
                         let cb = Arc::clone(&v.on_pane_badge);
-                        cb(pane_id, Some(thread_title.clone()), cx);
+                        cb(
+                            v.workspace_name.clone(),
+                            v.workspace_root.clone(),
+                            pane_id,
+                            Some(badge_label),
+                            cx,
+                        );
                         v.status_notice = Some(format!(
                             "Authorized pane (PID {shell_pid}, {mode_label}) for '{thread_title}'."
                         ));
@@ -224,7 +232,7 @@ impl ContextPanelView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    host.revoke_grant(&ws_id, &path, &grant_id)
+                    host.revoke_grant_with_panes(&ws_id, &path, &grant_id)
                         .map_err(|e| e.to_string())
                 })
                 .await;
@@ -233,8 +241,25 @@ impl ContextPanelView {
                     return;
                 }
                 match res {
-                    Ok(_) => {
-                        v.status_notice = Some("Grant revoked in SQLite & live registry.".into());
+                    Ok((_, pane_keys)) => {
+                        let mut cleared_any = false;
+                        let cb = Arc::clone(&v.on_pane_badge);
+                        let (ws_n, ws_r) = (v.workspace_name.clone(), v.workspace_root.clone());
+                        for key in pane_keys {
+                            if let Some(local_id) = extract_local_pane_id(&ws_r, &key) {
+                                let before = v.pane_pins.len();
+                                v.pane_pins.retain(|p| p.pane_id != local_id);
+                                if v.pane_pins.len() != before {
+                                    cleared_any = true;
+                                }
+                                cb(ws_n.clone(), ws_r.clone(), local_id, None, cx);
+                            }
+                        }
+                        if cleared_any {
+                            v.notify_saved_state(cx);
+                        }
+                        v.status_notice =
+                            Some("Grant revoked in SQLite, live registry, and pane badges.".into());
                         v.refresh_workspace_async(cx);
                     }
                     Err(msg) => v.error_notice = Some(msg),

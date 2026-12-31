@@ -112,26 +112,63 @@ impl CtTerminalApp {
             let pane_key = managed_pane_key(&self.workspace_root, &pid_str);
             let label = preset.name.clone();
             if let Some((_, _, _, ref thread_title)) = ctx_target {
+                let pending = crate::views::context_state::format_pane_badge(
+                    thread_title,
+                    crate::views::context_state::PaneBadgePhase::Connecting,
+                );
                 self.home_view.update(cx, |h, cx| {
-                    h.set_pane_thread_badge(&pid_str, Some(thread_title.clone()), cx);
+                    h.set_pane_thread_badge(&pid_str, Some(pending), cx);
                 });
             }
-            cx.background_executor()
-                .spawn(async move {
-                    let auth = ctx_target
-                        .as_ref()
-                        .map(|(ws_id, db_path, tid, _)| (ws_id, db_path.as_path(), tid, label));
-                    if let Err(err) = host.register_managed_pane(
-                        pane_key,
-                        shell_pid,
-                        prov,
-                        is_isolated_server,
-                        auth,
-                    ) {
-                        tracing::warn!(error = %err, "managed pane registration failed");
+            let weak_app = cx.weak_entity();
+            let ws_name = self.profile_name.clone();
+            let ws_root = self.workspace_root.clone();
+            let pid_cb = pid_str;
+            cx.spawn(async move |_, cx| {
+                let thread_title = ctx_target.as_ref().map(|(_, _, _, t)| t.clone());
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let auth = ctx_target
+                            .as_ref()
+                            .map(|(ws_id, db_path, tid, _)| (ws_id, db_path.as_path(), tid, label));
+                        host.register_managed_pane(
+                            pane_key,
+                            shell_pid,
+                            prov,
+                            is_isolated_server,
+                            auth,
+                        )
+                        .map_err(|e| e.to_string())
+                    })
+                    .await;
+                if let Err(err) = weak_app.update(cx, |app, cx| {
+                    if app.profile_name != ws_name || app.workspace_root != ws_root {
+                        return;
                     }
-                })
-                .detach();
+                    if let Some(ref title) = thread_title {
+                        let badge = match &res {
+                            Ok(_) => Some(crate::views::context_state::format_pane_badge(
+                                title,
+                                crate::views::context_state::PaneBadgePhase::ReadOnly,
+                            )),
+                            Err(_) => Some(crate::views::context_state::format_pane_badge(
+                                title,
+                                crate::views::context_state::PaneBadgePhase::Error,
+                            )),
+                        };
+                        app.home_view.update(cx, |h, cx| {
+                            h.set_pane_thread_badge(&pid_cb, badge, cx);
+                        });
+                    }
+                }) {
+                    tracing::debug!(error = %err, "managed pane badge update dropped");
+                }
+                if let Err(err) = res {
+                    tracing::warn!(error = %err, "managed pane registration failed");
+                }
+            })
+            .detach();
         }
         cx.notify();
     }

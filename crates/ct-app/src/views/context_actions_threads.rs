@@ -5,6 +5,7 @@ use ct_core::config_types::SavedContextState;
 use ct_core::context::{ContextClock, ThreadId, WorkspaceId, WorkspaceRegistry};
 use gpui::Context;
 
+use crate::views::context_state::extract_local_pane_id;
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
@@ -207,18 +208,27 @@ impl ContextPanelView {
         };
         let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.context_host);
+        let tid_c = tid.clone();
+        let ws_c = ws_id.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    host.run_on_workspace(&ws_id, &path, 512, move |store| {
-                        if is_archived {
-                            store.restore_thread(&tid)
-                        } else {
-                            store.archive_thread(&tid)
-                        }
-                    })
-                    .map_err(|e| e.to_string())
+                    let thr = host
+                        .run_on_workspace(&ws_id, &path, 512, move |store| {
+                            if is_archived {
+                                store.restore_thread(&tid)
+                            } else {
+                                store.archive_thread(&tid)
+                            }
+                        })
+                        .map_err(|e| e.to_string())?;
+                    let affected = if thr.archived {
+                        host.revoke_thread_connections(&ws_c, &tid_c)
+                    } else {
+                        Vec::new()
+                    };
+                    Ok::<_, String>((thr, affected))
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -226,7 +236,29 @@ impl ContextPanelView {
                     return;
                 }
                 match res {
-                    Ok(thr) => {
+                    Ok((thr, affected)) => {
+                        if thr.archived {
+                            let mut panes_to_clear: Vec<String> = v
+                                .pane_pins
+                                .iter()
+                                .filter(|p| p.thread_id == thr.id.as_str())
+                                .map(|p| p.pane_id.clone())
+                                .collect();
+                            for key in affected {
+                                if let Some(pid) = extract_local_pane_id(&v.workspace_root, &key)
+                                    && !panes_to_clear.contains(&pid)
+                                {
+                                    panes_to_clear.push(pid);
+                                }
+                            }
+                            v.pane_pins.retain(|p| p.thread_id != thr.id.as_str());
+                            let cb = Arc::clone(&v.on_pane_badge);
+                            let (ws_n, ws_r) = (v.workspace_name.clone(), v.workspace_root.clone());
+                            for pid in panes_to_clear {
+                                cb(ws_n.clone(), ws_r.clone(), pid, None, cx);
+                            }
+                            v.notify_saved_state(cx);
+                        }
                         let verb = if thr.archived { "Archived" } else { "Restored" };
                         v.status_notice = Some(format!("{verb} thread '{}'", thr.title));
                         v.refresh_workspace_async(cx);

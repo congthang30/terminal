@@ -147,12 +147,14 @@ pub(crate) fn build_agents_view(
                     }
                 });
             }),
-            Arc::new(move |pane_id, label, cx| {
+            Arc::new(move |ws_name, ws_root, pane_id, label, cx| {
                 let weak = weak_badge.clone();
                 cx.defer(move |cx| {
                     if let Err(err) = weak.update(cx, |app, cx| {
-                        app.home_view
-                            .update(cx, |h, cx| h.set_pane_thread_badge(&pane_id, label, cx));
+                        if app.profile_name == ws_name && app.workspace_root == ws_root {
+                            app.home_view
+                                .update(cx, |h, cx| h.set_pane_thread_badge(&pane_id, label, cx));
+                        }
                     }) {
                         tracing::debug!(error = %err, "pane badge update dropped");
                     }
