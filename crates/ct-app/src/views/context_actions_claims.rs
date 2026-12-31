@@ -123,4 +123,98 @@ impl ContextPanelView {
         self.status_notice = Some("Copied provider MCP setup command to clipboard.".into());
         cx.notify();
     }
+
+    pub fn set_auto_publish_kill_switch_async(
+        &mut self,
+        provider_id: Option<String>,
+        active: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.context_host);
+        let scope_label = provider_id
+            .clone()
+            .unwrap_or_else(|| "all providers".into());
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 256, move |store| {
+                        store.set_auto_publish_kill_switch(provider_id.as_deref(), active)
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok(rev) => {
+                        let verb = if active { "activated" } else { "cleared" };
+                        v.status_notice = Some(format!(
+                            "Auto-Publish kill switch {verb} for {scope_label} (rev {rev})."
+                        ));
+                        v.refresh_workspace_async(cx);
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "kill switch callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn revoke_auto_publish_policy_async(
+        &mut self,
+        provider_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.context_host);
+        let prov_label = provider_id.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 256, move |store| {
+                        store.revoke_auto_publish_policy(&provider_id)
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok(_) => {
+                        v.status_notice = Some(format!(
+                            "Disabled & revoked Auto-Publish consent for {prov_label}."
+                        ));
+                        v.refresh_workspace_async(cx);
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "revoke auto publish callback dropped");
+            }
+        })
+        .detach();
+    }
 }

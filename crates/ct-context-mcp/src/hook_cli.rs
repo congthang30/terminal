@@ -9,7 +9,7 @@ use ct_core::context::ingest::{
 };
 use ct_core::context::{
     Actor, ConnectionId, ContextErrorCode, ContextStore, EntrySource, GrantId, ProviderId,
-    PublishReceipt, StoreConfig, WorkspaceRegistry,
+    PublishReceipt, StoreConfig, WorkspaceId, WorkspaceRegistry,
 };
 
 pub const MAX_HOOK_STDIN_BYTES: usize = 64 * 1024;
@@ -37,6 +37,23 @@ pub fn read_bounded_consent_file(path: &Path) -> Result<AutoPublishConsent, Stri
         return Err("consent file exceeds 16 KiB limit".to_string());
     }
     serde_json::from_slice(&buf).map_err(|_| "invalid consent JSON".to_string())
+}
+
+pub fn load_policy_from_db(
+    db_path: &Path,
+    workspace_id: &WorkspaceId,
+    provider: &str,
+) -> Result<(AutoPublishConsent, Option<GrantId>, Option<ConnectionId>), String> {
+    let store = ContextStore::open(db_path, StoreConfig::for_adapter(workspace_id.clone()))
+        .map_err(|e| e.to_string())?;
+    let policy = store
+        .get_auto_publish_policy(provider)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "auto-publish policy not configured for provider".to_string())?;
+    let consent = policy
+        .to_consent(workspace_id)
+        .ok_or_else(|| "auto-publish policy missing verified thread or conversation".to_string())?;
+    Ok((consent, policy.grant_id, policy.connection_id))
 }
 
 pub fn evaluate_hook_stdin(
@@ -68,7 +85,7 @@ pub fn evaluate_hook_stdin(
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "executes full bounded hook evaluation and atomic SQLite commit"
+    reason = "executes bounded hook evaluation, live DB policy cross-check, and atomic commit"
 )]
 pub fn evaluate_and_commit_hook(
     provider: &str,
@@ -80,7 +97,36 @@ pub fn evaluate_and_commit_hook(
     now_ms: i64,
     reader: impl Read,
 ) -> HookRunOutcome {
-    let decision = match evaluate_hook_stdin(provider, consent, now_ms, reader) {
+    if provider.eq_ignore_ascii_case("agy") {
+        return HookRunOutcome::Unsupported(IngestRejectReason::UnsupportedProviderLevel3);
+    }
+    let db_path = match db_override {
+        Some(p) => p.to_path_buf(),
+        None => match WorkspaceRegistry::default_location() {
+            Ok(reg) => reg.db_path_for(&consent.workspace_id),
+            Err(e) => return HookRunOutcome::StorageFailed(e.to_string()),
+        },
+    };
+    let mut store = match ContextStore::open(
+        &db_path,
+        StoreConfig::for_adapter(consent.workspace_id.clone()),
+    ) {
+        Ok(s) => s,
+        Err(e) => return HookRunOutcome::StorageFailed(e.to_string()),
+    };
+
+    // Enforce live SQLite policy kill switch / disable even when a static consent file is passed.
+    let mut effective_consent = consent.clone();
+    if let Ok(Some(live_policy)) = store.get_auto_publish_policy(provider) {
+        if live_policy.kill_switch_active {
+            effective_consent.kill_switch_active = true;
+        }
+        if !live_policy.enabled {
+            effective_consent.enabled = false;
+        }
+    }
+
+    let decision = match evaluate_hook_stdin(provider, &effective_consent, now_ms, reader) {
         Ok(d) => d,
         Err(msg) => return HookRunOutcome::InvalidInput(msg),
     };
@@ -90,24 +136,17 @@ pub fn evaluate_and_commit_hook(
             reason: IngestRejectReason::UnsupportedProviderLevel3,
             ..
         } => return HookRunOutcome::Unsupported(IngestRejectReason::UnsupportedProviderLevel3),
-        IngestDecision::Reject { reason, .. } => return HookRunOutcome::Rejected(reason),
-    };
-    let db_path = match db_override {
-        Some(p) => p.to_path_buf(),
-        None => match WorkspaceRegistry::default_location() {
-            Ok(reg) => reg.db_path_for(&consent.workspace_id),
-            Err(e) => return HookRunOutcome::StorageFailed(e.to_string()),
-        },
+        IngestDecision::Reject { reason, .. } => {
+            if let Err(err) =
+                store.record_auto_publish_outcome(provider, None, Some(&format!("{reason:?}")))
+            {
+                tracing::debug!(error = %err, "record hook reject outcome failed");
+            }
+            return HookRunOutcome::Rejected(reason);
+        }
     };
     let (Some(gid), Some(cid)) = (grant_id, connection_id) else {
         return HookRunOutcome::AuthDenied("missing --grant-id or --connection-id".into());
-    };
-    let mut store = match ContextStore::open(
-        &db_path,
-        StoreConfig::for_adapter(consent.workspace_id.clone()),
-    ) {
-        Ok(s) => s,
-        Err(e) => return HookRunOutcome::StorageFailed(e.to_string()),
     };
     let prov = ProviderId::parse(provider).ok();
     let actor = Actor::bound_agent(
@@ -120,9 +159,23 @@ pub fn evaluate_and_commit_hook(
         EntrySource::Hook,
     );
     for attempt in 0..6u8 {
-        match commit_hook_candidate(&mut store, &actor, &consent.thread_id, candidate.clone()) {
-            Ok(rec) if rec.replayed => return HookRunOutcome::Replayed(rec),
-            Ok(rec) => return HookRunOutcome::Persisted(rec),
+        match commit_hook_candidate(
+            &mut store,
+            &actor,
+            &effective_consent.thread_id,
+            candidate.clone(),
+        ) {
+            Ok(rec) => {
+                let r_str = format!("{}@v{}", rec.entry_ref.id.as_str(), rec.entry_ref.version);
+                if let Err(err) = store.record_auto_publish_outcome(provider, Some(&r_str), None) {
+                    tracing::debug!(error = %err, "record hook publish outcome failed");
+                }
+                return if rec.replayed {
+                    HookRunOutcome::Replayed(rec)
+                } else {
+                    HookRunOutcome::Persisted(rec)
+                };
+            }
             Err(err) if err.code == ContextErrorCode::Busy && attempt < 5 => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
@@ -132,6 +185,11 @@ pub fn evaluate_and_commit_hook(
                     ContextErrorCode::Denied | ContextErrorCode::Unbound
                 ) =>
             {
+                if let Err(e2) =
+                    store.record_auto_publish_outcome(provider, None, Some("auth_denied"))
+                {
+                    tracing::debug!(error = %e2, "record hook auth deny failed");
+                }
                 return HookRunOutcome::AuthDenied(err.to_string());
             }
             Err(err) => return HookRunOutcome::StorageFailed(err.to_string()),

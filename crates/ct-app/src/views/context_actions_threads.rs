@@ -40,6 +40,7 @@ impl ContextPanelView {
         self.pending_pairs.clear();
         self.live_connections.clear();
         self.claims.clear();
+        self.auto_publish_policies.clear();
         self.tasks.clear();
         self.active_panes.clear();
         self.error_notice = None;

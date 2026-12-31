@@ -57,11 +57,86 @@ pub(crate) fn render_claims_and_providers_section(
         }
     }
 
+    let any_kill_active = view
+        .auto_publish_policies
+        .iter()
+        .any(|p| p.kill_switch_active);
     let mcp_bin = resolve_mcp_binary_path();
     let templates = generate_provider_templates(&mcp_bin);
     let mut prov_box = div().flex().flex_col().gap(px(SPACE_XS));
     for tpl in templates {
         let cmd = tpl.register_command.clone();
+        let pid = tpl.provider_id.clone();
+        let is_agy = pid == "agy";
+        let policy = view
+            .auto_publish_policies
+            .iter()
+            .find(|p| p.provider_id == pid);
+        let l3_summary = if is_agy {
+            "UNSUPPORTED (NO-GO: Stop hook lacks verified final text — use Level 1/2)".to_string()
+        } else if let Some(pol) = policy {
+            let state = if pol.kill_switch_active {
+                "KILL SWITCH ACTIVE"
+            } else if pol.enabled {
+                "Enabled (Conversation-Verified)"
+            } else {
+                "Disabled"
+            };
+            let vers = if pol.allowed_versions.is_empty() {
+                "none".to_string()
+            } else {
+                pol.allowed_versions.join(",")
+            };
+            let last_pub = pol.last_publish_ref.as_deref().unwrap_or("none");
+            let last_rej = pol.last_reject_reason.as_deref().unwrap_or("none");
+            format!("{state} · versions=[{vers}] · last_pub={last_pub} · last_rej={last_rej}")
+        } else {
+            format!(
+                "{} (requires verified conversation binding)",
+                tpl.level3_status
+            )
+        };
+
+        let mut action_row = div().flex().items_center().gap(px(SPACE_XS)).child(ctx_btn(
+            format!("ctx-copy-prov-{}", tpl.provider_id),
+            "Copy Setup",
+            false,
+            theme,
+            cx.listener(move |this, _, _, cx| this.copy_provider_setup_cmd(cmd.clone(), cx)),
+        ));
+        if !is_agy {
+            let is_killed = policy.is_some_and(|p| p.kill_switch_active);
+            let pid_ks = pid.clone();
+            let pid_rev = pid;
+            action_row = action_row
+                .child(ctx_btn(
+                    format!("ctx-ap-ks-{}", tpl.provider_id),
+                    if is_killed {
+                        "Clear Kill"
+                    } else {
+                        "Kill Switch"
+                    },
+                    is_killed,
+                    theme,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_auto_publish_kill_switch_async(
+                            Some(pid_ks.clone()),
+                            !is_killed,
+                            cx,
+                        )
+                    }),
+                ))
+                .child(ctx_btn(
+                    format!("ctx-ap-rev-{}", tpl.provider_id),
+                    "Disable & Revoke",
+                    false,
+                    theme,
+                    cx.listener(move |this, _, _, cx| {
+                        this.revoke_auto_publish_policy_async(pid_rev.clone(), cx)
+                    }),
+                ));
+        }
+
         prov_box = prov_box.child(
             div()
                 .id(SharedString::from(format!("ctx-prov-{}", tpl.provider_id)))
@@ -84,7 +159,7 @@ pub(crate) fn render_claims_and_providers_section(
                                 .text_size(px(FONT_SIZE_SMALL))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text_primary)
-                                .child(format!("{} — L3: {}", tpl.display_name, tpl.level3_status)),
+                                .child(format!("{} — L3: {l3_summary}", tpl.display_name)),
                         )
                         .child(
                             div()
@@ -93,15 +168,7 @@ pub(crate) fn render_claims_and_providers_section(
                                 .child(tpl.register_command),
                         ),
                 )
-                .child(ctx_btn(
-                    format!("ctx-copy-prov-{}", tpl.provider_id),
-                    "Copy Setup",
-                    false,
-                    theme,
-                    cx.listener(move |this, _, _, cx| {
-                        this.copy_provider_setup_cmd(cmd.clone(), cx)
-                    }),
-                )),
+                .child(action_row),
         );
     }
 
@@ -133,10 +200,29 @@ pub(crate) fn render_claims_and_providers_section(
         .child(claims_box)
         .child(
             div()
-                .text_size(px(FONT_SIZE_STATUS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
-                .child("Provider MCP Setup & Auto-Publish Capability Matrix"),
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(FONT_SIZE_STATUS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text_primary)
+                        .child("Provider MCP Setup & Auto-Publish Consent Controls"),
+                )
+                .child(ctx_btn(
+                    "ctx-ap-kill-all",
+                    if any_kill_active {
+                        "Clear Workspace Kill Switch"
+                    } else {
+                        "Workspace Kill Switch"
+                    },
+                    any_kill_active,
+                    theme,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_auto_publish_kill_switch_async(None, !any_kill_active, cx)
+                    }),
+                )),
         )
         .child(prov_box)
 }

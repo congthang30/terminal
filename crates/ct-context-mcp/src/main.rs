@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use ct_context_mcp::hook_cli::{
-    HookRunOutcome, evaluate_and_commit_hook, read_bounded_consent_file,
+    HookRunOutcome, evaluate_and_commit_hook, load_policy_from_db, read_bounded_consent_file,
 };
 use ct_context_mcp::server::McpServer;
 use ct_context_mcp::tools::AdapterSession;
 use ct_core::context::{
     AppRunId, BootstrapIpcRequest, BootstrapIpcResponse, ConnectionId, ContextClock, GrantId,
-    OperationKey, default_bootstrap_socket_path, discover_bootstrap_endpoints,
+    OperationKey, WorkspaceId, default_bootstrap_socket_path, discover_bootstrap_endpoints,
     send_bootstrap_request,
 };
 use ct_core::pty::platform_ipc::read_inherited_pipe_fd;
@@ -26,6 +26,7 @@ struct CliOptions {
     ingest_hook_provider: Option<String>,
     consent_file: Option<PathBuf>,
     db_path: Option<PathBuf>,
+    workspace_id: Option<String>,
     grant_id: Option<String>,
     connection_id: Option<String>,
     principal: Option<String>,
@@ -129,6 +130,7 @@ fn parse_args() -> Result<CliOptions, String> {
         ingest_hook_provider: None,
         consent_file: None,
         db_path: None,
+        workspace_id: None,
         grant_id: None,
         connection_id: None,
         principal: None,
@@ -151,6 +153,7 @@ fn parse_args() -> Result<CliOptions, String> {
             "--ingest-hook" => opts.ingest_hook_provider = Some(next_val(&mut args, &arg)?),
             "--consent-file" => opts.consent_file = Some(PathBuf::from(next_val(&mut args, &arg)?)),
             "--db" => opts.db_path = Some(PathBuf::from(next_val(&mut args, &arg)?)),
+            "--workspace-id" => opts.workspace_id = Some(next_val(&mut args, &arg)?),
             "--grant-id" => opts.grant_id = Some(next_val(&mut args, &arg)?),
             "--connection-id" => opts.connection_id = Some(next_val(&mut args, &arg)?),
             "--principal" => opts.principal = Some(next_val(&mut args, &arg)?),
@@ -173,25 +176,47 @@ fn next_val(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<Strin
 }
 
 fn run_hook_cli(provider: &str, opts: &CliOptions) -> ExitCode {
-    let Some(path) = opts.consent_file.as_ref() else {
-        eprintln!("ct-context-mcp: Level 3 disabled by default (missing --consent-file)");
-        return ExitCode::from(3);
-    };
-    let consent = match read_bounded_consent_file(path) {
-        Ok(c) => c,
-        Err(msg) => {
-            eprintln!("ct-context-mcp: {msg}");
-            return ExitCode::from(3);
+    if provider.eq_ignore_ascii_case("agy") {
+        eprintln!("ct-context-mcp hook unsupported: Agy Level 3 auto-publish is UNSUPPORTED");
+        return ExitCode::from(5);
+    }
+    let (consent, db_gid, db_cid) = if let Some(path) = opts.consent_file.as_ref() {
+        match read_bounded_consent_file(path) {
+            Ok(c) => (c, None, None),
+            Err(msg) => {
+                eprintln!("ct-context-mcp: {msg}");
+                return ExitCode::from(3);
+            }
         }
+    } else if let (Some(db), Some(ws_raw)) = (opts.db_path.as_deref(), opts.workspace_id.as_deref())
+    {
+        let Ok(ws_id) = WorkspaceId::parse(ws_raw) else {
+            eprintln!("ct-context-mcp: invalid --workspace-id");
+            return ExitCode::from(2);
+        };
+        match load_policy_from_db(db, &ws_id, provider) {
+            Ok(v) => v,
+            Err(msg) => {
+                eprintln!("ct-context-mcp: {msg}");
+                return ExitCode::from(3);
+            }
+        }
+    } else {
+        eprintln!(
+            "ct-context-mcp: Level 3 disabled by default (missing --consent-file or --db/--workspace-id)"
+        );
+        return ExitCode::from(3);
     };
     let gid = opts
         .grant_id
         .as_deref()
-        .and_then(|s| GrantId::parse(s).ok());
+        .and_then(|s| GrantId::parse(s).ok())
+        .or(db_gid);
     let cid = opts
         .connection_id
         .as_deref()
-        .and_then(|s| ConnectionId::parse(s).ok());
+        .and_then(|s| ConnectionId::parse(s).ok())
+        .or(db_cid);
     let stdin = io::stdin();
     match evaluate_and_commit_hook(
         provider,

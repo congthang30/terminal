@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use ct_core::config_types::{SavedContextState, SavedPaneThreadPin};
 use ct_core::context::{
-    AgentTask, ContextClock, EntryKind, EntryMeta, EntryVersionSummary, FileClaim, GrantBinding,
-    LiveConnectionRecord, PendingPairSummary, ReadOutput, SharedContextHost, ThreadId,
-    ThreadRecord, WorkspaceId, WorkspaceRegistry,
+    AgentTask, AutoPublishProviderPolicy, ContextClock, EntryKind, EntryMeta, EntryVersionSummary,
+    FileClaim, GrantBinding, LiveConnectionRecord, PendingPairSummary, ReadOutput,
+    SharedContextHost, ThreadId, ThreadRecord, WorkspaceId, WorkspaceRegistry,
 };
 use ct_core::views::agents_monitor::AgentPaneSnapshot;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -71,6 +71,7 @@ pub struct ContextPanelView {
     pub(crate) pending_pairs: Vec<PendingPairSummary>,
     pub(crate) live_connections: Vec<LiveConnectionRecord>,
     pub(crate) claims: Vec<FileClaim>,
+    pub(crate) auto_publish_policies: Vec<AutoPublishProviderPolicy>,
     pub(crate) tasks: Vec<AgentTask>,
     pub(crate) active_panes: Vec<AgentPaneSnapshot>,
     pub(crate) share_kind: EntryKind,
@@ -159,6 +160,7 @@ impl ContextPanelView {
             pending_pairs: Vec::new(),
             live_connections: Vec::new(),
             claims: Vec::new(),
+            auto_publish_policies: Vec::new(),
             tasks: Vec::new(),
             active_panes: Vec::new(),
             share_kind: EntryKind::Requirement,

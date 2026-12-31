@@ -33,6 +33,8 @@ pub mod search_fts;
 pub mod search_norm;
 pub mod snapshot;
 pub mod store;
+pub mod store_auto_publish;
+pub mod store_auto_publish_ops;
 pub mod store_claims;
 pub mod store_evidence;
 pub mod store_grants;
@@ -110,6 +112,7 @@ pub use snapshot::{
     EvidenceSnapshot, FileManifestEntry, SnapshotTestEvidence, capture_git_snapshot,
 };
 pub use store::{ContextStore, StorageUsage, StoreConfig, WorkspaceState};
+pub use store_auto_publish::AutoPublishProviderPolicy;
 pub use store_evidence::AcquireClaimInput;
 pub use store_grants::CreateGrantInput;
 pub use store_publish::PublishInput;

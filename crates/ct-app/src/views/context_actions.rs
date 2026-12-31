@@ -2,8 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::{
-    Actor, AgentTask, EntryMeta, EntryRef, FileClaim, GrantBinding, LiveConnectionRecord,
-    PendingPairSummary, ProviderId, SearchInput, ThreadId, ThreadRecord, WorkspaceId,
+    Actor, AgentTask, AutoPublishProviderPolicy, EntryMeta, EntryRef, FileClaim, GrantBinding,
+    LiveConnectionRecord, PendingPairSummary, ProviderId, SearchInput, ThreadId, ThreadRecord,
+    WorkspaceId,
 };
 use gpui::Context;
 
@@ -23,6 +24,7 @@ pub(crate) struct WorkspaceContextSnapshot {
     pub live_connections: Vec<LiveConnectionRecord>,
     pub pairing_window_open: bool,
     pub claims: Vec<FileClaim>,
+    pub auto_publish_policies: Vec<AutoPublishProviderPolicy>,
     pub tasks: Vec<AgentTask>,
 }
 
@@ -219,6 +221,7 @@ impl ContextPanelView {
                             .map(|tid| store.list_thread_active_claims(tid))
                             .transpose()?
                             .unwrap_or_default();
+                        let auto_publish_policies = store.list_auto_publish_policies()?;
                         let revision = store.workspace_state().map_or(0, |s| s.current_revision);
                         Ok(WorkspaceContextSnapshot {
                             workspace_id: ws_c.clone(),
@@ -234,6 +237,7 @@ impl ContextPanelView {
                             live_connections: host_c.list_connections(Some(&ws_c)),
                             pairing_window_open: host_c.is_pairing_window_open(),
                             claims,
+                            auto_publish_policies,
                             tasks,
                         })
                     })
@@ -260,6 +264,7 @@ impl ContextPanelView {
                         v.live_connections = snap.live_connections;
                         v.pairing_window_open = snap.pairing_window_open;
                         v.claims = snap.claims;
+                        v.auto_publish_policies = snap.auto_publish_policies;
                         v.tasks = snap.tasks;
                         v.error_notice = None;
                     }

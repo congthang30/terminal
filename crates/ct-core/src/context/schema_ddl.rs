@@ -213,3 +213,23 @@ CREATE TABLE thread_summary_cache(
   generated_ms INTEGER NOT NULL
 );
 "#;
+
+pub const SCHEMA_V5_SQL: &str = r#"
+CREATE TABLE auto_publish_policy(
+  provider_id TEXT PRIMARY KEY NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN(0,1)),
+  kill_switch_active INTEGER NOT NULL DEFAULT 0 CHECK(kill_switch_active IN(0,1)),
+  allowed_versions_json TEXT NOT NULL CHECK(json_valid(allowed_versions_json)),
+  thread_id TEXT REFERENCES thread(id),
+  expected_conversation TEXT,
+  allowed_kind TEXT NOT NULL DEFAULT 'analysis',
+  grant_id TEXT REFERENCES grant_binding(id),
+  connection_id TEXT,
+  expires_ms INTEGER NOT NULL DEFAULT 0,
+  last_publish_ms INTEGER,
+  last_publish_ref TEXT,
+  last_reject_ms INTEGER,
+  last_reject_reason TEXT,
+  updated_revision INTEGER NOT NULL DEFAULT 0
+);
+"#;
