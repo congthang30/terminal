@@ -40,7 +40,7 @@ Conversation thuộc một workspace, session và provider. Message có sequence
 - Chưa có API truy vấn lịch sử conversation dành cho Context Resolver; việc đó thuộc retrieval/sync milestone kế tiếp.
 - `read_conversation_messages` hỗ trợ direct lookup theo ID, bounded page tối đa 100 và authorization theo owner instance hoặc sharing scope. Natural-language agent/session resolution thuộc R18.
 - Core synthetic Agy→SQLite→Codex direct retrieval có thể chạy khi không có MCP adapter, nhưng chưa gọi provider adapter nào nên không được ghi là TEST B.
-- Chưa có adapter chuyển hook, native session file hay structured stream của Codex, Claude, Gemini hoặc Agy vào capture API.
+- Live native session file sync (`session_sync.rs`, `session_sync_parse.rs`, `session_sync_commit.rs`, `session_sync_fs.rs`) đã được nối production cho Agy, Codex và Claude với phân biệt multi-instance và batch capture có fallback; Gemini live session file sync vẫn ở trạng thái chưa nối.
 - Không có bằng chứng nào ở đây cho việc giữ nguyên native TUI hoặc tự động inject context.
 - Terminal output parsing vẫn disabled by default và không được coi là source of truth.
 - Permission enforcement cho việc truy vấn shared conversation, retention và deletion cần hoàn thiện trước khi mở dữ liệu tới agent khác.
