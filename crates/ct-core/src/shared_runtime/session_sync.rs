@@ -20,9 +20,18 @@ const MAX_AGY_CONVERSATIONS: usize = 3;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NativeSyncReport {
+    pub scanned_sessions: usize,
     pub inserted_messages: usize,
+    pub duplicate_messages: usize,
     pub failed_sessions: usize,
     pub last_error: Option<String>,
+}
+
+impl NativeSyncReport {
+    pub(crate) fn record_failure(&mut self, msg: String) {
+        self.failed_sessions += 1;
+        self.last_error = Some(msg);
+    }
 }
 
 /// Read-only, workspace-scoped live transcript sync with structured error reporting.
@@ -37,19 +46,14 @@ pub fn sync_workspace_native_sessions_report(
     let Some(home) = dirs::home_dir() else {
         return Ok(NativeSyncReport::default());
     };
-    let inserted = sync_workspace_native_sessions_in(
+    sync_workspace_native_sessions_report_in(
         store,
         workspace_root,
         &home.join(".gemini").join("antigravity-cli"),
         &home.join(".codex"),
         &home.join(".claude"),
         now_ms,
-    )?;
-    Ok(NativeSyncReport {
-        inserted_messages: inserted,
-        failed_sessions: 0,
-        last_error: None,
-    })
+    )
 }
 
 /// Read-only, workspace-scoped live transcript sync for native TUI sessions (Agy, Codex, Claude).
@@ -59,20 +63,7 @@ pub fn sync_workspace_native_sessions(
     workspace_root: &Path,
     now_ms: i64,
 ) -> Result<usize, ContextError> {
-    if !store.workspace_state()?.enabled {
-        return Ok(0);
-    }
-    let Some(home) = dirs::home_dir() else {
-        return Ok(0);
-    };
-    sync_workspace_native_sessions_in(
-        store,
-        workspace_root,
-        &home.join(".gemini").join("antigravity-cli"),
-        &home.join(".codex"),
-        &home.join(".claude"),
-        now_ms,
-    )
+    Ok(sync_workspace_native_sessions_report(store, workspace_root, now_ms)?.inserted_messages)
 }
 
 pub fn sync_workspace_native_sessions_in(
@@ -83,21 +74,54 @@ pub fn sync_workspace_native_sessions_in(
     claude_root: &Path,
     now_ms: i64,
 ) -> Result<usize, ContextError> {
+    Ok(sync_workspace_native_sessions_report_in(
+        store,
+        workspace_root,
+        agy_root,
+        codex_root,
+        claude_root,
+        now_ms,
+    )?
+    .inserted_messages)
+}
+
+pub fn sync_workspace_native_sessions_report_in(
+    store: &mut ContextStore,
+    workspace_root: &Path,
+    agy_root: &Path,
+    codex_root: &Path,
+    claude_root: &Path,
+    now_ms: i64,
+) -> Result<NativeSyncReport, ContextError> {
     if !store.workspace_state()?.enabled {
-        return Ok(0);
+        return Ok(NativeSyncReport::default());
     }
     let norm_root = canonical_dir_str(workspace_root);
     let raw_root = normalize_dir_str(&workspace_root.to_string_lossy());
-    let mut total = 0usize;
-    total += sync_agy_workspace(store, agy_root, &norm_root, &raw_root, now_ms);
-    total += sync_codex_workspace(store, codex_root, &norm_root, &raw_root, now_ms);
-    total += sync_claude_workspace(store, claude_root, &norm_root, &raw_root, now_ms);
-    if total > 0
+    let mut report = NativeSyncReport::default();
+    sync_agy_workspace(store, agy_root, &norm_root, &raw_root, now_ms, &mut report);
+    sync_codex_workspace(
+        store,
+        codex_root,
+        &norm_root,
+        &raw_root,
+        now_ms,
+        &mut report,
+    );
+    sync_claude_workspace(
+        store,
+        claude_root,
+        &norm_root,
+        &raw_root,
+        now_ms,
+        &mut report,
+    );
+    if report.inserted_messages > 0
         && let Err(err) = store.checkpoint_wal()
     {
         tracing::debug!(error = %err, "wal checkpoint after live session sync skipped");
     }
-    Ok(total)
+    Ok(report)
 }
 
 fn sync_agy_workspace(
@@ -106,24 +130,26 @@ fn sync_agy_workspace(
     norm_root: &str,
     raw_root: &str,
     now_ms: i64,
-) -> usize {
+    report: &mut NativeSyncReport,
+) {
     let db_path = agy_root.join("conversation_summaries.db");
     if !db_path.is_file() {
-        return 0;
+        return;
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let Ok(conn) = Connection::open_with_flags(&db_path, flags) else {
-        return 0;
+        report.record_failure("failed to open agy summaries db".into());
+        return;
     };
     let Ok(mut stmt) = conn.prepare(
         "SELECT conversation_id,workspace_uris FROM conversation_summaries
          ORDER BY last_modified_time DESC LIMIT 40",
     ) else {
-        return 0;
+        return;
     };
     let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
     else {
-        return 0;
+        return;
     };
     let uri_norm = format!("file://{norm_root}");
     let uri_raw = format!("file://{raw_root}");
@@ -140,7 +166,6 @@ fn sync_agy_workspace(
             }
         }
     }
-    let mut captured = 0usize;
     for conv_id in matched {
         let logs = agy_root
             .join("brain")
@@ -158,9 +183,8 @@ fn sync_agy_workspace(
         };
         let activity_ms = file_mtime_ms(&path, now_ms);
         let msgs = parse_agy_transcript_jsonl(&conv_id, &raw);
-        captured += commit_synced_messages(store, "agy", "Agy 01", &conv_id, &msgs, activity_ms);
+        commit_synced_messages(store, "agy", "Agy 01", &conv_id, &msgs, activity_ms, report);
     }
-    captured
 }
 
 fn sync_codex_workspace(
@@ -169,12 +193,12 @@ fn sync_codex_workspace(
     norm_root: &str,
     raw_root: &str,
     now_ms: i64,
-) -> usize {
+    report: &mut NativeSyncReport,
+) {
     let sessions_dir = codex_root.join("sessions");
     let mut files = Vec::new();
     collect_jsonl(&sessions_dir, 4, 80, &mut files);
     files.sort_by_key(|(_, mtime)| std::cmp::Reverse(*mtime));
-    let mut captured = 0usize;
     let mut matched = 0usize;
     for (path, _) in files.into_iter().take(24) {
         if !codex_file_has_cwd(&path, norm_root, raw_root) {
@@ -189,13 +213,12 @@ fn sync_codex_workspace(
             .unwrap_or("codex_rollout");
         let activity_ms = file_mtime_ms(&path, now_ms);
         let msgs = parse_codex_rollout_jsonl(sid, &raw);
-        captured += commit_synced_messages(store, "codex", "Codex 01", sid, &msgs, activity_ms);
+        commit_synced_messages(store, "codex", "Codex 01", sid, &msgs, activity_ms, report);
         matched += 1;
         if matched >= MAX_AGY_CONVERSATIONS {
             break;
         }
     }
-    captured
 }
 
 fn sync_claude_workspace(
@@ -204,7 +227,8 @@ fn sync_claude_workspace(
     norm_root: &str,
     raw_root: &str,
     now_ms: i64,
-) -> usize {
+    report: &mut NativeSyncReport,
+) {
     for root in [norm_root, raw_root] {
         let dir = claude_root
             .join("projects")
@@ -236,8 +260,16 @@ fn sync_claude_workspace(
                 .unwrap_or("claude_session");
             let activity_ms = file_mtime_ms(&path, now_ms);
             let msgs = parse_claude_project_jsonl(sid, &raw);
-            return commit_synced_messages(store, "claude", "Claude 01", sid, &msgs, activity_ms);
+            commit_synced_messages(
+                store,
+                "claude",
+                "Claude 01",
+                sid,
+                &msgs,
+                activity_ms,
+                report,
+            );
+            return;
         }
     }
-    0
 }

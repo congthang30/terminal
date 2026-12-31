@@ -1,3 +1,5 @@
+use rusqlite::OptionalExtension;
+
 use crate::context::{ContextError, ContextStore, check_no_secrets};
 use crate::shared_runtime::event_store::append_runtime_event_tx;
 use crate::shared_runtime::events::{AppendRuntimeEvent, EventVisibility};
@@ -39,7 +41,8 @@ impl ContextStore {
                     rusqlite::params![provider_id, session_id, input.source_event_id],
                     |row| row.get(0),
                 )
-                .ok();
+                .optional()
+                .map_err(crate::context::error::map_sqlite_error)?;
             if dup.is_some() {
                 continue;
             }

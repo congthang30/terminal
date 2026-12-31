@@ -134,8 +134,18 @@ impl ContextPanelView {
                     Ok((ep, r, sync_res, now_ms)) => {
                         let count = match sync_res {
                             Ok(rep) => {
-                                v.runtime_state.last_sync_ms = Some(now_ms);
-                                v.runtime_state.last_sync_error = rep.last_error;
+                                if rep.failed_sessions == 0 {
+                                    v.runtime_state.last_sync_ms = Some(now_ms);
+                                    v.runtime_state.last_sync_error = None;
+                                } else {
+                                    v.runtime_state.last_sync_error =
+                                        rep.last_error.or_else(|| {
+                                            Some(format!(
+                                                "{} session(s) failed sync",
+                                                rep.failed_sessions
+                                            ))
+                                        });
+                                }
                                 v.runtime_state.last_synced_count = rep.inserted_messages;
                                 rep.inserted_messages
                             }

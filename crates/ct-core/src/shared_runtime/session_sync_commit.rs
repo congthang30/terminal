@@ -10,8 +10,15 @@ use crate::shared_runtime::identity::{
     AgentPermissionScope, AgentRuntimeStatus, RegisterAgentInstance,
 };
 use crate::shared_runtime::session_ops::SessionVerificationEvidence;
+use crate::shared_runtime::session_sync::NativeSyncReport;
 use crate::shared_runtime::session_sync_parse::ParsedSessionMessage;
 use crate::shared_runtime::sessions::{NativeIdentityStatus, StartSessionInput};
+
+enum SessionEnsureOutcome {
+    Ready,
+    UnchangedEnded,
+    Failed(String),
+}
 
 pub(crate) fn commit_synced_messages(
     store: &mut ContextStore,
@@ -20,12 +27,15 @@ pub(crate) fn commit_synced_messages(
     native_sid: &str,
     msgs: &[ParsedSessionMessage],
     activity_ms: i64,
-) -> usize {
+    report: &mut NativeSyncReport,
+) {
     if msgs.is_empty() {
-        return 0;
+        return;
     }
+    report.scanned_sessions += 1;
     let Ok(provider_id) = ProviderId::parse(provider) else {
-        return 0;
+        report.record_failure("invalid provider id".into());
+        return;
     };
     let hash = sha256_hex(format!("{provider}|{native_sid}").as_bytes());
     let short = &hash[..16];
@@ -33,7 +43,8 @@ pub(crate) fn commit_synced_messages(
         SessionId::parse(format!("ses_{provider}_{short}")),
         ConversationId::parse(format!("cv_{provider}_{short}")),
     ) else {
-        return 0;
+        report.record_failure("invalid session or conversation id".into());
+        return;
     };
     let (instance_id, agent_id, resolved_name) = resolve_sync_identity(
         store,
@@ -45,7 +56,8 @@ pub(crate) fn commit_synced_messages(
         short,
     );
 
-    if !ensure_sync_agent_and_session(
+    let event_ids: Vec<&str> = msgs.iter().map(|m| m.source_event_id.as_str()).collect();
+    match ensure_sync_agent_and_session(
         store,
         provider,
         &resolved_name,
@@ -54,9 +66,18 @@ pub(crate) fn commit_synced_messages(
         &agent_id,
         &instance_id,
         &session_id,
+        &event_ids,
         activity_ms,
     ) {
-        return 0;
+        SessionEnsureOutcome::Ready => {}
+        SessionEnsureOutcome::UnchangedEnded => {
+            report.duplicate_messages += msgs.len();
+            return;
+        }
+        SessionEnsureOutcome::Failed(reason) => {
+            report.record_failure(reason);
+            return;
+        }
     }
 
     if let Err(err) = store.create_conversation(CreateConversationInput {
@@ -70,11 +91,11 @@ pub(crate) fn commit_synced_messages(
         tracing::debug!(error = %err, "synced conversation create skipped (already exists)");
     }
 
-    // Place the newest message at `activity_ms` so sorting by last_activity_at DESC picks the latest session.
     let base_ts = activity_ms.saturating_sub(msgs.len().saturating_sub(1) as i64);
     let mut batch_inputs = Vec::with_capacity(msgs.len());
     for (idx, msg) in msgs.iter().enumerate() {
         let Ok(mid) = MessageId::generate() else {
+            report.record_failure("message id generation failed".into());
             continue;
         };
         let ts = base_ts.saturating_add(idx as i64);
@@ -92,20 +113,32 @@ pub(crate) fn commit_synced_messages(
             agent_instance_id: Some(instance_id.clone()),
         });
     }
-    if batch_inputs.len() > 1
-        && let Ok(n) = store.capture_conversation_messages_batch(batch_inputs.clone())
-    {
-        return n;
-    }
-    let mut inserted = 0usize;
-    for input in batch_inputs {
-        if let Ok(rec) = store.capture_conversation_message(input)
-            && !rec.was_duplicate
-        {
-            inserted += 1;
+    if batch_inputs.len() > 1 {
+        match store.capture_conversation_messages_batch(batch_inputs.clone()) {
+            Ok(n) => {
+                report.inserted_messages += n;
+                report.duplicate_messages += batch_inputs.len().saturating_sub(n);
+                return;
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, "batch capture fallback to per-message");
+            }
         }
     }
-    inserted
+    let mut had_error = false;
+    for input in batch_inputs {
+        match store.capture_conversation_message(input) {
+            Ok(rec) if !rec.was_duplicate => report.inserted_messages += 1,
+            Ok(_) => report.duplicate_messages += 1,
+            Err(err) => {
+                had_error = true;
+                report.last_error = Some(format!("{:?}: {}", err.code, err.message));
+            }
+        }
+    }
+    if had_error {
+        report.failed_sessions += 1;
+    }
 }
 
 fn resolve_sync_identity(
@@ -167,73 +200,85 @@ fn ensure_sync_agent_and_session(
     agent_id: &AgentId,
     instance_id: &AgentInstanceId,
     session_id: &SessionId,
+    event_ids: &[&str],
     now_ms: i64,
-) -> bool {
+) -> SessionEnsureOutcome {
     if store.get_agent_instance(instance_id).is_err()
-        && store
-            .register_agent_instance(RegisterAgentInstance {
-                agent_id: agent_id.clone(),
-                instance_id: instance_id.clone(),
-                provider_id: provider_id.clone(),
-                display_name: display_name.to_string(),
-                terminal_id: format!("tui-{provider}"),
-                capabilities: Vec::new(),
-                permission_scope: AgentPermissionScope::FullConversationShared,
-                runtime_status: AgentRuntimeStatus::Active,
-                now_ms,
-            })
-            .is_err()
+        && let Err(err) = store.register_agent_instance(RegisterAgentInstance {
+            agent_id: agent_id.clone(),
+            instance_id: instance_id.clone(),
+            provider_id: provider_id.clone(),
+            display_name: display_name.to_string(),
+            terminal_id: format!("tui-{provider}"),
+            capabilities: Vec::new(),
+            permission_scope: AgentPermissionScope::FullConversationShared,
+            runtime_status: AgentRuntimeStatus::Active,
+            now_ms,
+        })
     {
-        return false;
+        return SessionEnsureOutcome::Failed(format!("agent register failed: {}", err.message));
     }
     match store.get_runtime_session(session_id) {
         Ok(existing) => {
             if existing.identity_status == NativeIdentityStatus::Rejected {
-                return false;
+                return SessionEnsureOutcome::Failed("session identity is rejected".into());
             }
             if existing.ended_at.is_some() {
                 if existing.identity_status != NativeIdentityStatus::Verified {
-                    return false;
+                    return SessionEnsureOutcome::Failed("unverified ended session".into());
                 }
-                if !store
-                    .reopen_verified_native_session(session_id, now_ms)
-                    .unwrap_or(false)
-                {
-                    return false;
+                match store.has_unrecorded_session_events(provider_id, session_id, event_ids) {
+                    Ok(false) => return SessionEnsureOutcome::UnchangedEnded,
+                    Ok(true) => {
+                        if !store
+                            .reopen_verified_native_session(session_id, now_ms)
+                            .unwrap_or(false)
+                        {
+                            return SessionEnsureOutcome::Failed(
+                                "failed to resume verified session".into(),
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        return SessionEnsureOutcome::Failed(format!(
+                            "receipt check failed: {}",
+                            err.message
+                        ));
+                    }
                 }
             }
         }
         Err(_) => {
-            if store
-                .start_runtime_session(StartSessionInput {
-                    session_id: session_id.clone(),
-                    instance_id: instance_id.clone(),
-                    provider_session_id: None,
-                    terminal_id: format!("tui-{provider}"),
-                    parent_session_id: None,
-                    current_thread_id: None,
-                    identity_status: NativeIdentityStatus::Unverified,
-                    started_at: now_ms,
-                })
-                .is_err()
-            {
-                return false;
+            if let Err(err) = store.start_runtime_session(StartSessionInput {
+                session_id: session_id.clone(),
+                instance_id: instance_id.clone(),
+                provider_session_id: None,
+                terminal_id: format!("tui-{provider}"),
+                parent_session_id: None,
+                current_thread_id: None,
+                identity_status: NativeIdentityStatus::Unverified,
+                started_at: now_ms,
+            }) {
+                return SessionEnsureOutcome::Failed(format!(
+                    "session start failed: {}",
+                    err.message
+                ));
             }
-            if store
-                .verify_runtime_session(
-                    session_id,
-                    SessionVerificationEvidence {
-                        provider_id: provider_id.clone(),
-                        provider_session_id: native_sid.chars().take(240).collect(),
-                        source_method: CaptureMethod::SessionFile,
-                        verified_at: now_ms,
-                    },
-                )
-                .is_err()
-            {
-                return false;
+            if let Err(err) = store.verify_runtime_session(
+                session_id,
+                SessionVerificationEvidence {
+                    provider_id: provider_id.clone(),
+                    provider_session_id: native_sid.chars().take(240).collect(),
+                    source_method: CaptureMethod::SessionFile,
+                    verified_at: now_ms,
+                },
+            ) {
+                return SessionEnsureOutcome::Failed(format!(
+                    "session verify failed: {}",
+                    err.message
+                ));
             }
         }
     }
-    true
+    SessionEnsureOutcome::Ready
 }

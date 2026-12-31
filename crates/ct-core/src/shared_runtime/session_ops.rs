@@ -1,3 +1,4 @@
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use crate::context::error::{ContextError, map_sqlite_error};
@@ -191,6 +192,33 @@ impl ContextStore {
             });
         }
         Ok(out)
+    }
+
+    pub fn has_unrecorded_session_events(
+        &self,
+        provider_id: &ProviderId,
+        session_id: &SessionId,
+        event_ids: &[&str],
+    ) -> Result<bool, ContextError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT 1 FROM capture_receipt WHERE provider_id=?1 AND session_id=?2 AND source_event_id=?3",
+            )
+            .map_err(map_sqlite_error)?;
+        for eid in event_ids {
+            let exists = stmt
+                .query_row(
+                    rusqlite::params![provider_id.as_str(), session_id.as_str(), eid],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()
+                .map_err(map_sqlite_error)?;
+            if exists.is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn reopen_verified_native_session(
