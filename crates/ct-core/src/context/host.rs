@@ -193,7 +193,17 @@ impl SharedStateRuntime {
             self.ensure_ipc_started()?;
         }
         let ws = self.run_on_workspace(workspace_id, db_path, 256, |store| {
-            store.set_workspace_enabled(true)
+            let ws = store.set_workspace_enabled(true)?;
+            let now = store.now_ms();
+            if let Err(err) =
+                store.cleanup_orphan_sessions(now.saturating_sub(24 * 3600 * 1000), now)
+            {
+                tracing::debug!(error = %err, "orphan session cleanup skipped");
+            }
+            if let Err(err) = store.expire_stale_file_claims(now) {
+                tracing::debug!(error = %err, "stale file claim expiration skipped");
+            }
+            Ok(ws)
         })?;
         if let Ok(mut map) = self.enabled_workspaces.lock() {
             map.insert(workspace_id.clone(), db_path.to_path_buf());

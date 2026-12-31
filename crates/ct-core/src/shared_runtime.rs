@@ -17,6 +17,7 @@ mod session_ops;
 mod session_store;
 pub mod session_sync;
 mod session_sync_commit;
+mod session_sync_fs;
 mod session_sync_parse;
 pub mod sessions;
 pub mod sync;

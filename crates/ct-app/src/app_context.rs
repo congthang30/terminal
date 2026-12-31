@@ -106,7 +106,7 @@ fn register_runtime_agent(
         }
         Ok(session_id)
     })?;
-    if let Err(error) = runtime.track_managed_session(
+    if let Err(error) = runtime.track_runtime_session(
         terminal_key.to_string(),
         workspace_id.clone(),
         db_path.clone(),

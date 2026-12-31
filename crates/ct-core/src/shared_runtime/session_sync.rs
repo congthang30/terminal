@@ -5,9 +5,10 @@ use std::time::SystemTime;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::context::{ContextError, ContextStore};
-use crate::shared_runtime::session_sync_commit::{
-    canonical_dir_str, codex_file_has_cwd, collect_jsonl, commit_synced_messages, file_mtime_ms,
-    normalize_dir_str, read_tail_utf8,
+use crate::shared_runtime::session_sync_commit::commit_synced_messages;
+use crate::shared_runtime::session_sync_fs::{
+    canonical_dir_str, codex_file_has_cwd, collect_jsonl, file_mtime_ms, normalize_dir_str,
+    read_tail_utf8,
 };
 use crate::shared_runtime::session_sync_parse::{
     parse_agy_transcript_jsonl, parse_claude_project_jsonl, parse_codex_rollout_jsonl,

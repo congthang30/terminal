@@ -10,6 +10,7 @@ use ct_core::shared_runtime::{
     SharedStateRuntime, StartSessionInput, TokenBudgetPreset,
 };
 
+use crate::app_context::managed_pane_key;
 use crate::app_context_launch::build_agent_startup_cmd;
 
 /// Collapses transient session-only runtime launch flags back to their canonical base command
@@ -104,9 +105,10 @@ pub(crate) fn prepare_restored_panes_for_runtime(
         return;
     }
     let host = Arc::clone(shared_runtime);
+    let ws_root_c = workspace_root;
     if let Err(err) = std::thread::Builder::new()
         .name("ct-restore-runtime-agents".into())
-        .spawn(move || register_restored_agents(&host, &ws_id, &db_path, to_register))
+        .spawn(move || register_restored_agents(&host, &ws_id, &db_path, &ws_root_c, to_register))
     {
         tracing::debug!(error = %err, "restored agent registration thread spawn failed");
     }
@@ -124,10 +126,12 @@ fn register_restored_agents(
     runtime: &SharedStateRuntime,
     ws_id: &WorkspaceId,
     db_path: &Path,
+    workspace_root: &str,
     agents: Vec<RestoredAgentRegistration>,
 ) {
-    if let Err(err) = runtime.run_on_workspace(ws_id, db_path, 512, move |store| {
+    let tracked = runtime.run_on_workspace(ws_id, db_path, 512, move |store| {
         let now_ms = store.now_ms();
+        let mut sessions = Vec::with_capacity(agents.len());
         for item in agents {
             let agent_id = AgentId::generate()?;
             store.register_agent_instance(RegisterAgentInstance {
@@ -143,22 +147,37 @@ fn register_restored_agents(
             })?;
             let session_id = SessionId::generate()?;
             store.start_runtime_session(StartSessionInput {
-                session_id,
+                session_id: session_id.clone(),
                 instance_id: item.instance_id,
                 provider_session_id: None,
-                terminal_id: item.pane_id,
+                terminal_id: item.pane_id.clone(),
                 parent_session_id: None,
                 current_thread_id: None,
                 identity_status: NativeIdentityStatus::Unverified,
                 started_at: now_ms,
             })?;
+            sessions.push((item.pane_id, session_id));
         }
         if let Err(err) = store.checkpoint_wal() {
             tracing::debug!(error = %err, "wal checkpoint after restored agents skipped");
         }
-        Ok(())
-    }) {
-        tracing::debug!(error = %err, "register restored runtime agents failed");
+        Ok(sessions)
+    });
+    match tracked {
+        Ok(sessions) => {
+            for (pane_id, session_id) in sessions {
+                let key = managed_pane_key(workspace_root, &pane_id);
+                if let Err(err) = runtime.track_runtime_session(
+                    key,
+                    ws_id.clone(),
+                    db_path.to_path_buf(),
+                    session_id,
+                ) {
+                    tracing::debug!(error = %err, "track restored runtime session failed");
+                }
+            }
+        }
+        Err(err) => tracing::debug!(error = %err, "register restored runtime agents failed"),
     }
 }
 
