@@ -22,6 +22,7 @@ pub struct SharedContextHost {
     ipc_server: Mutex<Option<BootstrapIpcServer>>,
     ipc_running: AtomicBool,
     lifecycle_lock: Mutex<()>,
+    pub(crate) binding_lock: Mutex<()>,
     workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
     enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
 }
@@ -41,6 +42,7 @@ impl SharedContextHost {
             ipc_server: Mutex::new(None),
             ipc_running: AtomicBool::new(false),
             lifecycle_lock: Mutex::new(()),
+            binding_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
             enabled_workspaces: Mutex::new(HashMap::new()),
         })

@@ -126,15 +126,26 @@ pub struct LiveConnectionRecord {
     pub workspace_id: WorkspaceId,
     pub thread_id: ThreadId,
     pub pane_id: Option<String>,
+    pub pane_generation: Option<PaneGeneration>,
     pub peer_pid: u32,
     pub verification_level: ConnectionVerificationLevel,
     pub status: ConnectionStatus,
     pub expires_ms: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneGrantOwnership {
+    pub workspace_id: WorkspaceId,
+    pub db_path: PathBuf,
+    pub grant_id: GrantId,
+    pub connection_id: ConnectionId,
+    pub pane_generation: PaneGeneration,
+}
+
 #[derive(Debug, Clone)]
 pub struct ManagedPaneLaunch {
     pub pane_id: String,
+    pub pane_generation: PaneGeneration,
     pub shell_pid: u32,
     pub shell_start_time: Option<u64>,
     pub provider: Option<ProviderId>,
@@ -142,6 +153,7 @@ pub struct ManagedPaneLaunch {
     pub payload: Option<BootstrapGrantPayload>,
     pub grant_expires_ms: i64,
     pub claimed_pid: Option<u32>,
+    pub claimed_start_time: Option<u64>,
     pub revoked: bool,
 }
 

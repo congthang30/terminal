@@ -1,6 +1,8 @@
 pub mod bootstrap;
 pub mod bootstrap_ipc;
+pub mod bootstrap_managed;
 pub mod bootstrap_pair;
+pub mod bootstrap_revoke;
 pub mod bootstrap_types;
 pub mod changes;
 pub mod claim;
@@ -12,6 +14,7 @@ pub mod export;
 pub mod git_evidence;
 pub mod handoff;
 pub mod host;
+pub mod host_managed;
 pub mod host_pairing;
 pub mod identity;
 pub mod ingest;
@@ -31,6 +34,7 @@ pub mod store;
 pub mod store_claims;
 pub mod store_evidence;
 pub mod store_grants;
+pub mod store_grants_ops;
 pub mod store_grants_row;
 pub mod store_handoff;
 pub mod store_handoff_finish;
@@ -51,8 +55,8 @@ pub mod worker;
 pub use bootstrap::{
     BOOTSTRAP_NONCE_TTL_MS, BootstrapGrantPayload, BootstrapRegistry, ConnectionStatus,
     ConnectionVerificationLevel, IssueBootstrapInput, IssuedBootstrap, LiveConnectionRecord,
-    MANUAL_PAIR_WINDOW_TTL_MS, ManagedPaneLaunch, ManualPairFingerprint, PendingPairSummary,
-    TypedLaunchRecord,
+    MANUAL_PAIR_WINDOW_TTL_MS, ManagedPaneLaunch, ManualPairFingerprint, PaneGrantOwnership,
+    PendingPairSummary, TypedLaunchRecord,
 };
 #[cfg(unix)]
 pub use bootstrap_ipc::BootstrapIpcServer;

@@ -1,11 +1,11 @@
 use crate::context::bootstrap::{BootstrapRegistry, ManualPairPending};
 use crate::context::bootstrap_types::{
-    BootstrapGrantPayload, ConnectionStatus, ConnectionVerificationLevel, LiveConnectionRecord,
+    BootstrapGrantPayload, ConnectionVerificationLevel, LiveConnectionRecord,
     MANUAL_PAIR_WINDOW_TTL_MS, ManualPairFingerprint, PendingPairSummary, format_fingerprint_128,
 };
 use crate::context::error::ContextError;
 use crate::context::identity::{
-    ConnectionId, GrantId, WorkspaceId, generate_opaque_id, generate_random_bytes,
+    ConnectionId, WorkspaceId, generate_opaque_id, generate_random_bytes,
 };
 use crate::pty::platform_ipc::{pid_is_descendant_with_start_time, read_linux_process_start_time};
 
@@ -123,6 +123,7 @@ impl BootstrapRegistry {
         Ok(self.record_live_connection(
             &payload,
             pane_id,
+            Some(payload.pane_generation),
             peer_pid,
             level,
             is_single_doc,
@@ -200,92 +201,5 @@ impl BootstrapRegistry {
             .filter(|c| workspace_id.is_none_or(|ws| &c.workspace_id == ws))
             .cloned()
             .collect()
-    }
-
-    pub fn mark_grant_revoked(&mut self, grant_id: &GrantId) {
-        for conn in self.live_connections.values_mut() {
-            if conn.grant_id.as_ref() == Some(grant_id) {
-                conn.status = ConnectionStatus::Revoked;
-            }
-        }
-        for m in self.managed_panes.values_mut() {
-            if m.payload.as_ref().is_some_and(|p| &p.grant_id == grant_id) {
-                m.revoked = true;
-                m.payload = None;
-            }
-        }
-        for rec in self.records.values_mut() {
-            if &rec.payload.grant_id == grant_id {
-                rec.revoked = true;
-            }
-        }
-        for pair in self.manual_pairs.values_mut() {
-            if pair
-                .approved_payload
-                .as_ref()
-                .is_some_and(|p| &p.grant_id == grant_id)
-            {
-                pair.revoked = true;
-                pair.approved_payload = None;
-            }
-        }
-    }
-
-    pub fn revoke_workspace_connections(&mut self, workspace_id: &WorkspaceId) {
-        for conn in self.live_connections.values_mut() {
-            if &conn.workspace_id == workspace_id {
-                conn.status = ConnectionStatus::Revoked;
-            }
-        }
-        for m in self.managed_panes.values_mut() {
-            if m.payload
-                .as_ref()
-                .is_some_and(|p| &p.workspace_id == workspace_id)
-            {
-                m.revoked = true;
-            }
-        }
-        for pair in self.manual_pairs.values_mut() {
-            if pair
-                .approved_payload
-                .as_ref()
-                .is_some_and(|p| &p.workspace_id == workspace_id)
-            {
-                pair.revoked = true;
-                pair.approved_payload = None;
-            }
-        }
-    }
-
-    pub(crate) fn record_live_connection(
-        &mut self,
-        payload: &BootstrapGrantPayload,
-        pane_id: Option<String>,
-        peer_pid: u32,
-        verification_level: ConnectionVerificationLevel,
-        is_single_doc: bool,
-        expires_ms: i64,
-    ) -> LiveConnectionRecord {
-        let rec = LiveConnectionRecord {
-            connection_id: payload.connection_id.clone(),
-            grant_id: Some(payload.grant_id.clone()),
-            principal: payload.principal.clone(),
-            author_label: payload.author_label.clone(),
-            provider: payload.provider.clone(),
-            workspace_id: payload.workspace_id.clone(),
-            thread_id: payload.thread_id.clone(),
-            pane_id,
-            peer_pid,
-            verification_level,
-            status: if is_single_doc {
-                ConnectionStatus::Restricted
-            } else {
-                ConnectionStatus::Authorized
-            },
-            expires_ms,
-        };
-        self.live_connections
-            .insert(payload.connection_id.clone(), rec.clone());
-        rec
     }
 }

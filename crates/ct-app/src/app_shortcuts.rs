@@ -40,6 +40,7 @@ impl CtTerminalApp {
     pub fn force_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_confirm_busy = None;
         self.save_all_sessions_now(cx);
+        self.context_host.unregister_all_managed_panes();
         self.context_host.shutdown();
         self.sysstats_handle.stop();
         self.home_view.update(cx, |home, cx| home.terminate_all(cx));

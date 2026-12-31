@@ -3,8 +3,8 @@ use std::collections::HashMap;
 pub use crate::context::bootstrap_types::{
     BOOTSTRAP_NONCE_TTL_MS, BootstrapGrantPayload, ConnectionStatus, ConnectionVerificationLevel,
     IssueBootstrapInput, IssuedBootstrap, LiveConnectionRecord, MANUAL_PAIR_WINDOW_TTL_MS,
-    ManagedPaneLaunch, ManualPairFingerprint, PendingPairSummary, TypedLaunchRecord,
-    constant_time_eq, format_fingerprint_128,
+    ManagedPaneLaunch, ManualPairFingerprint, PaneGrantOwnership, PendingPairSummary,
+    TypedLaunchRecord, constant_time_eq, format_fingerprint_128,
 };
 use crate::context::digest::sha256_hex;
 use crate::context::error::ContextError;
@@ -46,6 +46,8 @@ pub struct BootstrapRegistry {
     pub(crate) pair_window_open_until_ms: Option<i64>,
     pub(crate) manual_pairs: HashMap<String, ManualPairPending>,
     pub(crate) managed_panes: HashMap<String, ManagedPaneLaunch>,
+    pub(crate) pane_generations: HashMap<String, u64>,
+    pub(crate) pane_grants: HashMap<String, Vec<PaneGrantOwnership>>,
     pub(crate) live_connections: HashMap<ConnectionId, LiveConnectionRecord>,
 }
 
@@ -58,6 +60,8 @@ impl BootstrapRegistry {
             pair_window_open_until_ms: None,
             manual_pairs: HashMap::new(),
             managed_panes: HashMap::new(),
+            pane_generations: HashMap::new(),
+            pane_grants: HashMap::new(),
             live_connections: HashMap::new(),
         }
     }
@@ -157,90 +161,12 @@ impl BootstrapRegistry {
         self.record_live_connection(
             &payload,
             None,
+            Some(payload.pane_generation),
             peer_pid,
             ConnectionVerificationLevel::PaneVerified,
             false,
             expires_ms,
         );
         Ok(payload)
-    }
-
-    pub fn register_managed_pane(&mut self, launch: ManagedPaneLaunch) {
-        self.managed_panes.insert(launch.pane_id.clone(), launch);
-    }
-
-    pub fn revoke_managed_pane(&mut self, pane_id: &str) -> Option<BootstrapGrantPayload> {
-        let payload = if let Some(m) = self.managed_panes.get_mut(pane_id) {
-            m.revoked = true;
-            m.payload.take()
-        } else {
-            None
-        };
-        for conn in self.live_connections.values_mut() {
-            if conn.pane_id.as_deref() == Some(pane_id) {
-                conn.status = ConnectionStatus::Disconnected;
-            }
-        }
-        payload
-    }
-
-    pub fn try_bind_managed_descendant(
-        &mut self,
-        peer_uid: u32,
-        peer_pid: u32,
-        provider_hint: Option<&str>,
-    ) -> Result<Option<BootstrapGrantPayload>, ContextError> {
-        if peer_uid != self.expected_uid {
-            return Err(ContextError::denied("peer uid mismatch"));
-        }
-        let hint_is_agy = provider_hint.is_some_and(|h| h.eq_ignore_ascii_case("agy"));
-        let matched_key = self
-            .managed_panes
-            .iter()
-            .find(|(_, m)| {
-                !m.revoked
-                    && m.payload.is_some()
-                    && pid_is_descendant_with_start_time(peer_pid, m.shell_pid, m.shell_start_time)
-                    && match (provider_hint, m.provider.as_ref()) {
-                        (Some(h), Some(p)) => p.as_str().eq_ignore_ascii_case(h),
-                        _ => true,
-                    }
-            })
-            .map(|(k, _)| k.clone());
-        let Some(key) = matched_key else {
-            return Ok(None);
-        };
-        let Some(m) = self.managed_panes.get_mut(&key) else {
-            return Ok(None);
-        };
-        let pane_is_agy = m.provider.as_ref().is_some_and(|p| p.as_str() == "agy");
-        if (pane_is_agy || hint_is_agy) && !(pane_is_agy && m.is_isolated_server) {
-            return Err(ContextError::denied(
-                "shared agy server requires isolated --no-server or explicit conversation proof",
-            ));
-        }
-        if let Some(prev_pid) = m.claimed_pid
-            && prev_pid != peer_pid
-            && read_linux_process_start_time(prev_pid).is_some()
-        {
-            return Err(ContextError::denied(
-                "managed pane already bound to an active MCP adapter",
-            ));
-        }
-        let Some(payload) = m.payload.clone() else {
-            return Ok(None);
-        };
-        m.claimed_pid = Some(peer_pid);
-        let pane_id = Some(m.pane_id.clone());
-        let expires_ms = m.grant_expires_ms;
-        self.record_live_connection(
-            &payload,
-            pane_id,
-            peer_pid,
-            ConnectionVerificationLevel::PaneVerified,
-            false,
-            expires_ms,
-        );
-        Ok(Some(payload))
     }
 }
