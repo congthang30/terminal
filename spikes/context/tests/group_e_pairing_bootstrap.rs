@@ -200,7 +200,7 @@ fn group_e_pipe_fd_inheritance_and_nofollow_temp_file_channels() {
 #[test]
 fn group_e_manual_pairing_fingerprint_and_unverified_single_doc_grant() {
     let mut store = build_mn_mocap_store();
-    let window = ManualPairingSession::open(store.now_ms, 60_000).expect("open pairing");
+    let window = ManualPairingSession::open(store.now_ms(), 60_000).expect("open pairing");
     let expected_fp = window.public_fingerprint.clone();
 
     let mut server = McpSpikeServer::new(
@@ -241,8 +241,10 @@ fn group_e_manual_pairing_fingerprint_and_unverified_single_doc_grant() {
 
     // Closing the pairing window or binding immediately denies context_pair_info.
     if let Some(w) = server.config.pairing_window.as_mut() {
-        assert!(w.verify_user_confirm(&expected_fp, server.store.now_ms));
-        assert!(!w.verify_user_confirm("00000000-00000000-00000000-00000000", server.store.now_ms));
+        assert!(w.verify_user_confirm(&expected_fp, server.store.now_ms()));
+        assert!(
+            !w.verify_user_confirm("00000000-00000000-00000000-00000000", server.store.now_ms())
+        );
         w.close();
     }
     let closed_pair = server
@@ -275,10 +277,11 @@ fn group_e_manual_pairing_fingerprint_and_unverified_single_doc_grant() {
         can_read_list: true,
         can_read_metadata: true,
         can_read_body: true,
+        can_supersede_any: false,
         writable_kinds: BTreeSet::new(),
         single_doc_ref: Some(single_ref.clone()),
         single_doc_consumed: false,
-        expires_ms: store.now_ms + 60_000,
+        expires_ms: store.now_ms() + 60_000,
         revoked: false,
     });
 

@@ -3,8 +3,8 @@ use serde_json::Value;
 use crate::digest::canonical_json_digest;
 use crate::store::{CursorToken, OracleStore, SearchOutput, SearchQuery, StoredEntry};
 use crate::types::{
-    ConnectionGrant, ContextRef, ContractError, DEFAULT_SEARCH_LIMIT, EntryMeta, ErrorCode,
-    Freshness, Lifecycle, MAX_SEARCH_LIMIT, ProofLevel, Resolution,
+    CURSOR_TTL_MS, ConnectionGrant, ContextRef, ContractError, DEFAULT_SEARCH_LIMIT, EntryMeta,
+    ErrorCode, Freshness, Lifecycle, MAX_SEARCH_LIMIT, ProofLevel, Resolution,
 };
 
 impl OracleStore {
@@ -60,11 +60,13 @@ impl OracleStore {
         filter_digest: String,
         reference: Option<ContextRef>,
     ) -> Result<String, ContractError> {
+        self.prune_expired_cursors();
         let (store_epoch, policy_epoch) = self
             .workspaces
             .get(&grant.workspace_id)
             .map(|ws| (ws.store_epoch.clone(), ws.policy_epoch))
             .ok_or_else(|| ContractError::fatal(ErrorCode::Denied))?;
+        let expires_ms = self.now_ms().saturating_add(CURSOR_TTL_MS);
         let id = self.next_entity_id("cur");
         self.cursors.insert(
             id.clone(),
@@ -79,6 +81,7 @@ impl OracleStore {
                 offset,
                 filter_digest,
                 reference,
+                expires_ms,
             },
         );
         Ok(id)
@@ -187,6 +190,7 @@ impl OracleStore {
             && tok.principal == grant.principal
             && tok.thread_id == grant.thread_id
             && tok.watermark == watermark
+            && self.now_ms() <= tok.expires_ms
     }
 
     fn collect_visible_matches(

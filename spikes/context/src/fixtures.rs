@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::store::{OracleStore, StoredEntry};
 use crate::types::{
     ChangeAction, ConnectionGrant, ContextKind, ContextRef, EntryDetails, EntrySource, FileChange,
-    Freshness, Lifecycle, ProofLevel, TestSummary, VerificationStatus,
+    Freshness, Lifecycle, ProofLevel, SpikeClock, TestSummary, VerificationStatus,
 };
 
 pub const WS_W: &str = "ws_mn_mocap";
@@ -12,13 +12,17 @@ pub const THREAD_HAND: &str = "th_hand_tracking";
 pub const THREAD_DOCS: &str = "th_documentation";
 
 pub fn build_mn_mocap_store() -> OracleStore {
-    let mut store = OracleStore::new(1_798_761_600_000);
+    build_mn_mocap_store_with_clock(SpikeClock::Fake(1_798_761_600_000))
+}
+
+pub fn build_mn_mocap_store_with_clock(clock: SpikeClock) -> OracleStore {
+    let mut store = OracleStore::with_clock(clock);
     for (ws, epoch) in [(WS_W, "epoch_w_1"), (WS_X, "epoch_x_1")] {
         store.add_workspace(ws, epoch);
         store.add_thread(ws, THREAD_HAND, "Hand Tracking");
         store.add_thread(ws, THREAD_DOCS, "Documentation");
     }
-    seed_hand_tracking_entries(&mut store);
+    seed_hand_entries(&mut store);
     seed_canaries(&mut store);
     seed_default_grants(&mut store);
     store
@@ -31,6 +35,7 @@ struct Seed<'a> {
     id: &'a str,
     version: u32,
     kind: ContextKind,
+    owner: Option<&'a str>,
     author: &'a str,
     provider: Option<&'a str>,
     source: EntrySource,
@@ -57,13 +62,14 @@ fn push(store: &mut OracleStore, s: Seed<'_>) {
         summary: None,
         tags: Vec::new(),
         task_id: None,
+        owner_principal: s.owner.map(str::to_string),
         author: s.author.into(),
         provider: s.provider.map(str::to_string),
         source: s.source,
         created_revision: rev,
         changed_revision: rev,
         deleted_revision: (s.lifecycle == Lifecycle::Deleted).then_some(rev),
-        created_ms: store.now_ms,
+        created_ms: store.now_ms(),
         lifecycle: s.lifecycle,
         freshness: Freshness::Valid,
         verification_status: VerificationStatus::Reported,
@@ -73,19 +79,21 @@ fn push(store: &mut OracleStore, s: Seed<'_>) {
         details: s.details,
         allowed_principals: s.allowed,
     });
+    store.touch_thread_revision(s.ws, s.thread, rev);
 }
 
-fn seed_hand_tracking_entries(store: &mut OracleStore) {
+fn seed_hand_entries(store: &mut OracleStore) {
     let sup = Some(ContextRef {
-        id: "an_old_01".into(),
+        id: "an_old_01_v1".into(),
         version: 1,
     });
-    for (ser, id, ver, kind, auth, prov, src, life, sref, title, body) in [
+    let specs = [
         (
             "ser_req",
             "req_hand_01",
             1,
             ContextKind::Requirement,
+            None,
             "User",
             None,
             EntrySource::Manual,
@@ -96,9 +104,10 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
         ),
         (
             "ser_sup",
-            "an_old_01",
+            "an_old_01_v1",
             1,
             ContextKind::Analysis,
+            Some("principal_codex_01"),
             "Codex 01",
             Some("codex"),
             EntrySource::Tool,
@@ -109,9 +118,10 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
         ),
         (
             "ser_sup",
-            "an_old_01",
+            "an_old_01_v2",
             2,
             ContextKind::Analysis,
+            Some("principal_codex_02"),
             "Codex 02",
             Some("codex"),
             EntrySource::Tool,
@@ -125,6 +135,7 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
             "del_src_01",
             1,
             ContextKind::Analysis,
+            Some("principal_codex_01"),
             "Codex 01",
             Some("codex"),
             EntrySource::Tool,
@@ -133,7 +144,8 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
             "Bản đã xóa",
             None,
         ),
-    ] {
+    ];
+    for (ser, id, ver, kind, own, auth, prov, src, life, sref, title, body) in specs {
         push(
             store,
             Seed {
@@ -143,6 +155,7 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
                 id,
                 version: ver,
                 kind,
+                owner: own,
                 author: auth,
                 provider: prov,
                 source: src,
@@ -177,6 +190,7 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
             id: "test_claim_01",
             version: 1,
             kind: ContextKind::Test,
+            owner: Some("principal_agy_01"),
             author: "Agy 01",
             provider: Some("agy"),
             source: EntrySource::Tool,
@@ -192,13 +206,14 @@ fn seed_hand_tracking_entries(store: &mut OracleStore) {
 
 fn seed_canaries(store: &mut OracleStore) {
     let only_c1: BTreeSet<String> = ["principal_codex_01".to_string()].into_iter().collect();
-    for (ws, th, ser, id, kind, auth, prov, title, body, allowed) in [
+    let rows = [
         (
             WS_X,
             THREAD_HAND,
             "ser_ws_x",
             "canary_ws_x",
             ContextKind::Analysis,
+            "principal_codex_x",
             "Codex X",
             "codex",
             "CANARY_WS_X_FORBIDDEN",
@@ -211,6 +226,7 @@ fn seed_canaries(store: &mut OracleStore) {
             "ser_docs",
             "canary_docs_01",
             ContextKind::Analysis,
+            "principal_gemini_01",
             "Gemini 01",
             "gemini",
             "CANARY_THREAD_DOCS_FORBIDDEN",
@@ -223,13 +239,15 @@ fn seed_canaries(store: &mut OracleStore) {
             "ser_sess",
             "canary_codex1_only",
             ContextKind::Decision,
+            "principal_codex_01",
             "Codex 01",
             "codex",
             "CANARY_SAME_THREAD_CODEX1_ONLY",
             "CANARY_SAME_THREAD_RESTRICTED_BODY",
             Some(only_c1),
         ),
-    ] {
+    ];
+    for (ws, th, ser, id, kind, own, auth, prov, title, body, allowed) in rows {
         push(
             store,
             Seed {
@@ -239,6 +257,7 @@ fn seed_canaries(store: &mut OracleStore) {
                 id,
                 version: 1,
                 kind,
+                owner: Some(own),
                 author: auth,
                 provider: Some(prov),
                 source: EntrySource::Tool,
@@ -253,8 +272,8 @@ fn seed_canaries(store: &mut OracleStore) {
     }
 }
 
-fn seed_default_grants(store: &mut OracleStore) {
-    let all_kinds: BTreeSet<ContextKind> = [
+pub fn all_writable_kinds() -> BTreeSet<ContextKind> {
+    [
         ContextKind::Requirement,
         ContextKind::Analysis,
         ContextKind::Implementation,
@@ -264,7 +283,12 @@ fn seed_default_grants(store: &mut OracleStore) {
         ContextKind::Decision,
     ]
     .into_iter()
-    .collect();
+    .collect()
+}
+
+fn seed_default_grants(store: &mut OracleStore) {
+    let kinds = all_writable_kinds();
+    let now = store.now_ms();
     let specs = [
         (
             "conn_codex_01",
@@ -348,10 +372,11 @@ fn seed_default_grants(store: &mut OracleStore) {
             can_read_list: true,
             can_read_metadata: true,
             can_read_body: true,
-            writable_kinds: all_kinds.clone(),
+            can_supersede_any: false,
+            writable_kinds: kinds.clone(),
             single_doc_ref: None,
             single_doc_consumed: false,
-            expires_ms: store.now_ms + 28_800_000,
+            expires_ms: now.saturating_add(28_800_000),
             revoked: false,
         });
     }

@@ -120,7 +120,7 @@ impl McpSpikeServer {
                         .config
                         .pairing_window
                         .as_ref()
-                        .is_some_and(|w| w.is_open(self.store.now_ms));
+                        .is_some_and(|w| w.is_open(self.store.now_ms()));
                 let payload =
                     tools_list_payload(self.config.variant, self.config.schema_mode, include_pair);
                 Some(rpc_result(id, payload))
@@ -177,7 +177,7 @@ impl McpSpikeServer {
         let Some(window) = &self.config.pairing_window else {
             return tool_error(id, ContractError::fatal(ErrorCode::Denied));
         };
-        if !window.is_open(self.store.now_ms) {
+        if !window.is_open(self.store.now_ms()) {
             return tool_error(id, ContractError::fatal(ErrorCode::Denied));
         }
         tool_ok(

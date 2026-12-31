@@ -13,6 +13,31 @@ pub const MAX_DETAILS_BYTES: usize = 4_096;
 pub const DEFAULT_SEARCH_LIMIT: usize = 5;
 pub const MAX_SEARCH_LIMIT: usize = 20;
 pub const DUPLICATE_WINDOW_MS: u64 = 300_000;
+pub const CURSOR_TTL_MS: u64 = 300_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpikeClock {
+    Fake(u64),
+    System,
+}
+
+impl SpikeClock {
+    pub fn now_ms(&self) -> u64 {
+        match self {
+            Self::Fake(ts) => *ts,
+            Self::System => std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+        }
+    }
+
+    pub fn advance_ms(&mut self, delta: u64) {
+        if let Self::Fake(ts) = self {
+            *ts = ts.saturating_add(delta);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -225,6 +250,7 @@ pub struct ConnectionGrant {
     pub can_read_list: bool,
     pub can_read_metadata: bool,
     pub can_read_body: bool,
+    pub can_supersede_any: bool,
     pub writable_kinds: BTreeSet<ContextKind>,
     pub single_doc_ref: Option<ContextRef>,
     pub single_doc_consumed: bool,

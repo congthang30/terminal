@@ -159,8 +159,9 @@ fn group_d_shared_server_multiplex_fork_resume_and_pid_generation_fail_closed() 
     assert_eq!(fork_err.code, ErrorCode::Unbound);
 
     // 3. Resume with expired grant or mismatched alias cannot inherit old grant.
+    let now = store.now_ms();
     if let Some(grant) = store.grants.get_mut("conn_claude_01") {
-        grant.expires_ms = store.now_ms - 1;
+        grant.expires_ms = now - 1;
     }
     let resume_err = store
         .search(

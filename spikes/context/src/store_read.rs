@@ -17,6 +17,23 @@ impl OracleStore {
         connection_id: &str,
         req: &ReadRequest,
     ) -> Result<ReadOutput, ContractError> {
+        self.read_with_mode(connection_id, req, false)
+    }
+
+    pub fn read_historical(
+        &mut self,
+        connection_id: &str,
+        req: &ReadRequest,
+    ) -> Result<ReadOutput, ContractError> {
+        self.read_with_mode(connection_id, req, true)
+    }
+
+    fn read_with_mode(
+        &mut self,
+        connection_id: &str,
+        req: &ReadRequest,
+        allow_historical: bool,
+    ) -> Result<ReadOutput, ContractError> {
         let grant = self.active_grant(connection_id)?;
         check_read_permission(&grant, req)?;
         let watermark = self.workspace_revision(&grant.workspace_id)?;
@@ -26,8 +43,11 @@ impl OracleStore {
             .filter(|e| entry_visible_to(&grant, e))
             .ok_or_else(|| ContractError::fatal(ErrorCode::NotFound))?
             .clone();
-        check_readable_lifecycle(entry.lifecycle)?;
+        check_readable_lifecycle(entry.lifecycle, allow_historical)?;
         let freshness = self.evaluate_freshness(&entry);
+        if !allow_historical && freshness == Freshness::Stale {
+            return Err(ContractError::retryable(ErrorCode::StaleVersion));
+        }
         let body_full = entry
             .body
             .as_deref()
@@ -143,10 +163,14 @@ fn check_read_permission(grant: &ConnectionGrant, req: &ReadRequest) -> Result<(
     Ok(())
 }
 
-fn check_readable_lifecycle(lifecycle: Lifecycle) -> Result<(), ContractError> {
+fn check_readable_lifecycle(
+    lifecycle: Lifecycle,
+    allow_historical: bool,
+) -> Result<(), ContractError> {
     match lifecycle {
         Lifecycle::Effective => Ok(()),
         Lifecycle::Deleted => Err(ContractError::fatal(ErrorCode::Gone)),
+        Lifecycle::Superseded if allow_historical => Ok(()),
         Lifecycle::Superseded => Err(ContractError::retryable(ErrorCode::StaleVersion)),
     }
 }

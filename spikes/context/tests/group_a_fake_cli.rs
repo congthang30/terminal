@@ -244,9 +244,20 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
         .expect("Agy publishes fix F superseding I");
     assert_eq!(f_pub.reference.version, 2);
 
-    // Review V targeting superseded I v1 is now Stale!
-    let v_after = store
+    // Review V targeting superseded I v1 is now Stale: actionable read fails, historical read sees Stale!
+    let v_actionable = store
         .read(
+            "conn_agy_01",
+            &ReadRequest {
+                reference: v_pub.reference.clone(),
+                bytes: None,
+                cursor: None,
+            },
+        )
+        .expect_err("stale V blocked on actionable read");
+    assert_eq!(v_actionable.code, ErrorCode::StaleVersion);
+    let v_after = store
+        .read_historical(
             "conn_agy_01",
             &ReadRequest {
                 reference: v_pub.reference,
@@ -254,7 +265,7 @@ fn group_a_full_mn_mocap_flow_r_a_i_v_f_and_zero_leak() {
                 cursor: None,
             },
         )
-        .expect("Read V after I superseded");
+        .expect("Historical read of V shows Stale");
     assert_eq!(v_after.meta.freshness, Freshness::Stale);
 }
 
