@@ -94,10 +94,10 @@ impl AdapterSession {
     }
 
     fn handle_search(&mut self, args: Value) -> Result<Value, ContextError> {
-        let parsed = parse_search_args(args)?;
         let Some(ctx) = self.bound.as_ref() else {
             return Err(ContextError::unbound("connection not bound"));
         };
+        let parsed = parse_search_args(args)?;
         let out = ctx
             .store
             .search(&ctx.actor, &ctx.payload.thread_id, parsed)?;
@@ -118,8 +118,8 @@ impl AdapterSession {
             return Err(ContextError::unbound("connection not bound"));
         };
         let parsed = parse_publish_args(ctx.payload.thread_id.clone(), args)?;
-        let op = match &self.stable_op_key {
-            Some(k) => OperationIdentity::host_op(k.clone()),
+        let op = match self.stable_op_key.take() {
+            Some(k) => OperationIdentity::host_op(k),
             None => OperationIdentity::mint_local()?,
         };
         let started = Instant::now();

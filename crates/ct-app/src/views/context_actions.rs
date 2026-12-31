@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use ct_core::context::{
-    AgentTask, EntryMeta, EntryRef, EntryVersionSummary, GrantBinding, ProviderId, ReadInput,
-    ReadOutput, SearchInput, ThreadId, ThreadRecord, WorkspaceId,
+    AgentTask, EntryMeta, GrantBinding, ProviderId, SearchInput, ThreadId, ThreadRecord,
+    WorkspaceId,
 };
 use gpui::Context;
 
@@ -26,30 +26,57 @@ impl ContextPanelView {
         self.generation = self.generation.wrapping_add(1);
         self.error_notice = None;
         self.notify_saved_state(cx);
+        let name = self.workspace_name.clone();
+        let root = self.workspace_root.clone();
         if !next {
-            let ws_pair = self.workspace_id.clone().zip(self.db_path.clone());
             self.threads.clear();
             self.entries.clear();
             self.selected_entry = None;
+            self.thread_summary_text = None;
             self.series_history.clear();
+            self.pending_delete_id = None;
             self.grants.clear();
+            self.tasks.clear();
+            self.workspace_id = None;
+            self.db_path = None;
+            self.current_revision = 0;
             self.status_notice = Some("Shared Context disabled; active grants revoked.".into());
-            if let Some((ws_id, path)) = ws_pair {
-                cx.background_executor()
-                    .spawn(async move {
-                        if let Ok(mut store) = Self::open_existing_store(&ws_id, &path)
-                            && let Err(err) = store.set_workspace_enabled(false)
-                        {
-                            tracing::warn!(error = %err, "disable shared context failed");
-                        }
-                    })
-                    .detach();
-            }
+            cx.background_executor()
+                .spawn(async move {
+                    if let Ok((_ws, _p, mut store)) = Self::open_store_for_workspace(&name, &root)
+                        && let Err(err) = store.set_workspace_enabled(false)
+                    {
+                        tracing::warn!(error = %err, "disable shared context failed");
+                    }
+                })
+                .detach();
             cx.notify();
             return;
         }
+        let gen_id = self.generation;
         self.status_notice = Some("Enabling workspace Shared Context...".into());
-        self.refresh_workspace_async(cx);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let (_ws, _p, mut store) = Self::open_store_for_workspace(&name, &root)?;
+                    store.set_workspace_enabled(true).map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.generation != gen_id || !v.is_enabled {
+                    return;
+                }
+                match res {
+                    Ok(_) => v.refresh_workspace_async(cx),
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "enable shared context callback dropped");
+            }
+        })
+        .detach();
         cx.notify();
     }
 
@@ -57,6 +84,7 @@ impl ContextPanelView {
         if !self.is_enabled {
             return;
         }
+        self.generation = self.generation.wrapping_add(1);
         self.is_loading = true;
         let gen_id = self.generation;
         let name = self.workspace_name.clone();
@@ -75,13 +103,7 @@ impl ContextPanelView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let (ws_id, db_path, mut store) = Self::open_store_for_workspace(&name, &root)?;
-                    let ws_state = store.workspace_state().map_err(|e| e.to_string())?;
-                    if !ws_state.enabled {
-                        let _ = store
-                            .set_workspace_enabled(true)
-                            .map_err(|e| e.to_string())?;
-                    }
+                    let (ws_id, db_path, store) = Self::open_store_for_workspace(&name, &root)?;
                     let threads = store
                         .list_threads(show_archived)
                         .map_err(|e| e.to_string())?;
@@ -236,58 +258,6 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "archive thread callback dropped");
-            }
-        })
-        .detach();
-    }
-
-    pub fn load_entry_preview_async(&mut self, entry_ref: EntryRef, cx: &mut Context<Self>) {
-        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
-            return;
-        };
-        let Some(tid) = self.selected_thread_id.clone() else {
-            return;
-        };
-        let gen_id = self.generation;
-        let actor = self.human_actor();
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    let read = store
-                        .read_historical(
-                            &actor,
-                            ReadInput {
-                                thread_id: tid.clone(),
-                                entry_ref: entry_ref.clone(),
-                                bytes: Some(8192),
-                                cursor: None,
-                            },
-                        )
-                        .map_err(|e| e.to_string())?;
-                    let hist = store
-                        .list_series_history(&actor, &tid, &entry_ref.id)
-                        .map_err(|e| e.to_string())?;
-                    Ok::<(ReadOutput, Vec<EntryVersionSummary>), String>((read, hist))
-                })
-                .await;
-            if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
-                    return;
-                }
-                match res {
-                    Ok((read, hist)) => {
-                        v.selected_entry = Some(read);
-                        v.series_history = hist;
-                        v.pending_delete_id = None;
-                        v.error_notice = None;
-                    }
-                    Err(msg) => v.error_notice = Some(msg),
-                }
-                cx.notify();
-            }) {
-                tracing::debug!(error = %err, "preview load dropped");
             }
         })
         .detach();

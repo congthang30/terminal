@@ -3,7 +3,9 @@ use rusqlite::TransactionBehavior;
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::handoff::{AgentTask, TaskStatus};
 use crate::context::policy::Actor;
+use crate::context::search_fts::invalidate_summary_cache_tx;
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
+use crate::context::store_grants::verify_actor_scope;
 use crate::context::store_handoff_ops::validate_active_fencing;
 use crate::context::store_handoff_row::{load_task_by_id, record_task_event_tx};
 
@@ -21,6 +23,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
+        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
         validate_active_fencing(&task, actor, fencing_token, now_ms)?;
         if !task.status.can_transition_to(TaskStatus::Completed) {
             return Err(ContextError::conflict("task must be working to complete"));
@@ -58,6 +61,7 @@ impl ContextStore {
             task_id,
             "task_completed",
         )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)
@@ -124,6 +128,13 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
+        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
+        if !actor.is_human()
+            && task.source_principal != actor.principal()
+            && task.target_principal != actor.principal()
+        {
+            return Err(ContextError::denied("actor cannot cancel this task"));
+        }
         if task.revision != expected_revision
             || !task.status.can_transition_to(TaskStatus::Cancelled)
         {
@@ -154,6 +165,7 @@ impl ContextStore {
             now_ms,
             rev,
         )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)
@@ -174,6 +186,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
+        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
         if task.status != from || task.revision != expected_revision || !from.can_transition_to(to)
         {
             return Err(ContextError::conflict("task transition conflict"));
@@ -204,6 +217,7 @@ impl ContextStore {
             task_id,
             to.as_str(),
         )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)

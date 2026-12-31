@@ -18,7 +18,9 @@ impl ContextStore {
         let now_ms = self.now_ms();
         let (_ws, grant) = verify_actor_scope(&self.conn, actor, thread_id, now_ms, false)?;
         if let Some(ref g) = grant
-            && (!g.scope.can_read_list || !g.scope.can_read_metadata)
+            && (!g.scope.can_read_list
+                || !g.scope.can_read_metadata
+                || g.scope.single_doc_ref.is_some())
         {
             return Err(ContextError::denied("grant lacks summary read capability"));
         }
@@ -37,7 +39,7 @@ impl ContextStore {
         }
         let mut summary =
             self.build_summary_from_rows(actor, thread_id, thread_title, through_revision)?;
-        self.append_snapshot_and_task_signals(thread_id, &mut summary)?;
+        self.append_snapshot_and_task_signals(actor, thread_id, &mut summary)?;
         if actor.is_human() {
             self.store_cached_summary(&summary, now_ms)?;
         }
@@ -155,6 +157,7 @@ impl ContextStore {
 
     fn append_snapshot_and_task_signals(
         &self,
+        actor: &Actor,
         thread_id: &ThreadId,
         summary: &mut ThreadSummary,
     ) -> Result<(), ContextError> {
@@ -172,6 +175,12 @@ impl ContextStore {
         }
         summary.snapshot_verified_files = snap_files.into_iter().collect();
         for task in self.list_tasks(thread_id)?.into_iter().take(50) {
+            if !actor.is_human()
+                && task.target_principal != actor.principal()
+                && task.source_principal != actor.principal()
+            {
+                continue;
+            }
             match task.status {
                 TaskStatus::Blocked | TaskStatus::Disputed => summary.blockers.push(format!(
                     "{} ({}) -> {}",

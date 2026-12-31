@@ -209,9 +209,6 @@ pub(crate) fn validate_parents_tx(
                 },
             )
             .map_err(|_| ContextError::not_found("parent entry not found"))?;
-        if row.0 != parent.version {
-            return Err(ContextError::stale_version("parent version mismatch"));
-        }
         let lc = Lifecycle::parse_str(&row.1)?;
         let kind = EntryKind::parse_str(&row.2)?;
         let stored_fresh = Freshness::parse_str(&row.3)?;
@@ -222,6 +219,9 @@ pub(crate) fn validate_parents_tx(
             .map_err(|_| ContextError::incompatible("corrupt parent metadata"))?;
         if !is_visible_to_actor(meta.audience_principals.as_deref(), actor) {
             return Err(ContextError::not_found("parent entry not found"));
+        }
+        if row.0 != parent.version {
+            return Err(ContextError::stale_version("parent version mismatch"));
         }
         if lc != Lifecycle::Effective {
             return Err(ContextError::stale_version("parent entry is not effective"));

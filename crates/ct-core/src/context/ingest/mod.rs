@@ -124,19 +124,15 @@ pub fn build_provider_event_key(
     turn: &str,
     ordinal: u32,
 ) -> Result<OperationKey, ContextError> {
-    let raw = format!("{provider}_{conv}_{turn}_{ordinal}");
-    let sanitized: String = raw
+    let prov: String = provider
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(80)
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(16)
         .collect();
-    OperationKey::parse(sanitized)
+    let digest = crate::context::digest::sha256_hex(
+        format!("{provider}|{conv}|{turn}|{ordinal}").as_bytes(),
+    );
+    OperationKey::parse(format!("evt_{prov}_{}", &digest[..48]))
 }
 
 pub fn validate_candidate_body(text: Option<&str>) -> Result<String, IngestRejectReason> {

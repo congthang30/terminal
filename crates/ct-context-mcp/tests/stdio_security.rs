@@ -95,7 +95,7 @@ fn protocol_guards_manual_pairing_secret_blocking_and_oversized_frame() {
         .expect("fp");
     assert_eq!(fp.len(), 35);
 
-    let bad_arg = send_rpc(
+    let unbound_call = send_rpc(
         &mut stdin,
         &mut stdout,
         json!({
@@ -103,12 +103,12 @@ fn protocol_guards_manual_pairing_secret_blocking_and_oversized_frame() {
             "params":{"name":"context_search","arguments":{"request_id":"forbidden"}}
         }),
     );
-    assert_eq!(bad_arg["result"]["isError"], true);
+    assert_eq!(unbound_call["result"]["isError"], true);
     assert!(
-        bad_arg["result"]["content"][0]["text"]
+        unbound_call["result"]["content"][0]["text"]
             .as_str()
             .expect("t")
-            .contains("INVALID")
+            .contains("UNBOUND")
     );
 
     drop(stdin);

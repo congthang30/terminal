@@ -61,9 +61,19 @@ fn hex_nibble(v: u8) -> char {
 
 macro_rules! define_id_type {
     ($name:ident, $label:expr, $prefix:expr, $bytes:expr) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
         #[serde(transparent)]
         pub struct $name(String);
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                let raw = String::deserialize(deserializer)?;
+                Self::parse(raw).map_err(serde::de::Error::custom)
+            }
+        }
 
         impl $name {
             pub fn parse(raw: impl Into<String>) -> Result<Self, ContextError> {

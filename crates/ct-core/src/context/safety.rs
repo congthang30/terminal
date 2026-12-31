@@ -67,8 +67,9 @@ pub fn check_no_secrets(text: &str) -> Result<(), ContextError> {
     }
     let lower = text.to_ascii_lowercase();
     for marker in SECRET_ASSIGNMENTS {
-        if let Some(pos) = lower.find(marker) {
-            let after = &lower[pos + marker.len()..];
+        let mut rest = lower.as_str();
+        while let Some(pos) = rest.find(marker) {
+            let after = &rest[pos + marker.len()..];
             let token_len = after
                 .bytes()
                 .take_while(|b| !b.is_ascii_whitespace() && *b != b'"' && *b != b'\'')
@@ -78,6 +79,7 @@ pub fn check_no_secrets(text: &str) -> Result<(), ContextError> {
                     "sensitive credential assignment blocked",
                 ));
             }
+            rest = after;
         }
     }
     Ok(())
@@ -133,6 +135,7 @@ pub fn validate_body(body: &str) -> Result<String, ContextError> {
     }
     check_no_secrets(body)?;
     let clean = sanitize_plain_text(body);
+    check_no_secrets(&clean)?;
     if clean.trim().is_empty() {
         return Err(ContextError::invalid("body cannot be empty"));
     }
@@ -149,6 +152,7 @@ pub fn validate_optional_text(
     };
     check_no_secrets(raw)?;
     let clean = sanitize_plain_text(raw).trim().to_string();
+    check_no_secrets(&clean)?;
     if clean.is_empty() {
         return Err(ContextError::invalid(format!("{label} cannot be empty")));
     }
@@ -169,6 +173,7 @@ pub fn validate_tags(tags: &[String]) -> Result<Vec<String>, ContextError> {
     for tag in tags {
         check_no_secrets(tag)?;
         let clean = sanitize_plain_text(tag).trim().to_string();
+        check_no_secrets(&clean)?;
         if clean.is_empty() || clean.chars().count() > MAX_TAG_CHARS {
             return Err(ContextError::invalid("invalid tag length"));
         }
@@ -185,13 +190,30 @@ pub fn validate_safe_rel_path(path: &str) -> Result<String, ContextError> {
     if clean.is_empty() || clean.chars().count() > MAX_ITEM_CHARS {
         return Err(ContextError::invalid("invalid relative path length"));
     }
-    if clean.starts_with('/') || clean.starts_with('\\') || clean.contains('\0') {
+    let bytes = clean.as_bytes();
+    if clean.starts_with('/')
+        || clean.starts_with('\\')
+        || clean.contains('\0')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+    {
         return Err(ContextError::invalid("absolute or null path rejected"));
     }
-    if clean.split(['/', '\\']).any(|seg| seg == "..") {
+    let normalized = clean.replace('\\', "/");
+    if normalized.split('/').any(|seg| seg == "..") {
         return Err(ContextError::invalid("path traversal rejected"));
     }
-    let lower = clean.to_ascii_lowercase();
+    let lower = normalized.to_ascii_lowercase();
+    for seg in lower.split('/') {
+        if seg == ".env"
+            || seg.starts_with(".env.")
+            || seg == "id_rsa"
+            || seg.starts_with("id_rsa.")
+            || seg == "id_ed25519"
+            || seg.starts_with("id_ed25519.")
+        {
+            return Err(ContextError::secret_blocked("sensitive file path blocked"));
+        }
+    }
     for denied in SENSITIVE_PATH_FRAGMENTS {
         if lower == *denied || lower.ends_with(denied) || lower.contains(&format!("/{denied}")) {
             return Err(ContextError::secret_blocked("sensitive file path blocked"));

@@ -14,16 +14,19 @@ pub fn build_tools_list(include_pair_info: bool, inline_schema: bool) -> Value {
             "name": "context_search",
             "description": DESC_SEARCH,
             "inputSchema": search_input_schema(inline_schema),
+            "outputSchema": search_output_schema(),
         }),
         json!({
             "name": "context_read",
             "description": DESC_READ,
             "inputSchema": read_input_schema(inline_schema),
+            "outputSchema": read_output_schema(),
         }),
         json!({
             "name": "context_publish",
             "description": DESC_PUBLISH,
             "inputSchema": publish_input_schema(inline_schema),
+            "outputSchema": publish_output_schema(),
         }),
     ];
     if include_pair_info {
@@ -200,4 +203,46 @@ fn publish_input_schema(inline: bool) -> Value {
             "required": ["kind", "body"]
         })
     }
+}
+
+fn search_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "resolution": {"enum": ["unique", "ambiguous", "empty", "list"]},
+            "items": {"type": "array"},
+            "watermark": {"type": "integer"},
+            "next": {"type": "string", "minLength": 1, "maxLength": 256}
+        },
+        "required": ["resolution", "items", "watermark"]
+    })
+}
+
+fn read_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "meta": {"type": "object"},
+            "body": {"type": "string"},
+            "details": details_schema(),
+            "truncated": {"type": "boolean"},
+            "next": {"type": "string", "minLength": 1, "maxLength": 256}
+        },
+        "required": ["meta", "body", "truncated"]
+    })
+}
+
+fn publish_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "ref": ref_schema(),
+            "committed_revision": {"type": "integer"},
+            "replayed": {"type": "boolean"}
+        },
+        "required": ["ref", "committed_revision", "replayed"]
+    })
 }

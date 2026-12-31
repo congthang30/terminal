@@ -1,8 +1,40 @@
 use crate::context::entry::{
     EntryKind, EntryMeta, EntryRef, Freshness, SearchResolution, StoredEntryMetadata,
 };
+use crate::context::error::ContextError;
+use crate::context::policy::GrantBinding;
 use crate::context::search_norm::fold_vietnamese_search;
-use crate::context::store_search::{MAX_SEARCH_RESPONSE_BYTES, SearchInput};
+use crate::context::store_search::{
+    DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, MAX_SEARCH_RESPONSE_BYTES, SearchInput,
+};
+
+pub(crate) fn validate_search_limit(limit: Option<usize>) -> Result<usize, ContextError> {
+    let val = limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
+    if !(1..=MAX_SEARCH_LIMIT).contains(&val) {
+        return Err(ContextError::invalid("limit must be between 1 and 20"));
+    }
+    Ok(val)
+}
+
+pub(crate) fn check_search_capabilities(
+    grant: &GrantBinding,
+    input: &SearchInput,
+) -> Result<(), ContextError> {
+    if !grant.scope.can_read_list {
+        return Err(ContextError::denied("grant lacks read:list capability"));
+    }
+    if input.query.as_deref().is_some_and(|q| !q.trim().is_empty()) && !grant.scope.can_read_body {
+        return Err(ContextError::denied(
+            "grant lacks read:body capability for text query",
+        ));
+    }
+    if (input.task_id.is_some() || input.related_to.is_some()) && !grant.scope.can_read_metadata {
+        return Err(ContextError::denied(
+            "grant lacks read:metadata capability for metadata filter",
+        ));
+    }
+    Ok(())
+}
 
 pub(crate) fn matches_search_filters(
     input: &SearchInput,

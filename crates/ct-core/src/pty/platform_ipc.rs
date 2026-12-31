@@ -12,7 +12,8 @@ pub fn unix_peer_credentials(stream: &UnixStream) -> io::Result<(u32, u32)> {
         uid: 0,
         gid: 0,
     };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let expected_len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let mut len = expected_len;
     // SAFETY: `cred` and `len` are valid stack pointers matching `SO_PEERCRED` on Linux.
     let rc = unsafe {
         libc::getsockopt(
@@ -25,6 +26,12 @@ pub fn unix_peer_credentials(stream: &UnixStream) -> io::Result<(u32, u32)> {
     };
     if rc != 0 {
         return Err(io::Error::last_os_error());
+    }
+    if len != expected_len || cred.pid <= 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid SO_PEERCRED payload",
+        ));
     }
     let pid = u32::try_from(cred.pid)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid peer pid"))?;
@@ -94,26 +101,41 @@ pub fn create_inheritable_secret_pipe(secret: &[u8]) -> io::Result<(OwnedFd, i32
     use std::io::Write;
 
     let mut fds = [0i32; 2];
+    #[cfg(target_os = "linux")]
+    // SAFETY: `fds` is a valid 2-element array for `libc::pipe2` with atomic O_CLOEXEC.
+    let pipe_rc = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+    #[cfg(not(target_os = "linux"))]
     // SAFETY: `fds` is a valid 2-element array for `libc::pipe`.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+    let pipe_rc = unsafe { libc::pipe(fds.as_mut_ptr()) };
+    if pipe_rc != 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: `fds[0]` and `fds[1]` are fresh file descriptors created by `pipe`.
+    // SAFETY: `fds[0]` and `fds[1]` are fresh file descriptors created by pipe/pipe2.
     let read_fd = unsafe { OwnedFd::from_raw_fd(fds[0]) };
     // SAFETY: `fds[1]` is owned exclusively by `writer`.
     let mut writer = unsafe { std::fs::File::from_raw_fd(fds[1]) };
-    // SAFETY: `fds[1]` is valid; setting FD_CLOEXEC prevents child processes from keeping write end.
-    let _ = unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
-    // SAFETY: `fds[0]` is valid; clearing FD_CLOEXEC allows direct child to inherit read end only.
-    let _ = unsafe { libc::fcntl(read_fd.as_raw_fd(), libc::F_SETFD, 0) };
+    #[cfg(not(target_os = "linux"))]
+    // SAFETY: `writer` owns a valid FD; set FD_CLOEXEC so child does not inherit write end.
+    if unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `read_fd` owns a valid FD; clearing FD_CLOEXEC allows direct child to inherit read end only.
+    if unsafe { libc::fcntl(read_fd.as_raw_fd(), libc::F_SETFD, 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
     writer.write_all(secret)?;
     drop(writer);
     let raw_read = read_fd.as_raw_fd();
     Ok((read_fd, raw_read))
 }
 
+/// Reads and consumes a process-inherited read-only pipe file descriptor (`raw_fd > 2`).
+///
+/// # Safety
+/// Caller must ensure `raw_fd` is exclusively owned by this process as an inherited bootstrap pipe
+/// and is not concurrently owned or closed by any other `File`/`OwnedFd`.
 #[cfg(unix)]
-pub fn read_inherited_pipe_fd(raw_fd: i32, max_bytes: usize) -> io::Result<Vec<u8>> {
+pub unsafe fn read_inherited_pipe_fd(raw_fd: i32, max_bytes: usize) -> io::Result<Vec<u8>> {
     use std::io::Read;
 
     if raw_fd <= 2 {
@@ -122,9 +144,23 @@ pub fn read_inherited_pipe_fd(raw_fd: i32, max_bytes: usize) -> io::Result<Vec<u
             "refusing to read stdio fd as bootstrap pipe",
         ));
     }
-    // SAFETY: `raw_fd` is an inherited read-only pipe FD > 2 owned by this process; wrapping in File closes it on drop.
+    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `st` points to valid stack storage; `fstat` does not take ownership of `raw_fd`.
+    if unsafe { libc::fstat(raw_fd, st.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `fstat` returned 0 so `st` is initialized.
+    let stat_val = unsafe { st.assume_init() };
+    if (stat_val.st_mode & libc::S_IFMT) != libc::S_IFIFO {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "bootstrap fd is not a pipe",
+        ));
+    }
+    // SAFETY: Caller guarantees exclusive ownership of `raw_fd` (verified > 2 and S_IFIFO).
     let file = unsafe { std::fs::File::from_raw_fd(raw_fd) };
-    let mut limited = file.take(u64::try_from(max_bytes + 1).unwrap_or(1024));
+    let cap = u64::try_from(max_bytes.saturating_add(1)).unwrap_or(u64::MAX);
+    let mut limited = file.take(cap);
     let mut buf = Vec::new();
     limited.read_to_end(&mut buf)?;
     if buf.len() > max_bytes {
@@ -136,8 +172,12 @@ pub fn read_inherited_pipe_fd(raw_fd: i32, max_bytes: usize) -> io::Result<Vec<u
     Ok(buf)
 }
 
+/// Non-Unix stub for inherited pipe bootstrap.
+///
+/// # Safety
+/// Always returns `Unsupported` on non-Unix platforms.
 #[cfg(not(unix))]
-pub fn read_inherited_pipe_fd(_raw_fd: i32, _max_bytes: usize) -> std::io::Result<Vec<u8>> {
+pub unsafe fn read_inherited_pipe_fd(_raw_fd: i32, _max_bytes: usize) -> std::io::Result<Vec<u8>> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "inherited pipe FD bootstrap is only supported on Unix",

@@ -92,15 +92,35 @@ impl ContextStore {
         entry_id: &EntryId,
     ) -> Result<Vec<EntryVersionSummary>, ContextError> {
         let now_ms = self.now_ms();
-        let _ = verify_actor_scope(&self.conn, actor, thread_id, now_ms, false)?;
-        let series: String = self
+        let (_ws, grant) = verify_actor_scope(&self.conn, actor, thread_id, now_ms, false)?;
+        if let Some(ref g) = grant
+            && (!g.scope.can_read_list || g.scope.single_doc_ref.is_some())
+        {
+            return Err(ContextError::denied("grant lacks history read capability"));
+        }
+        let (series, target_meta): (String, Option<String>) = self
             .conn
             .query_row(
-                "SELECT series FROM entry WHERE thread_id=?1 AND id=?2",
+                "SELECT series, metadata FROM entry WHERE thread_id=?1 AND id=?2",
                 rusqlite::params![thread_id.as_str(), entry_id.as_str()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|_| ContextError::not_found("entry not found"))?;
+        if !actor.is_human() {
+            match target_meta {
+                Some(ref json) => {
+                    let meta: StoredEntryMetadata = serde_json::from_str(json)
+                        .map_err(|_| ContextError::incompatible("corrupt metadata"))?;
+                    if !crate::context::policy::is_visible_to_actor(
+                        meta.audience_principals.as_deref(),
+                        actor,
+                    ) {
+                        return Err(ContextError::not_found("entry not found"));
+                    }
+                }
+                None => return Err(ContextError::not_found("entry not found")),
+            }
+        }
         let mut stmt = self
             .conn
             .prepare(
@@ -124,9 +144,10 @@ impl ContextStore {
         let mut out = Vec::new();
         for item in rows {
             let row = item.map_err(map_sqlite_error)?;
-            if !actor.is_human()
-                && let Some(ref json) = row.6
-            {
+            if !actor.is_human() {
+                let Some(ref json) = row.6 else {
+                    continue;
+                };
                 let meta: StoredEntryMetadata = serde_json::from_str(json)
                     .map_err(|_| ContextError::incompatible("corrupt metadata"))?;
                 if !crate::context::policy::is_visible_to_actor(

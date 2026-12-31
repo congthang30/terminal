@@ -62,7 +62,9 @@ fn build_session(opts: &CliOptions) -> AdapterSession {
         opts.app_run_id.as_deref(),
         opts.launch_id.as_deref(),
     ) && let Ok(app_run_id) = AppRunId::parse(run_raw)
-        && let Ok(raw_nonce) = read_inherited_pipe_fd(fd, MAX_NONCE_BYTES)
+        // SAFETY: Called once at process startup before opening extra FDs; `--bootstrap-fd` is
+        // exclusively inherited from the CT-Terminal launcher pipe and verified with `fstat` S_ISFIFO.
+        && let Ok(raw_nonce) = unsafe { read_inherited_pipe_fd(fd, MAX_NONCE_BYTES) }
         && let Ok(nonce_hex) = String::from_utf8(raw_nonce)
     {
         let req = BootstrapIpcRequest::Redeem {

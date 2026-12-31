@@ -1,4 +1,4 @@
-use ct_core::context::ContextLevel;
+use ct_core::context::{ContextLevel, EntryRef, EntryVersionSummary, ReadInput, ReadOutput};
 use gpui::Context;
 
 use crate::views::context_view::ContextPanelView;
@@ -82,6 +82,59 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "rebuild index callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn load_entry_preview_async(&mut self, entry_ref: EntryRef, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let Some(tid) = self.selected_thread_id.clone() else {
+            return;
+        };
+        self.generation = self.generation.wrapping_add(1);
+        let gen_id = self.generation;
+        let actor = self.human_actor();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut store = Self::open_existing_store(&ws_id, &path)?;
+                    let read = store
+                        .read_historical(
+                            &actor,
+                            ReadInput {
+                                thread_id: tid.clone(),
+                                entry_ref: entry_ref.clone(),
+                                bytes: Some(8192),
+                                cursor: None,
+                            },
+                        )
+                        .map_err(|e| e.to_string())?;
+                    let hist = store
+                        .list_series_history(&actor, &tid, &entry_ref.id)
+                        .map_err(|e| e.to_string())?;
+                    Ok::<(ReadOutput, Vec<EntryVersionSummary>), String>((read, hist))
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.generation != gen_id {
+                    return;
+                }
+                match res {
+                    Ok((read, hist)) => {
+                        v.selected_entry = Some(read);
+                        v.series_history = hist;
+                        v.pending_delete_id = None;
+                        v.error_notice = None;
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "preview load dropped");
             }
         })
         .detach();

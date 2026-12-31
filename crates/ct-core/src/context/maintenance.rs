@@ -8,6 +8,7 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::identity::{StoreEpoch, WorkspaceId, generate_opaque_id};
 use crate::context::registry::{ensure_private_dir, set_private_file_mode};
+use crate::context::schema::{CURRENT_SCHEMA_VERSION, read_user_version};
 use crate::context::store::{ContextStore, configure_connection, read_workspace_state};
 
 impl ContextStore {
@@ -25,6 +26,11 @@ impl ContextStore {
             .map_err(map_sqlite_error)?;
         drop(backup);
         drop(dst);
+        if let Ok(f) = fs::File::open(&tmp)
+            && let Err(err) = f.sync_all()
+        {
+            tracing::debug!(error = %err, "backup fsync failed");
+        }
         fs::rename(&tmp, destination).map_err(|_| {
             if let Err(err) = fs::remove_file(&tmp) {
                 tracing::debug!(error = %err, "cleanup temp backup failed");
@@ -59,15 +65,16 @@ pub fn restore_verified_backup(
     let new_epoch = StoreEpoch::generate()?;
     let result = validate_and_rotate_staged(&staged, expected_workspace_id, &new_epoch, now_ms);
     if let Err(err) = result {
-        remove_sqlite_sidecars(&staged);
+        remove_sqlite_all(&staged);
         return Err(err);
     }
 
-    remove_sqlite_sidecars(target_db_path);
+    // Atomically replace target_db_path without deleting the live DB first, then clean stale WAL/SHM sidecars.
     fs::rename(&staged, target_db_path).map_err(|_| {
-        remove_sqlite_sidecars(&staged);
+        remove_sqlite_all(&staged);
         ContextError::denied("failed to replace database on restore")
     })?;
+    remove_wal_shm_sidecars(target_db_path);
     set_private_file_mode(target_db_path)?;
     Ok(new_epoch)
 }
@@ -106,6 +113,12 @@ fn validate_and_rotate_staged(
     )
     .map_err(map_sqlite_error)?;
     configure_connection(&conn, false)?;
+    let ver = read_user_version(&conn)?;
+    if ver <= 0 || ver > CURRENT_SCHEMA_VERSION {
+        return Err(ContextError::incompatible(
+            "backup schema version incompatible with app",
+        ));
+    }
     verify_connection_integrity(&conn)?;
     let ws = read_workspace_state(&conn)?;
     if &ws.id != expected_workspace_id {
@@ -149,9 +162,13 @@ fn verify_connection_integrity(conn: &Connection) -> Result<(), ContextError> {
     Ok(())
 }
 
-fn remove_sqlite_sidecars(db_path: &Path) {
-    let base = db_path.as_os_str().to_string_lossy();
+fn remove_sqlite_all(db_path: &Path) {
     remove_if_exists(db_path);
+    remove_wal_shm_sidecars(db_path);
+}
+
+fn remove_wal_shm_sidecars(db_path: &Path) {
+    let base = db_path.as_os_str().to_string_lossy();
     remove_if_exists(Path::new(&format!("{base}-wal")));
     remove_if_exists(Path::new(&format!("{base}-shm")));
 }

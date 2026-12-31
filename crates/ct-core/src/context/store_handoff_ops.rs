@@ -4,7 +4,9 @@ use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::handoff::{AgentTask, DEFAULT_TASK_LEASE_MS, TaskStatus};
 use crate::context::identity::generate_opaque_id;
 use crate::context::policy::Actor;
+use crate::context::search_fts::invalidate_summary_cache_tx;
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
+use crate::context::store_grants::verify_actor_scope;
 use crate::context::store_handoff_row::{load_task_by_id, record_task_event_tx};
 
 impl ContextStore {
@@ -44,6 +46,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
+        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
         if !actor.is_human() && task.target_principal != actor.principal() {
             return Err(ContextError::denied("actor is not target of this task"));
         }
@@ -102,6 +105,7 @@ impl ContextStore {
             task_id,
             "task_accepted",
         )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)
@@ -119,6 +123,7 @@ impl ContextStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
         let task = load_task_by_id(&tx, task_id)?;
+        let _ = verify_actor_scope(&tx, actor, &task.thread_id, now_ms, true)?;
         validate_active_fencing(&task, actor, fencing_token, now_ms)?;
         if !task.status.can_transition_to(TaskStatus::Working) {
             return Err(ContextError::conflict("invalid transition to working"));
@@ -149,6 +154,7 @@ impl ContextStore {
             task_id,
             "task_working",
         )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)
@@ -201,6 +207,7 @@ impl ContextStore {
             task_id,
             "task_blocked",
         )?;
+        invalidate_summary_cache_tx(&tx, task.thread_id.as_str())?;
         let out = load_task_by_id(&tx, task_id)?;
         tx.commit().map_err(map_sqlite_error)?;
         Ok(out)

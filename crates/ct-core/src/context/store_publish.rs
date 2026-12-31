@@ -88,6 +88,18 @@ impl ContextStore {
             check_recent_duplicate_tx(&tx, &input.thread_id, actor.principal(), &digest, now_ms)?;
         }
 
+        if let Some(ref tid_str) = valid.task_id {
+            let exists: i64 = tx
+                .query_row(
+                    "SELECT COUNT(1) FROM agent_task WHERE thread_id=?1 AND id=?2",
+                    rusqlite::params![input.thread_id.as_str(), tid_str],
+                    |r| r.get(0),
+                )
+                .map_err(map_sqlite_error)?;
+            if exists == 0 {
+                return Err(ContextError::not_found("referenced task_id not found"));
+            }
+        }
         validate_parents_tx(&tx, &input.thread_id, &valid.parents, actor)?;
         let supersede = match &valid.supersedes {
             Some(target) => Some(validate_supersede_tx(

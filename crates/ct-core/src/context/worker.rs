@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 
@@ -22,9 +22,10 @@ enum WorkerMessage {
 }
 
 pub struct ContextWorker {
-    tx: SyncSender<WorkerMessage>,
+    tx: Option<SyncSender<WorkerMessage>>,
     generation: Arc<AtomicU64>,
     queued_bytes: Arc<AtomicUsize>,
+    shutdown_flag: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -33,9 +34,11 @@ impl ContextWorker {
         let (tx, rx) = mpsc::sync_channel::<WorkerMessage>(WORKER_QUEUE_CAPACITY);
         let generation = Arc::new(AtomicU64::new(1));
         let queued_bytes = Arc::new(AtomicUsize::new(0));
+        let shutdown_flag = Arc::new(AtomicBool::new(false));
 
         let worker_gen = Arc::clone(&generation);
         let worker_bytes = Arc::clone(&queued_bytes);
+        let worker_stop = Arc::clone(&shutdown_flag);
         let (init_tx, init_rx) = mpsc::sync_channel::<Result<(), ContextError>>(1);
 
         let handle = thread::Builder::new()
@@ -56,6 +59,9 @@ impl ContextWorker {
                     }
                 };
                 while let Ok(msg) = rx.recv() {
+                    if worker_stop.load(Ordering::SeqCst) {
+                        break;
+                    }
                     match msg {
                         WorkerMessage::Run {
                             generation: job_gen,
@@ -75,9 +81,10 @@ impl ContextWorker {
 
         match init_rx.recv() {
             Ok(Ok(())) => Ok(Self {
-                tx,
+                tx: Some(tx),
                 generation,
                 queued_bytes,
+                shutdown_flag,
                 handle: Some(handle),
             }),
             Ok(Err(err)) => {
@@ -112,6 +119,9 @@ impl ContextWorker {
         T: Send + 'static,
         F: FnOnce(&mut ContextStore) -> Result<T, ContextError> + Send + 'static,
     {
+        let Some(ref tx) = self.tx else {
+            return Err(ContextError::busy("worker shut down"));
+        };
         let current = self
             .queued_bytes
             .fetch_add(estimated_bytes, Ordering::SeqCst);
@@ -128,7 +138,7 @@ impl ContextWorker {
                 tracing::debug!("context worker caller dropped reply channel");
             }
         });
-        match self.tx.try_send(WorkerMessage::Run {
+        match tx.try_send(WorkerMessage::Run {
             generation: job_gen,
             estimated_bytes,
             job,
@@ -148,9 +158,13 @@ impl ContextWorker {
     }
 
     pub fn shutdown(&mut self) {
+        self.shutdown_flag.store(true, Ordering::SeqCst);
         self.cancel_pending();
-        if self.tx.try_send(WorkerMessage::Shutdown).is_err() {
-            tracing::debug!("context worker shutdown channel already closed");
+        if let Some(tx) = self.tx.take() {
+            if tx.try_send(WorkerMessage::Shutdown).is_err() {
+                tracing::debug!("context worker shutdown channel full or closed; dropping tx");
+            }
+            drop(tx);
         }
         if let Some(handle) = self.handle.take()
             && handle.join().is_err()

@@ -111,6 +111,15 @@ fn adapter_sigkill_restart_replays_durable_sqlite_receipt_and_blocks_conflicts()
             payload: payload.clone(),
         })
         .expect("i2");
+    let i2b = registry
+        .lock()
+        .expect("lock")
+        .issue(IssueBootstrapInput {
+            app_run_id: app_run.clone(),
+            ancestor_pid: std::process::id(),
+            payload: payload.clone(),
+        })
+        .expect("i2b");
     let i3 = registry
         .lock()
         .expect("lock")
@@ -177,10 +186,25 @@ fn adapter_sigkill_restart_replays_durable_sqlite_receipt_and_blocks_conflicts()
         orig_rev
     );
 
-    // Same stable key + different body -> CONFLICT.
+    drop(in2);
+    c2.wait().expect("wait c2");
+
+    // Process 2b reuses the one-shot stable key with a mutated body -> CONFLICT.
+    let (mut c2b, mut in2b, mut out2b) = spawn_bootstrapped(
+        &sock_path,
+        &app_run,
+        &i2b.launch_id,
+        &i2b.nonce_hex,
+        Some("host_op_99"),
+    );
+    let _ = send_rpc(
+        &mut in2b,
+        &mut out2b,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+    );
     let conflict = send_rpc(
-        &mut in2,
-        &mut out2,
+        &mut in2b,
+        &mut out2b,
         json!({
             "jsonrpc":"2.0","id":3,"method":"tools/call",
             "params":{"name":"context_publish","arguments":{"kind":"analysis","body":"Mutated body"}}
@@ -193,8 +217,8 @@ fn adapter_sigkill_restart_replays_durable_sqlite_receipt_and_blocks_conflicts()
             .expect("t")
             .contains("CONFLICT")
     );
-    drop(in2);
-    c2.wait().expect("wait c2");
+    drop(in2b);
+    c2b.wait().expect("wait c2b");
 
     // Process 3 without stable key -> POSSIBLE_DUPLICATE.
     let (mut c3, mut in3, mut out3) =

@@ -7,7 +7,7 @@ use crate::context::digest::sha256_hex;
 use crate::context::error::ContextError;
 use crate::context::git_evidence::{GitRepoIdentity, probe_git_identity, run_git_readonly};
 use crate::context::identity::generate_opaque_id;
-use crate::context::safety::validate_safe_rel_path;
+use crate::context::safety::{check_no_secrets, sanitize_plain_text, validate_safe_rel_path};
 
 pub const MAX_SNAPSHOT_DIFF_BYTES: usize = 64 * 1024;
 const MAX_HASHED_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -61,8 +61,10 @@ pub fn capture_git_snapshot(
 
     let pre_status = run_git_readonly(root, &["status", "--porcelain=v1", "-z", "-uall"])?;
     let mut is_incomplete = false;
-    let files = parse_status_manifest(root, &pre_status, &mut is_incomplete);
-    let (diff_excerpt, is_diff_truncated) = capture_bounded_diff(root, repo.is_unborn);
+    let worktree_base = Path::new(&repo.worktree_root);
+    let files = parse_status_manifest(worktree_base, &pre_status, &mut is_incomplete);
+    let (diff_excerpt, is_diff_truncated) =
+        capture_bounded_diff(worktree_base, repo.is_unborn, &mut is_incomplete);
     let post_status =
         run_git_readonly(root, &["status", "--porcelain=v1", "-z", "-uall"]).unwrap_or_default();
     let is_unstable = pre_status != post_status;
@@ -210,7 +212,7 @@ fn hash_regular_file(path: &Path, len: u64, is_incomplete: &mut bool) -> Option<
     }
 }
 
-fn capture_bounded_diff(root: &Path, is_unborn: bool) -> (String, bool) {
+fn capture_bounded_diff(root: &Path, is_unborn: bool, is_incomplete: &mut bool) -> (String, bool) {
     let raw = if is_unborn {
         run_git_readonly(
             root,
@@ -235,13 +237,23 @@ fn capture_bounded_diff(root: &Path, is_unborn: bool) -> (String, bool) {
         )
     }
     .unwrap_or_default();
-    if raw.len() <= MAX_SNAPSHOT_DIFF_BYTES {
-        return (String::from_utf8_lossy(&raw).into_owned(), false);
+    let (excerpt_raw, truncated) = if raw.len() <= MAX_SNAPSHOT_DIFF_BYTES {
+        (String::from_utf8_lossy(&raw).into_owned(), false)
+    } else {
+        (
+            String::from_utf8_lossy(&raw[..MAX_SNAPSHOT_DIFF_BYTES]).into_owned(),
+            true,
+        )
+    };
+    let clean = sanitize_plain_text(&excerpt_raw);
+    if check_no_secrets(&excerpt_raw).is_err() || check_no_secrets(&clean).is_err() {
+        *is_incomplete = true;
+        return (
+            "[redacted: potential secret pattern detected in diff]".to_string(),
+            true,
+        );
     }
-    (
-        String::from_utf8_lossy(&raw[..MAX_SNAPSHOT_DIFF_BYTES]).into_owned(),
-        true,
-    )
+    (clean, truncated)
 }
 
 fn compute_snapshot_fingerprint(repo: &GitRepoIdentity, files: &[FileManifestEntry]) -> String {

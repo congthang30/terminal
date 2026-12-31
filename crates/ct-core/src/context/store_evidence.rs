@@ -136,14 +136,16 @@ impl ContextStore {
         )
         .map_err(map_sqlite_error)?;
 
-        let existing: Option<(String, String)> = tx
-            .query_row(
-                "SELECT id, owner_principal FROM file_claim
-                 WHERE worktree_key=?1 AND path_key=?2 AND revoked_ms IS NULL AND expires_ms>?3",
-                rusqlite::params![input.worktree_key, path_key, now_ms],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .ok();
+        let existing: Option<(String, String)> = match tx.query_row(
+            "SELECT id, owner_principal FROM file_claim
+             WHERE worktree_key=?1 AND path_key=?2 AND revoked_ms IS NULL AND expires_ms>?3",
+            rusqlite::params![input.worktree_key, path_key, now_ms],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ) {
+            Ok(v) => Some(v),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(err) => return Err(map_sqlite_error(err)),
+        };
         if let Some((conflict_id, owner)) = existing
             && owner != input.owner_principal
         {
@@ -157,11 +159,11 @@ impl ContextStore {
             }));
         }
 
-        // Revoke previous active lease by same owner if renewing.
+        // Revoke previous active lease by same owner only when renewing.
         tx.execute(
             "UPDATE file_claim SET revoked_ms=?1
-             WHERE worktree_key=?2 AND path_key=?3 AND revoked_ms IS NULL",
-            rusqlite::params![now_ms, input.worktree_key, path_key],
+             WHERE worktree_key=?2 AND path_key=?3 AND owner_principal=?4 AND revoked_ms IS NULL",
+            rusqlite::params![now_ms, input.worktree_key, path_key, input.owner_principal],
         )
         .map_err(map_sqlite_error)?;
 

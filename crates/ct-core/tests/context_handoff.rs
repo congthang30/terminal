@@ -38,12 +38,24 @@ fn full_handoff_lifecycle_fencing_lease_expiry_and_human_verification() {
     let mut store = ContextStore::open_in_memory(cfg).expect("open");
     let thread = store.create_thread("Handoff").expect("thread");
     let human = Actor::human("User");
+    let conn = ct_core::context::ConnectionId::generate().expect("c");
+    let grant = store
+        .grant_access(ct_core::context::CreateGrantInput {
+            thread_id: thread.id.clone(),
+            principal: "agy-01".into(),
+            instance_id: ct_core::context::AgentInstanceId::generate().expect("i"),
+            connection_id: conn.clone(),
+            conversation_key: None,
+            scope: ct_core::context::GrantScope::read_write_all(),
+            ttl_ms: ct_core::context::DEFAULT_GRANT_TTL_MS,
+        })
+        .expect("grant");
     let agy = Actor::bound_agent(
-        ct_core::context::GrantId::generate().expect("g"),
+        grant.id,
         "agy-01",
         "Agy 01",
         None,
-        ct_core::context::ConnectionId::generate().expect("c"),
+        conn,
         None,
         ct_core::context::EntrySource::Tool,
     );

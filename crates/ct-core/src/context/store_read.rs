@@ -5,7 +5,7 @@ use crate::context::cursor::{decode_read_cursor, make_read_cursor, slice_utf8_pa
 use crate::context::entry::{EntryDetails, EntryMeta, EntryRef, Freshness, Lifecycle};
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::identity::ThreadId;
-use crate::context::policy::{Actor, GrantBinding, is_visible_to_actor};
+use crate::context::policy::{Actor, GrantBinding};
 use crate::context::resolve::evaluate_entry_freshness;
 use crate::context::store::{ContextStore, WorkspaceState};
 use crate::context::store_grants::{consume_single_doc_grant_tx, verify_actor_scope};
@@ -77,10 +77,7 @@ impl ContextStore {
             &input.entry_ref,
             now_ms,
         )?;
-        let row = load_entry_for_read(&tx, &input.thread_id, &input.entry_ref)?;
-        if !is_visible_to_actor(row.meta.audience_principals.as_deref(), actor) {
-            return Err(ContextError::not_found("entry not found"));
-        }
+        let row = load_entry_for_read(&tx, &input.thread_id, &input.entry_ref, actor)?;
         let fresh = evaluate_entry_freshness(
             &tx,
             input.thread_id.as_str(),
@@ -130,8 +127,8 @@ fn finish_read_tx(
 ) -> Result<ReadOutput, ContextError> {
     let (slice, next_offset) = slice_utf8_page(&row.body, offset, max_bytes)?;
     let truncated = next_offset.is_some();
-    let next = match (next_offset, is_single_doc) {
-        (Some(next_off), false) => Some(make_read_cursor(
+    let next = match next_offset {
+        Some(next_off) => Some(make_read_cursor(
             ws,
             grant.map_or(0, |g| g.binding_epoch),
             actor.principal(),
@@ -140,7 +137,7 @@ fn finish_read_tx(
             next_off,
             now_ms,
         )?),
-        _ => None,
+        None => None,
     };
     let can_read_meta = grant.is_none_or(|g| g.scope.can_read_metadata);
     let details = if offset == 0 && can_read_meta {
@@ -153,7 +150,10 @@ fn finish_read_tx(
         .into_iter()
         .next();
     let meta = build_entry_meta(&row, freshness, can_read_meta, parent_refs, supersedes);
-    if is_single_doc && let Some(g) = grant {
+    if is_single_doc
+        && !truncated
+        && let Some(g) = grant
+    {
         consume_single_doc_grant_tx(&tx, g)?;
     }
     tx.commit().map_err(map_sqlite_error)?;

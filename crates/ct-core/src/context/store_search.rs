@@ -16,7 +16,8 @@ use crate::context::store::ContextStore;
 use crate::context::store_grants::verify_actor_scope;
 use crate::context::store_read_row::load_visible_links;
 use crate::context::store_search_rank::{
-    classify_resolution, compute_rank_score, matches_search_filters, take_budgeted_page,
+    check_search_capabilities, classify_resolution, compute_rank_score, matches_search_filters,
+    take_budgeted_page, validate_search_limit,
 };
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 5;
@@ -68,10 +69,8 @@ impl ContextStore {
         let limit = validate_search_limit(input.limit)?;
         let now_ms = self.now_ms();
         let (ws, grant) = verify_actor_scope(&self.conn, actor, thread_id, now_ms, false)?;
-        if let Some(ref g) = grant
-            && !g.scope.can_read_list
-        {
-            return Err(ContextError::denied("grant lacks read:list capability"));
+        if let Some(ref g) = grant {
+            check_search_capabilities(g, &input)?;
         }
         let binding_epoch = grant.as_ref().map_or(0, |g| g.binding_epoch);
         let offset = decode_search_cursor(
@@ -80,6 +79,7 @@ impl ContextStore {
             binding_epoch,
             actor.principal(),
             thread_id,
+            &input,
             now_ms,
         )?;
         let candidates =
@@ -102,6 +102,7 @@ impl ContextStore {
                 binding_epoch,
                 actor.principal(),
                 thread_id,
+                &input,
                 offset + page.len(),
                 now_ms,
             )?)
@@ -280,12 +281,4 @@ fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawEntryRow> {
         r.get(9)?,
         r.get(10)?,
     ))
-}
-
-fn validate_search_limit(limit: Option<usize>) -> Result<usize, ContextError> {
-    let val = limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
-    if !(1..=MAX_SEARCH_LIMIT).contains(&val) {
-        return Err(ContextError::invalid("limit must be between 1 and 20"));
-    }
-    Ok(val)
 }

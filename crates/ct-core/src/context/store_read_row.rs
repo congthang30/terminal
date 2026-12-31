@@ -26,6 +26,7 @@ pub(crate) fn load_entry_for_read(
     conn: &Connection,
     thread_id: &ThreadId,
     entry_ref: &EntryRef,
+    actor: &Actor,
 ) -> Result<LoadedEntryRow, ContextError> {
     let row = conn
         .query_row(
@@ -50,17 +51,25 @@ pub(crate) fn load_entry_for_read(
             },
         )
         .map_err(|_| ContextError::not_found("entry not found"))?;
+    let lifecycle = Lifecycle::parse_str(&row.8)?;
+    let (Some(body), Some(meta_json)) = (row.4, row.5) else {
+        if row.0 != entry_ref.version {
+            return Err(ContextError::stale_version(
+                "requested version does not match",
+            ));
+        }
+        return Err(ContextError::gone("entry has been deleted"));
+    };
+    let meta: StoredEntryMetadata = serde_json::from_str(&meta_json)
+        .map_err(|_| ContextError::incompatible("corrupt metadata"))?;
+    if !is_visible_to_actor(meta.audience_principals.as_deref(), actor) {
+        return Err(ContextError::not_found("entry not found"));
+    }
     if row.0 != entry_ref.version {
         return Err(ContextError::stale_version(
             "requested version does not match",
         ));
     }
-    let lifecycle = Lifecycle::parse_str(&row.8)?;
-    let (Some(body), Some(meta_json)) = (row.4, row.5) else {
-        return Err(ContextError::gone("entry has been deleted"));
-    };
-    let meta: StoredEntryMetadata = serde_json::from_str(&meta_json)
-        .map_err(|_| ContextError::incompatible("corrupt metadata"))?;
     Ok(LoadedEntryRow {
         entry_ref: entry_ref.clone(),
         author: row.1,
