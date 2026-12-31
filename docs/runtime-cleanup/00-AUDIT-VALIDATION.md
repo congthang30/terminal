@@ -1,8 +1,8 @@
 # 00 — Audit Validation (M0)
 
-**Baseline commit:** `5b5c84b`  
-**Refactor branch:** `refactor/runtime-consolidation`  
-**Date:** 2026-12-31  
+**Baseline commit:** `5b5c84b`
+**Refactor branch:** `refactor/runtime-consolidation`
+**Date:** 2026-12-31
 **Audit source:** Codex Audit Report (`msg_831394aaee33328885ec7bc3`, 25 sections, 2,599 lines), retrieved via `--runtime-deliver` + workspace SQLite read-only verification and cross-checked directly against source code.
 
 ## 1. Baseline Measurements (Verified at `5b5c84b`)

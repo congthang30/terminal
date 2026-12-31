@@ -142,8 +142,18 @@ impl SharedStateRuntime {
         let principal_c = principal.clone();
         let conn_c = conn_id.clone();
         let conv_c = conv_key.clone();
+        let prov_c = provider.clone();
+        let label_c = author_label.clone();
+        let pane_c = pane_id.clone();
         let grant = self.run_on_workspace(ws_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
+            store.register_grant_agent_instance(
+                inst.clone(),
+                prov_c,
+                label_c,
+                pane_c,
+                tid_c.clone(),
+            )?;
             store.replace_grants_and_grant_access(
                 &same_ws_ids,
                 CreateGrantInput {

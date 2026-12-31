@@ -35,7 +35,7 @@ pub(crate) fn render_advanced_panel(
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
-    let mcp_on = view.shared_runtime.is_mcp_enabled();
+    let mcp_on = view.runtime_state.mcp_enabled;
     let mcp_label = if mcp_on {
         "MCP Adapter & Pairing (ON)".to_string()
     } else {

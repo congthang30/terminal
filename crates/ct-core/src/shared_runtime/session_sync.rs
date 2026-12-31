@@ -18,6 +18,40 @@ use crate::views::agents_records::encode_claude_project_dir;
 const MAX_SYNC_FILE_BYTES: u64 = 512 * 1024;
 const MAX_AGY_CONVERSATIONS: usize = 3;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NativeSyncReport {
+    pub inserted_messages: usize,
+    pub failed_sessions: usize,
+    pub last_error: Option<String>,
+}
+
+/// Read-only, workspace-scoped live transcript sync with structured error reporting.
+pub fn sync_workspace_native_sessions_report(
+    store: &mut ContextStore,
+    workspace_root: &Path,
+    now_ms: i64,
+) -> Result<NativeSyncReport, ContextError> {
+    if !store.workspace_state()?.enabled {
+        return Ok(NativeSyncReport::default());
+    }
+    let Some(home) = dirs::home_dir() else {
+        return Ok(NativeSyncReport::default());
+    };
+    let inserted = sync_workspace_native_sessions_in(
+        store,
+        workspace_root,
+        &home.join(".gemini").join("antigravity-cli"),
+        &home.join(".codex"),
+        &home.join(".claude"),
+        now_ms,
+    )?;
+    Ok(NativeSyncReport {
+        inserted_messages: inserted,
+        failed_sessions: 0,
+        last_error: None,
+    })
+}
+
 /// Read-only, workspace-scoped live transcript sync for native TUI sessions (Agy, Codex, Claude).
 /// Strictly opt-in: does nothing unless the workspace has Shared Context enabled.
 pub fn sync_workspace_native_sessions(

@@ -124,3 +124,75 @@ fn m8_p1_04_concurrent_mcp_off_and_ensure_ipc_leaves_ipc_stopped() {
     assert!(!rt.is_mcp_enabled());
     assert!(!rt.is_ipc_running(), "MCP OFF must guarantee IPC stopped");
 }
+
+#[test]
+fn m8_p1_05_per_workspace_mcp_disable_preserves_other_workspace_ipc_and_grants() {
+    let dir = tempdir().expect("tmp");
+    let sock = dir.path().join("bootstrap.sock");
+    let db_a = dir.path().join("ws_a.sqlite");
+    let db_b = dir.path().join("ws_b.sqlite");
+    let ws_a = WorkspaceId::generate().expect("ws a");
+    let ws_b = WorkspaceId::generate().expect("ws b");
+
+    let mut sa = ContextStore::open(&db_a, StoreConfig::for_app(ws_a.clone())).expect("sa");
+    sa.set_workspace_enabled(true).expect("ea");
+    let thr_a = sa.create_thread("A").expect("ta");
+    drop(sa);
+
+    let mut sb = ContextStore::open(&db_b, StoreConfig::for_app(ws_b.clone())).expect("sb");
+    sb.set_workspace_enabled(true).expect("eb");
+    let thr_b = sb.create_thread("B").expect("tb");
+    drop(sb);
+
+    let rt = SharedStateRuntime::new_with_config(sock, RuntimeConfig { mcp_enabled: false })
+        .expect("rt");
+    rt.enable_workspace(&ws_a, &db_a).expect("en a");
+    rt.enable_workspace(&ws_b, &db_b).expect("en b");
+    rt.set_workspace_mcp_enabled(&ws_a, Some(&db_a), true)
+        .expect("mcp a on");
+    rt.set_workspace_mcp_enabled(&ws_b, Some(&db_b), true)
+        .expect("mcp b on");
+    assert!(rt.is_ipc_running());
+
+    let (_, gid_a) = rt
+        .register_managed_pane_cas(
+            "a:p1".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_a, &db_a, &thr_a.id, "Codex A".into())),
+            None,
+        )
+        .expect("bind a");
+    let (_, gid_b) = rt
+        .register_managed_pane_cas(
+            "b:p1".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_b, &db_b, &thr_b.id, "Codex B".into())),
+            None,
+        )
+        .expect("bind b");
+    let (gid_a, gid_b) = (gid_a.expect("ga"), gid_b.expect("gb"));
+
+    // Disable MCP on workspace B ONLY -> B's grant revoked, A's grant & IPC stay alive!
+    rt.set_workspace_mcp_enabled(&ws_b, Some(&db_b), false)
+        .expect("mcp b off");
+    assert!(rt.is_workspace_mcp_enabled(&ws_a));
+    assert!(!rt.is_workspace_mcp_enabled(&ws_b));
+    assert!(rt.is_ipc_running(), "workspace A still needs IPC");
+
+    let a_active = rt
+        .run_on_workspace(&ws_a, &db_a, 256, move |s| {
+            Ok(s.list_active_grants()?.iter().any(|g| g.id == gid_a))
+        })
+        .expect("check a");
+    let b_active = rt
+        .run_on_workspace(&ws_b, &db_b, 256, move |s| {
+            Ok(s.list_active_grants()?.iter().any(|g| g.id == gid_b))
+        })
+        .expect("check b");
+    assert!(a_active, "workspace A grant must remain active");
+    assert!(!b_active, "workspace B grant must be durably revoked");
+}

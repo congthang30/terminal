@@ -18,6 +18,8 @@ pub struct RuntimePanelState {
     pub last_sync_ms: Option<i64>,
     pub last_sync_error: Option<String>,
     pub last_synced_count: usize,
+    pub conversation_seq: u64,
+    pub mcp_enabled: bool,
     pub is_loading: bool,
 }
 
@@ -36,6 +38,8 @@ impl Default for RuntimePanelState {
             last_sync_ms: None,
             last_sync_error: None,
             last_synced_count: 0,
+            conversation_seq: 0,
+            mcp_enabled: false,
             is_loading: false,
         }
     }

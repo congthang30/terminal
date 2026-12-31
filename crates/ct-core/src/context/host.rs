@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,6 +30,7 @@ pub struct SharedStateRuntime {
     pub(crate) binding_lock: Mutex<()>,
     pub(crate) workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
     pub(crate) enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
+    pub(crate) mcp_enabled_workspaces: Mutex<HashSet<WorkspaceId>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
 }
 
@@ -60,6 +61,7 @@ impl SharedStateRuntime {
             binding_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
             enabled_workspaces: Mutex::new(HashMap::new()),
+            mcp_enabled_workspaces: Mutex::new(HashSet::new()),
             managed_sessions: Mutex::new(HashMap::new()),
         })
     }

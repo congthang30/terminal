@@ -60,6 +60,9 @@ pub(crate) fn render_inspector_panel(
                 theme,
                 cx.listener(move |this, _, _, cx| {
                     this.runtime_state.selected_inspect_agent_id = Some(iid.clone());
+                    this.runtime_state.compiled_preview = None;
+                    this.runtime_state.selected_messages.clear();
+                    this.refresh_runtime_panel_async(cx);
                     cx.notify();
                 }),
             ));

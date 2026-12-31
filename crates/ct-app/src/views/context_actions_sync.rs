@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::SearchInput;
-use ct_core::shared_runtime::sync_workspace_native_sessions;
+use ct_core::shared_runtime::sync_workspace_native_sessions_report;
 use gpui::Context;
 
 use crate::views::context_state::{parse_provider_filter, should_trigger_live_refresh};
@@ -97,12 +97,13 @@ impl ContextPanelView {
                 .spawn(async move {
                     let sync_out = host.run_on_workspace(&ws_id, &path, 256, move |store| {
                         let now_ms = store.now_ms();
-                        let sync_res = sync_workspace_native_sessions(store, &ws_root, now_ms)
-                            .map_err(|e| e.to_string());
+                        let sync_res =
+                            sync_workspace_native_sessions_report(store, &ws_root, now_ms)
+                                .map_err(|e| e.to_string());
                         let ws = store.workspace_state()?;
                         Ok((ws.store_epoch, ws.current_revision, sync_res, now_ms))
                     });
-                    let (pairs, conns, open) = if host.is_mcp_enabled() {
+                    let (pairs, conns, open) = if host.is_workspace_mcp_enabled(&ws_id) {
                         (
                             host.list_pending_pairs(),
                             host.list_connections(Some(&ws_id)),
@@ -132,11 +133,11 @@ impl ContextPanelView {
                 let (synced_count, db_changed) = match sync_opt {
                     Ok((ep, r, sync_res, now_ms)) => {
                         let count = match sync_res {
-                            Ok(n) => {
+                            Ok(rep) => {
                                 v.runtime_state.last_sync_ms = Some(now_ms);
-                                v.runtime_state.last_sync_error = None;
-                                v.runtime_state.last_synced_count = n;
-                                n
+                                v.runtime_state.last_sync_error = rep.last_error;
+                                v.runtime_state.last_synced_count = rep.inserted_messages;
+                                rep.inserted_messages
                             }
                             Err(err_msg) => {
                                 v.runtime_state.last_sync_error = Some(err_msg);

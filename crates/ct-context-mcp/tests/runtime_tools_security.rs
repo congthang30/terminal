@@ -101,3 +101,61 @@ fn m7_runtime_mcp_tools_bind_strictly_to_authenticated_grant_and_block_impersona
     let after_revoke_conv = session.call_tool("conversation_get_latest", json!({}));
     assert_eq!(after_revoke_conv["isError"], true);
 }
+
+#[test]
+fn m8_p1_03_production_managed_grant_registers_thread_only_agent_for_runtime_tools() {
+    use ct_core::context::{RuntimeConfig, SharedStateRuntime};
+
+    let dir = tempdir().expect("tmp");
+    let sock = dir.path().join("bootstrap.sock");
+    let db = dir.path().join("context.sqlite");
+    let ws = WorkspaceId::generate().expect("ws");
+
+    let mut store = ContextStore::open(&db, StoreConfig::for_app(ws.clone())).expect("store");
+    store.set_workspace_enabled(true).expect("enable");
+    let thr = store.create_thread("Prod").expect("thread");
+    drop(store);
+
+    let rt =
+        SharedStateRuntime::new_with_config(sock, RuntimeConfig { mcp_enabled: true }).expect("rt");
+    rt.enable_workspace(&ws, &db).expect("enable");
+    let (_, gid) = rt
+        .register_managed_pane_cas(
+            "ws:pane-prod".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws, &db, &thr.id, "Codex Prod".into())),
+            None,
+        )
+        .expect("managed pane");
+    let gid = gid.expect("grant id");
+
+    // Extract the actual production grant & build AdapterSession from it
+    let grant = rt
+        .run_on_workspace(&ws, &db, 256, move |s| {
+            s.list_active_grants()?
+                .into_iter()
+                .find(|g| g.id == gid)
+                .ok_or_else(|| ct_core::context::ContextError::not_found("grant"))
+        })
+        .expect("grant");
+    let payload = BootstrapGrantPayload {
+        workspace_id: ws,
+        db_path: db,
+        thread_id: thr.id,
+        grant_id: grant.id,
+        principal: grant.principal,
+        author_label: "Codex Prod".into(),
+        provider: ProviderId::parse("codex").ok(),
+        connection_id: grant.connection_id,
+        conversation_key: grant.conversation_key,
+        pane_generation: PaneGeneration(1),
+    };
+    let mut session = AdapterSession::from_bound(payload).expect("session");
+    let res = session.call_tool("conversation_get_latest", json!({}));
+    assert_eq!(
+        res["isError"], false,
+        "production managed grant must resolve in tools_runtime without 'agent unavailable': {res}"
+    );
+}

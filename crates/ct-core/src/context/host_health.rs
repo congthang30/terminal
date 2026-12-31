@@ -104,6 +104,70 @@ impl SharedStateRuntime {
         self.mcp_enabled.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    pub fn is_workspace_mcp_enabled(&self, workspace_id: &WorkspaceId) -> bool {
+        if let Ok(set) = self.mcp_enabled_workspaces.lock()
+            && !set.is_empty()
+        {
+            return set.contains(workspace_id);
+        }
+        self.is_mcp_enabled()
+    }
+
+    pub fn set_workspace_mcp_enabled(
+        &self,
+        workspace_id: &WorkspaceId,
+        db_path: Option<&Path>,
+        enabled: bool,
+    ) -> Result<(), ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
+        if enabled {
+            if let Ok(mut set) = self.mcp_enabled_workspaces.lock() {
+                set.insert(workspace_id.clone());
+            }
+            self.mcp_enabled
+                .store(true, std::sync::atomic::Ordering::Release);
+            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
+            if has_enabled {
+                self.ensure_ipc_started()?;
+            }
+            return Ok(());
+        }
+        let still_any_mcp = self
+            .mcp_enabled_workspaces
+            .lock()
+            .map(|mut set| {
+                set.remove(workspace_id);
+                !set.is_empty()
+            })
+            .unwrap_or(false);
+        let mut revoke_err = None;
+        if let Some(path) = db_path
+            && let Err(err) = self.run_on_workspace(workspace_id, path, 256, |store| {
+                store.revoke_all_active_grants()
+            })
+        {
+            revoke_err = Some(err);
+        }
+        if let Ok(mut reg) = self.registry.lock() {
+            reg.revoke_workspace_connections(workspace_id);
+            if !still_any_mcp {
+                reg.close_manual_pair_window();
+            }
+        }
+        if !still_any_mcp {
+            self.mcp_enabled
+                .store(false, std::sync::atomic::Ordering::Release);
+            self.stop_ipc();
+        }
+        match revoke_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
     pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), ContextError> {
         let _lc = self
             .lifecycle_lock

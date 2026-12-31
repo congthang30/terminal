@@ -131,8 +131,17 @@ impl SharedStateRuntime {
         let tid_c = thread_id.clone();
         let principal_c = principal.clone();
         let conv_c = conv_key.clone();
+        let prov_c = provider.clone();
+        let label_c = author_label.clone();
         let grant = self.run_on_workspace(workspace_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
+            store.register_grant_agent_instance(
+                inst.clone(),
+                prov_c,
+                label_c,
+                conn_id.as_str().to_string(),
+                tid_c.clone(),
+            )?;
             store.grant_access(CreateGrantInput {
                 thread_id: tid_c,
                 principal: principal_c,

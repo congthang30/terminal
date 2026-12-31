@@ -64,7 +64,10 @@ pub use resolver::{
     ResolvedContextCandidate, TimeRangeHint, parse_user_query,
 };
 pub use session_ops::{ForkSessionInput, SessionVerificationEvidence};
-pub use session_sync::{sync_workspace_native_sessions, sync_workspace_native_sessions_in};
+pub use session_sync::{
+    NativeSyncReport, sync_workspace_native_sessions, sync_workspace_native_sessions_in,
+    sync_workspace_native_sessions_report,
+};
 pub use sessions::{
     NativeIdentityStatus, ResumeSessionInput, RuntimeSessionRecord, StartSessionInput,
 };

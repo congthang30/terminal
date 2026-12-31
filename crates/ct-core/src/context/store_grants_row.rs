@@ -138,4 +138,31 @@ impl crate::context::store::ContextStore {
         tx.commit().map_err(map_sqlite_error)?;
         Ok(revoked)
     }
+
+    pub(crate) fn register_grant_agent_instance(
+        &mut self,
+        instance_id: AgentInstanceId,
+        provider: Option<crate::context::ProviderId>,
+        display_name: String,
+        terminal_id: String,
+        thread_id: ThreadId,
+    ) -> Result<(), ContextError> {
+        let now_ms = self.now_ms();
+        let prov = provider.unwrap_or_else(|| {
+            crate::context::ProviderId::parse("agent").unwrap_or_else(|_| unreachable!())
+        });
+        self.register_agent_instance(crate::shared_runtime::RegisterAgentInstance {
+            agent_id: crate::context::AgentId::generate()?,
+            instance_id: instance_id.clone(),
+            provider_id: prov,
+            display_name,
+            terminal_id,
+            capabilities: Vec::new(),
+            permission_scope: crate::shared_runtime::AgentPermissionScope::ThreadShared,
+            runtime_status: crate::shared_runtime::AgentRuntimeStatus::Active,
+            now_ms,
+        })?;
+        let _ = self.update_agent_thread(&instance_id, Some(&thread_id), now_ms)?;
+        Ok(())
+    }
 }
