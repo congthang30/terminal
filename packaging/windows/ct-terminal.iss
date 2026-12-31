@@ -21,6 +21,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Files]
 Source: "__BIN_PATH__"; DestDir: "{app}"; DestName: "ct-terminal.exe"; Flags: ignoreversion
+Source: "__RUNTIME_BIN_PATH__"; DestDir: "{app}"; DestName: "ct-runtime.exe"; Flags: ignoreversion
 Source: "__MCP_BIN_PATH__"; DestDir: "{app}"; DestName: "ct-context-mcp.exe"; Flags: ignoreversion
 
 [Icons]

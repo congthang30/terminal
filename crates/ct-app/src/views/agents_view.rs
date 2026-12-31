@@ -126,6 +126,13 @@ impl AgentsView {
         self.context_panel.read(cx).active_runtime_workspace()
     }
 
+    pub fn active_delivery_budget(
+        &self,
+        cx: &gpui::App,
+    ) -> ct_core::shared_runtime::TokenBudgetPreset {
+        self.context_panel.read(cx).runtime_state.budget_preset
+    }
+
     pub fn active_context_launch_target(
         &self,
         cx: &gpui::App,

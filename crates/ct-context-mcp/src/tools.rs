@@ -63,10 +63,6 @@ impl AdapterSession {
         }
     }
 
-    pub fn is_bound(&self) -> bool {
-        self.bound.is_some()
-    }
-
     pub fn show_pair_tool(&self) -> bool {
         self.bound.is_none() && self.pair_mode_enabled
     }

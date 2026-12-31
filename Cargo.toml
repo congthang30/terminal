@@ -6,10 +6,6 @@ members = [
     "crates/ct-app",
     "crates/ct-context-mcp",
 ]
-exclude = [
-    "spikes/gpui",
-    "spikes/context",
-]
 
 [workspace.package]
 version = "0.1.0"

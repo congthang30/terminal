@@ -81,6 +81,15 @@ impl SharedStateRuntime {
         mode: AuthorizationMode,
         expected_generation: Option<u64>,
     ) -> Result<(PaneGeneration, Option<GrantId>), ContextError> {
+        let _lc_guard = if workspace_auth.is_some() {
+            Some(
+                self.lifecycle_lock
+                    .lock()
+                    .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?,
+            )
+        } else {
+            None
+        };
         let _bind_guard = self
             .binding_lock
             .lock()
@@ -103,6 +112,7 @@ impl SharedStateRuntime {
         let start_time = read_linux_process_start_time(shell_pid);
 
         let Some((ws_id, db_path, tid, author_label)) = workspace_auth else {
+            let pane_key = pane_id.clone();
             let replaced = self.register_unauthenticated_pane(
                 pane_id,
                 next_gen,
@@ -111,7 +121,7 @@ impl SharedStateRuntime {
                 provider,
                 is_isolated_server,
             )?;
-            self.revoke_owned_grants(&replaced)?;
+            self.revoke_pane_grants(&pane_key, &replaced)?;
             return Ok((next_gen, None));
         };
 
@@ -119,6 +129,11 @@ impl SharedStateRuntime {
             resolve_grant_policy(ConnectionVerificationLevel::PaneVerified, mode)?;
         let eff_level = scope.verification_level;
 
+        if !self.is_workspace_mcp_enabled(ws_id) {
+            return Err(ContextError::denied(
+                "MCP adapter is disabled for this workspace",
+            ));
+        }
         self.ensure_ipc_started()?;
         let same_ws_ids: Vec<GrantId> = prior_grants
             .iter()
@@ -139,8 +154,20 @@ impl SharedStateRuntime {
         let principal_c = principal.clone();
         let conn_c = conn_id.clone();
         let conv_c = conv_key.clone();
+        let prov_c = provider.clone();
+        let label_c = author_label.clone();
+        let pane_c = pane_id.clone();
+        let is_single_doc = scope.single_doc_ref.is_some();
         let grant = self.run_on_workspace(ws_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
+            store.register_grant_agent_instance(
+                inst.clone(),
+                prov_c,
+                label_c,
+                pane_c,
+                tid_c.clone(),
+                is_single_doc,
+            )?;
             store.replace_grants_and_grant_access(
                 &same_ws_ids,
                 CreateGrantInput {
@@ -202,7 +229,7 @@ impl SharedStateRuntime {
                 extra_to_revoke.push(g);
             }
         }
-        if let Err(err) = self.revoke_owned_grants(&extra_to_revoke) {
+        if let Err(err) = self.revoke_pane_grants(&pane_id, &extra_to_revoke) {
             tracing::warn!(error = %err, "cross-workspace prior grant revoke failed; rolling back");
             self.compensate_revoke_single(ws_id, db_path, new_gid);
             if let Ok(mut reg) = self.registry.lock() {

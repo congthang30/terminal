@@ -129,18 +129,10 @@ impl MenuView {
             cx.notify();
             return;
         }
-        let needs_restart = self.draft.force_dom_renderer != self.saved_config.force_dom_renderer;
         self.saved_config = self.draft.clone();
         let cb = Arc::clone(&self.on_save_config);
         cb(self.draft.clone(), cx);
-        self.status_banner = Some((
-            false,
-            if needs_restart {
-                "Saved to config.toml (restart / new session required for panes & renderer).".into()
-            } else {
-                "Saved to config.toml and applied live.".into()
-            },
-        ));
+        self.status_banner = Some((false, "Saved to config.toml and applied live.".into()));
         cx.notify();
     }
 

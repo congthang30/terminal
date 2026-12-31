@@ -143,12 +143,26 @@ fn p1_04_tools_catalog_is_stable_across_pairing_and_cached_host_can_invoke_colla
             "context_task_list",
             "context_task_update",
             "context_claim",
+            "workspace_get_state",
+            "agent_list",
+            "conversation_get_latest",
+            "conversation_get_messages",
+            "conversation_search",
+            "context_get",
+            "context_get_delta",
+            "context_acknowledge",
+            "evidence_get",
             "context_pair_info"
         ]
     );
 
-    // Every data/collab tool MUST fail closed with UNBOUND before pairing!
-    for tool in ["context_search", "context_task_list", "context_claim"] {
+    // Every data/collab/runtime tool MUST fail closed with UNBOUND before pairing!
+    for tool in [
+        "context_search",
+        "context_task_list",
+        "context_claim",
+        "workspace_get_state",
+    ] {
         let args = if tool == "context_claim" {
             json!({"action": "list"})
         } else {

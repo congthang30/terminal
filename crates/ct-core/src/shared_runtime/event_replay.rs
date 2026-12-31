@@ -48,49 +48,67 @@ impl ContextStore {
         if after_sequence < 0 || limit == 0 || limit > MAX_EVENT_REPLAY_BATCH {
             return Err(ContextError::invalid("event replay parameters invalid"));
         }
+        if matches!(allowed_visibilities, Some([])) {
+            return Ok(Vec::new());
+        }
         let ws = self.workspace_id().clone();
-        let mut stmt = self
-            .conn
-            .prepare(
+        let mut params: Vec<rusqlite::types::Value> = vec![
+            rusqlite::types::Value::Text(ws.as_str().to_string()),
+            rusqlite::types::Value::Integer(after_sequence),
+        ];
+        let sql = if let Some(allowed) = allowed_visibilities {
+            let placeholders: Vec<String> = allowed
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    params.push(rusqlite::types::Value::Text(v.as_str().to_string()));
+                    format!("?{}", i + 3)
+                })
+                .collect();
+            let limit_idx = params.len() + 1;
+            params.push(rusqlite::types::Value::Integer(limit as i64));
+            format!(
                 "SELECT event_id,sequence_no,aggregate_id,aggregate_revision,actor_id,session_id,
                  event_type,schema_version,occurred_ms,correlation_id,causation_id,idempotency_key,
                  payload_json,visibility
                  FROM runtime_event WHERE workspace_id=?1 AND sequence_no>?2
-                 ORDER BY sequence_no ASC LIMIT ?3",
+                 AND visibility IN ({}) ORDER BY sequence_no ASC LIMIT ?{limit_idx}",
+                placeholders.join(",")
             )
-            .map_err(map_sqlite_error)?;
+        } else {
+            params.push(rusqlite::types::Value::Integer(limit as i64));
+            "SELECT event_id,sequence_no,aggregate_id,aggregate_revision,actor_id,session_id,
+             event_type,schema_version,occurred_ms,correlation_id,causation_id,idempotency_key,
+             payload_json,visibility
+             FROM runtime_event WHERE workspace_id=?1 AND sequence_no>?2
+             ORDER BY sequence_no ASC LIMIT ?3"
+                .to_string()
+        };
+        let mut stmt = self.conn.prepare(&sql).map_err(map_sqlite_error)?;
         let rows = stmt
-            .query_map(
-                rusqlite::params![ws.as_str(), after_sequence, limit as i64],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                        row.get::<_, Option<String>>(5)?,
-                        row.get::<_, String>(6)?,
-                        row.get::<_, i64>(7)?,
-                        row.get::<_, i64>(8)?,
-                        row.get::<_, Option<String>>(9)?,
-                        row.get::<_, Option<String>>(10)?,
-                        row.get::<_, Option<String>>(11)?,
-                        row.get::<_, String>(12)?,
-                        row.get::<_, String>(13)?,
-                    ))
-                },
-            )
+            .query_map(rusqlite::params_from_iter(params), |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, i64>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, Option<String>>(11)?,
+                    row.get::<_, String>(12)?,
+                    row.get::<_, String>(13)?,
+                ))
+            })
             .map_err(map_sqlite_error)?;
         let mut out = Vec::new();
         for row in rows {
             let r = row.map_err(map_sqlite_error)?;
             let vis = parse_visibility(&r.13)?;
-            if let Some(allowed) = allowed_visibilities
-                && !allowed.contains(&vis)
-            {
-                continue;
-            }
             out.push(RuntimeEventRecord {
                 event_id: EventId::parse(r.0)?,
                 workspace_id: ws.clone(),

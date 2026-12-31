@@ -11,6 +11,7 @@ pub mod context_actions_grants;
 pub mod context_actions_summary;
 pub mod context_actions_sync;
 pub mod context_actions_threads;
+pub mod context_advanced_render;
 pub mod context_inbox;
 pub mod context_inbox_render;
 pub mod context_panels;

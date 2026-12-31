@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::SearchInput;
-use ct_core::shared_runtime::sync_workspace_native_sessions;
+use ct_core::shared_runtime::{
+    ProjectionConfig, generate_shared_context_projections, sync_workspace_native_sessions_report,
+};
 use gpui::Context;
 
 use crate::views::context_state::{parse_provider_filter, should_trigger_live_refresh};
@@ -95,18 +97,28 @@ impl ContextPanelView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let sync_out = host
-                        .run_on_workspace(&ws_id, &path, 256, move |store| {
-                            let synced =
-                                sync_workspace_native_sessions(store, &ws_root, store.now_ms())
-                                    .unwrap_or(0);
-                            let ws = store.workspace_state()?;
-                            Ok((ws.store_epoch, ws.current_revision, synced))
-                        })
-                        .ok();
-                    let pairs = host.list_pending_pairs();
-                    let conns = host.list_connections(Some(&ws_id));
-                    let open = host.is_pairing_window_open();
+                    if host.pending_revocation_count() > 0
+                        && let Err(err) = host.reconcile_pending_revocations()
+                    {
+                        tracing::warn!(error = %err, "pending grant revocation retry failed");
+                    }
+                    let sync_out = host.run_on_workspace(&ws_id, &path, 256, move |store| {
+                        let now_ms = store.now_ms();
+                        let sync_res =
+                            sync_workspace_native_sessions_report(store, &ws_root, now_ms)
+                                .map_err(|e| e.to_string());
+                        let ws = store.workspace_state()?;
+                        Ok((ws.store_epoch, ws.current_revision, sync_res, now_ms))
+                    });
+                    let (pairs, conns, open) = if host.is_workspace_mcp_enabled(&ws_id) {
+                        (
+                            host.list_pending_pairs(),
+                            host.list_connections(Some(&ws_id)),
+                            host.is_pairing_window_open(),
+                        )
+                    } else {
+                        (Vec::new(), Vec::new(), false)
+                    };
                     (sync_out, pairs, conns, open)
                 })
                 .await;
@@ -125,17 +137,35 @@ impl ContextPanelView {
                 v.pending_pairs = pairs;
                 v.live_connections = conns;
                 v.pairing_window_open = open;
-                let synced_count = sync_opt.as_ref().map_or(0, |(_, _, n)| *n);
-                let db_changed = sync_opt.is_some_and(|(ep, r, _)| {
-                    should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r)
-                });
+                let (synced_count, sync_ui_changed, db_changed) = match sync_opt {
+                    Ok((ep, r, sync_res, now_ms)) => {
+                        let (count, ui_chg) = v.runtime_state.apply_sync_report(sync_res, now_ms);
+                        let db_chg =
+                            should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r);
+                        (count, ui_chg, db_chg)
+                    }
+                    Err(err) => {
+                        let (_, ui_chg) =
+                            v.runtime_state.apply_sync_report(Err(err.to_string()), 0);
+                        (0, ui_chg, false)
+                    }
+                };
                 if db_changed {
                     v.refresh_workspace_async(cx);
-                } else if changed {
-                    v.reconcile_selected_handoff_target();
+                } else if changed || sync_ui_changed {
+                    if changed {
+                        v.reconcile_selected_handoff_target();
+                    }
                     cx.notify();
                 }
-                if synced_count > 0 && v.sub_panel == ContextSubPanel::Runtime {
+                if synced_count > 0
+                    && matches!(
+                        v.sub_panel,
+                        ContextSubPanel::Conversations
+                            | ContextSubPanel::Inspector
+                            | ContextSubPanel::SyncHealth
+                    )
+                {
                     v.refresh_runtime_panel_async(cx);
                 }
             }) {
@@ -174,15 +204,14 @@ impl ContextPanelView {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.shared_runtime);
+        let (epoch, host) = (self.workspace_epoch, Arc::clone(&self.shared_runtime));
         self.new_thread_input.update(cx, |f, cx| f.clear(cx));
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    host.run_on_workspace(&ws_id, &path, 512, move |store| {
-                        store.rename_thread(&tid, &title)
+                    host.run_on_workspace(&ws_id, &path, 512, move |s| {
+                        s.rename_thread(&tid, &title)
                     })
                     .map_err(|e| e.to_string())
                 })
@@ -201,6 +230,44 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "rename thread callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn generate_projections_async(&mut self, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let root = PathBuf::from(self.workspace_root.clone());
+        let (epoch, host) = (self.workspace_epoch, Arc::clone(&self.shared_runtime));
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let cfg = ProjectionConfig::for_workspace_root(&root);
+                    host.run_on_workspace(&ws_id, &path, 1024, move |s| {
+                        generate_shared_context_projections(s, &cfg)
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok(r) => {
+                        v.status_notice = Some(format!(
+                            "Generated .ct-context/: {} written, {} unchanged, {} cleaned (rev {}).",
+                            r.files_written, r.files_skipped_unchanged, r.files_removed, r.workspace_revision
+                        ));
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "projection callback dropped");
             }
         })
         .detach();

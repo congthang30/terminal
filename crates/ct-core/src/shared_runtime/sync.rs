@@ -1,9 +1,11 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
-use crate::context::{AgentInstanceId, ContextError, ContextStore, WorkspaceId};
+use crate::context::error::map_sqlite_error;
+use crate::context::{AgentInstanceId, ContextError, ContextStore, ThreadId, WorkspaceId};
 use crate::shared_runtime::events::{EventVisibility, RuntimeEventRecord};
 use crate::shared_runtime::identity::AgentPermissionScope;
 
@@ -49,12 +51,7 @@ pub struct ContextFreshnessStatus {
 
 pub struct RuntimeEventBus {
     capacity: usize,
-    subscribers: Mutex<Vec<SubscriberSlot>>,
-}
-
-struct SubscriberSlot {
-    id: String,
-    sender: SyncSender<RuntimeSyncNotice>,
+    subscribers: Mutex<Vec<(String, SyncSender<RuntimeSyncNotice>)>>,
 }
 
 impl RuntimeEventBus {
@@ -68,17 +65,14 @@ impl RuntimeEventBus {
     pub fn subscribe(&self, subscriber_id: impl Into<String>) -> Receiver<RuntimeSyncNotice> {
         let (tx, rx) = mpsc::sync_channel(self.capacity);
         if let Ok(mut subs) = self.subscribers.lock() {
-            subs.push(SubscriberSlot {
-                id: subscriber_id.into(),
-                sender: tx,
-            });
+            subs.push((subscriber_id.into(), tx));
         }
         rx
     }
 
     pub fn unsubscribe(&self, subscriber_id: &str) {
         if let Ok(mut subs) = self.subscribers.lock() {
-            subs.retain(|s| s.id != subscriber_id);
+            subs.retain(|(id, _)| id != subscriber_id);
         }
     }
 
@@ -87,9 +81,8 @@ impl RuntimeEventBus {
         let Ok(mut subs) = self.subscribers.lock() else {
             return (0, 0);
         };
-        let mut delivered = 0usize;
-        let mut lagged = 0usize;
-        subs.retain(|slot| match slot.sender.try_send(notice.clone()) {
+        let (mut delivered, mut lagged) = (0usize, 0usize);
+        subs.retain(|(_, sender)| match sender.try_send(notice.clone()) {
             Ok(()) => {
                 delivered += 1;
                 true
@@ -117,20 +110,33 @@ impl Default for RuntimeEventBus {
 impl ContextStore {
     pub fn get_workspace_delta(
         &self,
+        id: &AgentInstanceId,
+        after: i64,
+        limit: usize,
+    ) -> Result<WorkspaceDelta, ContextError> {
+        self.get_workspace_delta_for_thread(id, None, after, limit)
+    }
+
+    pub fn get_workspace_delta_for_thread(
+        &self,
         requesting_instance_id: &AgentInstanceId,
+        thread_id: Option<&ThreadId>,
         after_sequence: i64,
         limit: usize,
     ) -> Result<WorkspaceDelta, ContextError> {
         let agent = self.get_agent_instance(requesting_instance_id)?;
         let ws = self.workspace_state()?;
         let allowed = allowed_visibilities_for(agent.permission_scope);
-        let fetch_limit = limit.clamp(1, 200).saturating_add(1).min(500);
-        let mut events =
-            self.read_runtime_events_since(after_sequence, fetch_limit, Some(&allowed))?;
-        let has_more = events.len() > limit.clamp(1, 200);
-        if has_more {
-            events.truncate(limit.clamp(1, 200));
-        }
+        let page_size = limit.clamp(1, 200);
+        let (events, has_more) = if let Some(tid) = thread_id {
+            self.collect_thread_scoped_events(after_sequence, page_size, &allowed, tid)?
+        } else {
+            let fetch = page_size.saturating_add(1).min(500);
+            let mut evs = self.read_runtime_events_since(after_sequence, fetch, Some(&allowed))?;
+            let more = evs.len() > page_size;
+            evs.truncate(page_size);
+            (evs, more)
+        };
         let to_sequence = events.last().map_or(after_sequence, |e| e.sequence);
         let is_context_stale =
             ws.current_revision > agent.last_delivered_revision || to_sequence > after_sequence;
@@ -143,6 +149,85 @@ impl ContextStore {
             has_more,
             is_context_stale,
         })
+    }
+
+    fn collect_thread_scoped_events(
+        &self,
+        after_sequence: i64,
+        page_size: usize,
+        allowed: &[EventVisibility],
+        tid: &ThreadId,
+    ) -> Result<(Vec<RuntimeEventRecord>, bool), ContextError> {
+        if allowed.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        let mut cursor = after_sequence;
+        let mut matched = Vec::with_capacity(page_size + 1);
+        let batch_size = (page_size * 2).clamp(32, 200);
+        loop {
+            let batch = self.read_runtime_events_since(cursor, batch_size, Some(allowed))?;
+            if batch.is_empty() {
+                break;
+            }
+            let batch_len = batch.len();
+            for ev in batch {
+                cursor = ev.sequence;
+                if self.event_belongs_to_thread(&ev, tid)? {
+                    matched.push(ev);
+                    if matched.len() > page_size {
+                        matched.truncate(page_size);
+                        return Ok((matched, true));
+                    }
+                }
+            }
+            if batch_len < batch_size {
+                break;
+            }
+        }
+        Ok((matched, false))
+    }
+
+    fn event_belongs_to_thread(
+        &self,
+        ev: &RuntimeEventRecord,
+        tid: &ThreadId,
+    ) -> Result<bool, ContextError> {
+        let ws = self.workspace_id().as_str();
+        let found: Option<Option<String>> = if is_conversation_event(&ev.event_type) {
+            let cid = ev
+                .correlation_id
+                .as_deref()
+                .filter(|c| c.starts_with("cv_"))
+                .unwrap_or(ev.aggregate_id.as_str());
+            self.conn.query_row(
+                "SELECT thread_id FROM conversation WHERE workspace_id=?1 AND conversation_id=?2",
+                rusqlite::params![ws, cid],
+                |r| r.get(0),
+            )
+        } else if ev.event_type.starts_with("Task") || ev.event_type.starts_with("Handoff") {
+            self.conn.query_row(
+                "SELECT thread_id FROM agent_task WHERE id=?1",
+                [ev.aggregate_id.as_str()],
+                |r| r.get(0),
+            )
+        } else if ev.event_type.starts_with("Entry") {
+            self.conn.query_row(
+                "SELECT thread_id FROM entry WHERE id=?1",
+                [ev.aggregate_id.as_str()],
+                |r| r.get(0),
+            )
+        } else if let Some(ref sid) = ev.session_id {
+            self.conn.query_row(
+                "SELECT current_thread_id FROM runtime_session WHERE workspace_id=?1 AND session_id=?2",
+                rusqlite::params![ws, sid.as_str()],
+                |r| r.get(0),
+            )
+        } else {
+            return Ok(false);
+        }
+        .optional()
+        .map_err(map_sqlite_error)?;
+        Ok(found.flatten().as_deref() == Some(tid.as_str()))
     }
 
     pub fn check_context_freshness(
@@ -174,23 +259,35 @@ impl ContextStore {
     }
 }
 
+fn is_conversation_event(event_type: &str) -> bool {
+    matches!(
+        event_type,
+        "ConversationCreated"
+            | "ConversationDeleted"
+            | "MessageDeleted"
+            | "UserMessageCaptured"
+            | "AssistantMessageCompleted"
+            | "AssistantMessagePartial"
+            | "ToolSummaryCaptured"
+            | "MessageBatchCaptured"
+    )
+}
+
 fn allowed_visibilities_for(scope: AgentPermissionScope) -> Vec<EventVisibility> {
+    use AgentPermissionScope as P;
+    use EventVisibility as V;
     match scope {
-        AgentPermissionScope::Private => Vec::new(),
-        AgentPermissionScope::TaskShared => vec![EventVisibility::TaskShared],
-        AgentPermissionScope::ThreadShared => {
-            vec![EventVisibility::TaskShared, EventVisibility::ThreadShared]
+        P::Private => vec![],
+        P::TaskShared => vec![V::TaskShared],
+        P::ThreadShared => vec![V::TaskShared, V::ThreadShared],
+        P::WorkspaceShared => vec![V::TaskShared, V::ThreadShared, V::WorkspaceShared],
+        P::FullConversationShared => {
+            vec![
+                V::TaskShared,
+                V::ThreadShared,
+                V::WorkspaceShared,
+                V::FullConversationShared,
+            ]
         }
-        AgentPermissionScope::WorkspaceShared => vec![
-            EventVisibility::TaskShared,
-            EventVisibility::ThreadShared,
-            EventVisibility::WorkspaceShared,
-        ],
-        AgentPermissionScope::FullConversationShared => vec![
-            EventVisibility::TaskShared,
-            EventVisibility::ThreadShared,
-            EventVisibility::WorkspaceShared,
-            EventVisibility::FullConversationShared,
-        ],
     }
 }

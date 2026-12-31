@@ -12,6 +12,8 @@ impl ContextPanelView {
     pub fn saved_state(&self) -> SavedContextState {
         SavedContextState {
             is_enabled: self.is_enabled,
+            mcp_enabled: self.runtime_state.mcp_enabled,
+            delivery_budget: Some(self.runtime_state.budget_preset.to_label()),
             default_thread_id: self
                 .default_thread_id
                 .as_ref()

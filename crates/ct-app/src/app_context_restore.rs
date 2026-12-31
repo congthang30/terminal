@@ -7,9 +7,10 @@ use ct_core::context::{
 };
 use ct_core::shared_runtime::{
     AgentPermissionScope, AgentRuntimeStatus, NativeIdentityStatus, RegisterAgentInstance,
-    SharedStateRuntime, StartSessionInput,
+    SharedStateRuntime, StartSessionInput, TokenBudgetPreset,
 };
 
+use crate::app_context::managed_pane_key;
 use crate::app_context_launch::build_agent_startup_cmd;
 
 /// Collapses transient session-only runtime launch flags back to their canonical base command
@@ -59,6 +60,11 @@ pub(crate) fn prepare_restored_panes_for_runtime(
     else {
         return;
     };
+    let delivery_budget = session
+        .shared_context
+        .as_ref()
+        .and_then(|s| s.delivery_budget.as_deref())
+        .map_or(TokenBudgetPreset::Standard, TokenBudgetPreset::parse_label);
     let runtime_ws = (ws_id.clone(), db_path.clone());
     let workspace_root = session.workspace_root.clone();
     let mut to_register = Vec::new();
@@ -81,6 +87,7 @@ pub(crate) fn prepare_restored_panes_for_runtime(
             Some(&runtime_ws),
             &workspace_root,
             Some(&instance_id),
+            delivery_budget,
         );
         let display_name = if pane.title.trim().is_empty() {
             base_cmd
@@ -98,9 +105,10 @@ pub(crate) fn prepare_restored_panes_for_runtime(
         return;
     }
     let host = Arc::clone(shared_runtime);
+    let ws_root_c = workspace_root;
     if let Err(err) = std::thread::Builder::new()
         .name("ct-restore-runtime-agents".into())
-        .spawn(move || register_restored_agents(&host, &ws_id, &db_path, to_register))
+        .spawn(move || register_restored_agents(&host, &ws_id, &db_path, &ws_root_c, to_register))
     {
         tracing::debug!(error = %err, "restored agent registration thread spawn failed");
     }
@@ -118,10 +126,12 @@ fn register_restored_agents(
     runtime: &SharedStateRuntime,
     ws_id: &WorkspaceId,
     db_path: &Path,
+    workspace_root: &str,
     agents: Vec<RestoredAgentRegistration>,
 ) {
-    if let Err(err) = runtime.run_on_workspace(ws_id, db_path, 512, move |store| {
+    let tracked = runtime.run_on_workspace(ws_id, db_path, 512, move |store| {
         let now_ms = store.now_ms();
+        let mut sessions = Vec::with_capacity(agents.len());
         for item in agents {
             let agent_id = AgentId::generate()?;
             store.register_agent_instance(RegisterAgentInstance {
@@ -137,28 +147,122 @@ fn register_restored_agents(
             })?;
             let session_id = SessionId::generate()?;
             store.start_runtime_session(StartSessionInput {
-                session_id,
+                session_id: session_id.clone(),
                 instance_id: item.instance_id,
                 provider_session_id: None,
-                terminal_id: item.pane_id,
+                terminal_id: item.pane_id.clone(),
                 parent_session_id: None,
                 current_thread_id: None,
                 identity_status: NativeIdentityStatus::Unverified,
                 started_at: now_ms,
             })?;
+            sessions.push((item.pane_id, session_id));
         }
         if let Err(err) = store.checkpoint_wal() {
             tracing::debug!(error = %err, "wal checkpoint after restored agents skipped");
         }
-        Ok(())
-    }) {
-        tracing::debug!(error = %err, "register restored runtime agents failed");
+        Ok(sessions)
+    });
+    match tracked {
+        Ok(sessions) => {
+            for (pane_id, session_id) in sessions {
+                let key = managed_pane_key(workspace_root, &pane_id);
+                if let Err(err) = runtime.track_runtime_session(
+                    key,
+                    ws_id.clone(),
+                    db_path.to_path_buf(),
+                    session_id,
+                ) {
+                    tracing::debug!(error = %err, "track restored runtime session failed");
+                }
+            }
+        }
+        Err(err) => tracing::debug!(error = %err, "register restored runtime agents failed"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::canonical_saved_agent_cmd;
+    use crate::app_context_launch::{
+        build_agent_startup_cmd, resolve_runtime_helper_bin_with_dir, shell_single_quote,
+    };
+    use ct_core::context::{AgentInstanceId, WorkspaceId};
+    use ct_core::shared_runtime::TokenBudgetPreset;
+    use std::path::PathBuf;
+
+    #[test]
+    fn builds_session_launch_commands_with_budget_and_preserves_plain_when_disabled() {
+        let ws_pair = (
+            WorkspaceId::parse("ws_demo123456").unwrap_or_else(|_| unreachable!()),
+            PathBuf::from("/tmp/ct test/context.sqlite"),
+        );
+        let inst = AgentInstanceId::parse("ag_codex_123456").unwrap_or_else(|_| unreachable!());
+        let codex = build_agent_startup_cmd(
+            "codex",
+            "codex",
+            Some(&ws_pair),
+            "/tmp/my repo",
+            Some(&inst),
+            TokenBudgetPreset::Extended,
+        )
+        .unwrap_or_default();
+        assert!(codex.starts_with("codex -c 'developer_instructions=\""));
+        assert!(codex.contains("--runtime-deliver") && codex.contains("--budget"));
+        assert!(codex.contains("extended") && codex.contains("ag_codex_123456"));
+        let claude = build_agent_startup_cmd(
+            "claude",
+            "claude",
+            Some(&ws_pair),
+            "/tmp/my repo",
+            Some(&inst),
+            TokenBudgetPreset::Standard,
+        )
+        .unwrap_or_default();
+        assert!(claude.starts_with("claude --append-system-prompt '"));
+        let agy = build_agent_startup_cmd(
+            "agy",
+            "agy",
+            Some(&ws_pair),
+            "/tmp/my repo",
+            Some(&inst),
+            TokenBudgetPreset::Deep,
+        )
+        .unwrap_or_default();
+        assert!(agy.starts_with("agy --no-server --add-dir '"));
+        assert_eq!(shell_single_quote("a'b"), "'a'\\''b'");
+        assert_eq!(
+            build_agent_startup_cmd(
+                "codex",
+                "codex",
+                None,
+                "/tmp/repo",
+                None,
+                TokenBudgetPreset::Standard,
+            )
+            .as_deref(),
+            Some("codex")
+        );
+    }
+
+    #[test]
+    fn prefers_ct_runtime_and_falls_back_to_ct_context_mcp() {
+        let tmp = std::env::temp_dir().join(format!("ct-rt-resolve-{}", std::process::id()));
+        if tmp.exists() {
+            assert!(std::fs::remove_dir_all(&tmp).is_ok());
+        }
+        assert!(std::fs::create_dir_all(&tmp).is_ok());
+        let (rt_name, mcp_name) = if cfg!(windows) {
+            ("ct-runtime.exe", "ct-context-mcp.exe")
+        } else {
+            ("ct-runtime", "ct-context-mcp")
+        };
+        assert!(std::fs::write(tmp.join(mcp_name), b"").is_ok());
+        assert!(resolve_runtime_helper_bin_with_dir(Some(&tmp)).ends_with(mcp_name));
+        assert!(std::fs::write(tmp.join(rt_name), b"").is_ok());
+        assert!(resolve_runtime_helper_bin_with_dir(Some(&tmp)).ends_with(rt_name));
+        assert!(std::fs::remove_dir_all(&tmp).is_ok());
+    }
 
     #[test]
     fn canonicalizes_transient_agent_launch_commands() {

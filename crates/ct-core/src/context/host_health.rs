@@ -8,15 +8,9 @@ use crate::context::identity::WorkspaceId;
 use crate::context::schema::read_user_version;
 use crate::context::store::ContextStore;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RuntimeConfig {
     pub mcp_enabled: bool,
-}
-
-impl Default for RuntimeConfig {
-    fn default() -> Self {
-        Self { mcp_enabled: true }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +100,123 @@ impl ContextStore {
 }
 
 impl SharedStateRuntime {
+    pub fn is_mcp_enabled(&self) -> bool {
+        self.mcp_enabled.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn is_workspace_mcp_enabled(&self, workspace_id: &WorkspaceId) -> bool {
+        if let Ok(set) = self.mcp_enabled_workspaces.lock()
+            && !set.is_empty()
+        {
+            return set.contains(workspace_id);
+        }
+        self.is_mcp_enabled()
+    }
+
+    pub fn set_workspace_mcp_enabled(
+        &self,
+        workspace_id: &WorkspaceId,
+        db_path: Option<&Path>,
+        enabled: bool,
+    ) -> Result<(), ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
+        if enabled {
+            if let Ok(mut set) = self.mcp_enabled_workspaces.lock() {
+                set.insert(workspace_id.clone());
+            }
+            self.mcp_enabled
+                .store(true, std::sync::atomic::Ordering::Release);
+            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
+            if has_enabled {
+                self.ensure_ipc_started()?;
+            }
+            return Ok(());
+        }
+        let still_any_mcp = self
+            .mcp_enabled_workspaces
+            .lock()
+            .map(|mut set| {
+                set.remove(workspace_id);
+                !set.is_empty()
+            })
+            .unwrap_or(false);
+        let mut revoke_err = None;
+        if let Some(path) = db_path
+            && let Err(err) = self.run_on_workspace(workspace_id, path, 256, |store| {
+                store.revoke_all_active_grants()
+            })
+        {
+            revoke_err = Some(err);
+        }
+        if let Ok(mut reg) = self.registry.lock() {
+            reg.revoke_workspace_connections(workspace_id);
+            if !still_any_mcp {
+                reg.close_manual_pair_window();
+            }
+        }
+        if !still_any_mcp {
+            self.mcp_enabled
+                .store(false, std::sync::atomic::Ordering::Release);
+            self.stop_ipc();
+        }
+        match revoke_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
+    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
+        self.mcp_enabled
+            .store(enabled, std::sync::atomic::Ordering::Release);
+        if !enabled {
+            let workspaces: Vec<(WorkspaceId, std::path::PathBuf)> = self
+                .enabled_workspaces
+                .lock()
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default();
+            let mut revoke_err: Option<ContextError> = None;
+            for (ws_id, db_path) in &workspaces {
+                if let Err(err) = self.run_on_workspace(ws_id, db_path, 256, |store| {
+                    store.revoke_all_active_grants()
+                }) && revoke_err.is_none()
+                {
+                    revoke_err = Some(err);
+                }
+            }
+            if let Ok(mut reg) = self.registry.lock() {
+                reg.close_manual_pair_window();
+                for (ws_id, _) in &workspaces {
+                    reg.revoke_workspace_connections(ws_id);
+                }
+            }
+            self.stop_ipc();
+            if let Some(err) = revoke_err {
+                return Err(err);
+            }
+        } else {
+            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
+            if has_enabled {
+                self.ensure_ipc_started()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn active_worker_count(&self) -> usize {
+        self.workers.lock().map_or(0, |w| w.len())
+    }
+
+    pub fn is_ipc_running(&self) -> bool {
+        self.ipc_running.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     pub fn health_report(
         &self,
         workspace_id: &WorkspaceId,

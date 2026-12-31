@@ -32,9 +32,6 @@ impl TerminalPaneView {
         cx: &mut Context<Self>,
     ) {
         self.focus_handle.focus(window, cx);
-        if let Some(cb) = &self.callbacks.on_focus {
-            cb(self.session.pane_id());
-        }
         let (col, row, side) = self.position_to_cell_and_side(event.position);
         let bypass_mouse_mode = event.modifiers.shift;
 

@@ -1,14 +1,14 @@
 use gpui::{Context, MouseButton, SharedString, div, prelude::*, px};
 
 use crate::theme::{FONT_SIZE_SMALL, RADIUS_CONTROL, SPACE_LG, SPACE_SM, ThemeTokens};
-use crate::views::context_access_panel::render_access_panel;
-use crate::views::context_inbox_render::render_inbox_panel;
-use crate::views::context_panels::render_preview_pane;
+use crate::views::context_advanced_render::render_advanced_panel;
 use crate::views::context_runtime_detail::render_disabled_state;
-use crate::views::context_runtime_render::render_runtime_panel;
-use crate::views::context_threads_render::{render_manual_share_panel, render_threads_sidebar};
-use crate::views::context_timeline::render_entries_column;
-use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
+use crate::views::context_runtime_render::{
+    render_conversations_panel, render_inspector_panel, render_sync_health_panel,
+};
+use crate::views::context_view::{
+    AdvancedSubPanel, ContextPanelView, ContextSubPanel, ContextTogglePhase,
+};
 
 pub(crate) fn ctx_btn(
     id: impl Into<SharedString>,
@@ -55,13 +55,12 @@ pub(crate) fn render_context_panel(
     }
     let toolbar = render_context_toolbar(view, theme, cx);
     let body = match view.sub_panel {
-        ContextSubPanel::Timeline => render_timeline_split(view, theme, cx).into_any_element(),
-        ContextSubPanel::ManualShare => {
-            render_manual_share_panel(view, theme, cx).into_any_element()
+        ContextSubPanel::Conversations => {
+            render_conversations_panel(view, theme, cx).into_any_element()
         }
-        ContextSubPanel::Access => render_access_panel(view, theme, cx).into_any_element(),
-        ContextSubPanel::Inbox => render_inbox_panel(view, theme, cx).into_any_element(),
-        ContextSubPanel::Runtime => render_runtime_panel(view, theme, cx).into_any_element(),
+        ContextSubPanel::Inspector => render_inspector_panel(view, theme, cx).into_any_element(),
+        ContextSubPanel::SyncHealth => render_sync_health_panel(view, theme, cx).into_any_element(),
+        ContextSubPanel::Advanced => render_advanced_panel(view, theme, cx).into_any_element(),
     };
     let mut root = div()
         .flex()
@@ -111,7 +110,12 @@ fn tab_btn(
         theme,
         cx.listener(move |this, _, _, cx| {
             this.sub_panel = tab;
-            if tab == ContextSubPanel::Runtime {
+            if matches!(
+                tab,
+                ContextSubPanel::Conversations
+                    | ContextSubPanel::Inspector
+                    | ContextSubPanel::SyncHealth
+            ) {
                 this.refresh_runtime_panel_async(cx);
             }
             cx.notify();
@@ -125,15 +129,68 @@ fn render_context_toolbar(
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
-    let access_label = if view.pending_pairs.is_empty() {
-        format!("Access ({})", view.grants.len())
-    } else {
-        format!(
-            "Access ({} · {} pending)",
-            view.grants.len(),
-            view.pending_pairs.len()
-        )
-    };
+    let conv_label = format!("Conversations ({})", view.runtime_state.conversations.len());
+    let mut actions = div().flex().items_center().gap(px(SPACE_SM));
+    if view.sub_panel == ContextSubPanel::Advanced
+        && view.advanced_tab == AdvancedSubPanel::Documents
+    {
+        actions = actions
+            .child(ctx_btn(
+                "ctx-pull-sel",
+                "Share Selection",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.pull_selection_into_share(cx)),
+            ))
+            .child(ctx_btn(
+                "ctx-l1-summary",
+                "L1 Summary",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.load_thread_summary_async(cx)),
+            ))
+            .child(ctx_btn(
+                "ctx-rebuild-fts",
+                "Rebuild Entry Index",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.rebuild_search_index_async(cx)),
+            ))
+            .child(ctx_btn(
+                "ctx-export-md",
+                "Export MD",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.export_selected_thread_markdown(cx)),
+            ));
+    }
+    actions = actions
+        .child(ctx_btn(
+            "ctx-refresh",
+            if view.is_loading || view.runtime_state.is_loading {
+                "Loading..."
+            } else {
+                "Refresh"
+            },
+            false,
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.refresh_workspace_async(cx);
+                this.refresh_runtime_panel_async(cx);
+            }),
+        ))
+        .child(ctx_btn(
+            "ctx-disable",
+            match view.toggle_phase {
+                ContextTogglePhase::Disabling => "Disabling...",
+                ContextTogglePhase::Failed => "Retry Disable",
+                _ => "Disable",
+            },
+            false,
+            theme,
+            cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
+        ));
+
     div()
         .flex()
         .flex_wrap()
@@ -151,41 +208,33 @@ fn render_context_toolbar(
                 .items_center()
                 .gap(px(SPACE_SM))
                 .child(tab_btn(
-                    "ctx-tab-timeline",
-                    "Timeline".into(),
-                    ContextSubPanel::Timeline,
+                    "ctx-tab-conv",
+                    conv_label,
+                    ContextSubPanel::Conversations,
                     view,
                     theme,
                     cx,
                 ))
                 .child(tab_btn(
-                    "ctx-tab-share",
-                    "Manual Share".into(),
-                    ContextSubPanel::ManualShare,
+                    "ctx-tab-inspect",
+                    "Context Inspector".into(),
+                    ContextSubPanel::Inspector,
                     view,
                     theme,
                     cx,
                 ))
                 .child(tab_btn(
-                    "ctx-tab-access",
-                    access_label,
-                    ContextSubPanel::Access,
+                    "ctx-tab-health",
+                    "Sync & Health".into(),
+                    ContextSubPanel::SyncHealth,
                     view,
                     theme,
                     cx,
                 ))
                 .child(tab_btn(
-                    "ctx-tab-inbox",
-                    format!("Inbox ({})", view.tasks.len()),
-                    ContextSubPanel::Inbox,
-                    view,
-                    theme,
-                    cx,
-                ))
-                .child(tab_btn(
-                    "ctx-tab-runtime",
-                    "Runtime".into(),
-                    ContextSubPanel::Runtime,
+                    "ctx-tab-adv",
+                    "Advanced".into(),
+                    ContextSubPanel::Advanced,
                     view,
                     theme,
                     cx,
@@ -197,83 +246,5 @@ fn render_context_toolbar(
                         .child(format!("rev {}", view.current_revision)),
                 ),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(SPACE_SM))
-                .child(ctx_btn(
-                    "ctx-pull-sel",
-                    "Share Selection",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.pull_selection_into_share(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-git-snap",
-                    "Git Snapshot",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.capture_git_evidence_snapshot(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-l1-summary",
-                    "L1 Summary",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.load_thread_summary_async(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-rebuild-fts",
-                    "Rebuild Index",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.rebuild_search_index_async(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-export-md",
-                    "Export MD",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.export_selected_thread_markdown(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-refresh",
-                    if view.is_loading {
-                        "Loading..."
-                    } else {
-                        "Refresh"
-                    },
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.refresh_workspace_async(cx)),
-                ))
-                .child(ctx_btn(
-                    "ctx-disable",
-                    match view.toggle_phase {
-                        ContextTogglePhase::Disabling => "Disabling...",
-                        ContextTogglePhase::Failed => "Retry Disable",
-                        _ => "Disable",
-                    },
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
-                )),
-        )
-}
-
-fn render_timeline_split(
-    view: &ContextPanelView,
-    theme: &ThemeTokens,
-    cx: &mut Context<ContextPanelView>,
-) -> impl IntoElement + use<> {
-    div()
-        .flex()
-        .flex_1()
-        .min_w_0()
-        .min_h_0()
-        .overflow_hidden()
-        .child(render_threads_sidebar(view, theme, cx))
-        .child(render_entries_column(view, theme, cx))
-        .child(render_preview_pane(view, theme, cx))
+        .child(actions)
 }

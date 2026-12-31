@@ -1,3 +1,4 @@
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use crate::context::error::{ContextError, map_sqlite_error};
@@ -191,6 +192,49 @@ impl ContextStore {
             });
         }
         Ok(out)
+    }
+
+    pub fn has_unrecorded_session_events(
+        &self,
+        provider_id: &ProviderId,
+        session_id: &SessionId,
+        event_ids: &[&str],
+    ) -> Result<bool, ContextError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT 1 FROM capture_receipt WHERE provider_id=?1 AND session_id=?2 AND source_event_id=?3",
+            )
+            .map_err(map_sqlite_error)?;
+        for eid in event_ids {
+            let exists = stmt
+                .query_row(
+                    rusqlite::params![provider_id.as_str(), session_id.as_str(), eid],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()
+                .map_err(map_sqlite_error)?;
+            if exists.is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn reopen_verified_native_session(
+        &mut self,
+        session_id: &SessionId,
+        now_ms: i64,
+    ) -> Result<bool, ContextError> {
+        let updated = self
+            .conn
+            .execute(
+                "UPDATE runtime_session SET ended_at=NULL,last_seen_at=MAX(last_seen_at,?1)
+                 WHERE workspace_id=?2 AND session_id=?3 AND ended_at IS NOT NULL AND native_identity_status='verified'",
+                rusqlite::params![now_ms, self.workspace_id().as_str(), session_id.as_str()],
+            )
+            .map_err(map_sqlite_error)?;
+        Ok(updated == 1)
     }
 
     pub fn cleanup_orphan_sessions(

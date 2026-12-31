@@ -1,10 +1,10 @@
-pub mod canvas;
-pub mod input_encode;
-pub mod links;
+mod canvas;
+mod input_encode;
+mod links;
 pub mod palette;
-pub mod session;
+mod session;
 mod session_sink;
-pub mod snapshot;
+mod snapshot;
 pub mod view;
 mod view_ime;
 mod view_input;
@@ -15,8 +15,7 @@ mod tests;
 
 pub use ct_core::pty::PaneId;
 pub use palette::TerminalPalette;
-pub use session::TerminalSession;
-pub use session_sink::{DrainResult, TerminalLaunchConfig, TerminalRuntimeInfo};
+pub use session_sink::{TerminalLaunchConfig, TerminalRuntimeInfo};
 pub use view::{TerminalPaneCallbacks, TerminalPaneView};
 
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;

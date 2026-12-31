@@ -5,15 +5,23 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = ["mcp"]
+mcp = []
+
+[[bin]]
+name = "ct-runtime"
+path = "src/bin/ct-runtime.rs"
+
 [[bin]]
 name = "ct-context-mcp"
 path = "src/main.rs"
+required-features = ["mcp"]
 
 [dependencies]
 ct-core = { path = "../ct-core" }
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

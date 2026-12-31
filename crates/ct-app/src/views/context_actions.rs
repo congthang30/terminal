@@ -62,6 +62,7 @@ impl ContextPanelView {
         let epoch = self.workspace_epoch;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
+        let want_mcp = self.runtime_state.mcp_enabled;
         let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -71,6 +72,12 @@ impl ContextPanelView {
                     let rev = host
                         .enable_workspace(&ws_id, &db_path)
                         .map_err(|e| e.to_string())?;
+                    if want_mcp
+                        && let Err(err) =
+                            host.set_workspace_mcp_enabled(&ws_id, Some(&db_path), true)
+                    {
+                        tracing::debug!(error = %err, "workspace mcp enable skipped");
+                    }
                     Ok::<(WorkspaceId, PathBuf, i64), String>((ws_id, db_path, rev))
                 })
                 .await;
@@ -88,6 +95,7 @@ impl ContextPanelView {
                         v.status_notice = Some(format!("Shared Context active (rev {rev})."));
                         v.notify_saved_state(cx);
                         v.refresh_workspace_async(cx);
+                        v.refresh_runtime_panel_async(cx);
                     }
                     Err(msg) => {
                         v.is_enabled = false;
@@ -206,6 +214,7 @@ impl ContextPanelView {
                                 },
                             },
                         )?;
+                        let mcp_on = host_c.is_workspace_mcp_enabled(&ws_c);
                         Ok(WorkspaceContextSnapshot {
                             workspace_id: ws_c.clone(),
                             db_path: db_c,
@@ -217,9 +226,17 @@ impl ContextPanelView {
                             next_cursor: snap.next_cursor,
                             applied_query: q_applied,
                             grants: snap.grants,
-                            pending_pairs: host_c.list_pending_pairs(),
-                            live_connections: host_c.list_connections(Some(&ws_c)),
-                            pairing_window_open: host_c.is_pairing_window_open(),
+                            pending_pairs: if mcp_on {
+                                host_c.list_pending_pairs()
+                            } else {
+                                Vec::new()
+                            },
+                            live_connections: if mcp_on {
+                                host_c.list_connections(Some(&ws_c))
+                            } else {
+                                Vec::new()
+                            },
+                            pairing_window_open: mcp_on && host_c.is_pairing_window_open(),
                             claims: snap.claims,
                             auto_publish_policies: snap.auto_publish_policies,
                             tasks: snap.tasks,

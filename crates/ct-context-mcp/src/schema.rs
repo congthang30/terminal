@@ -35,6 +35,7 @@ pub fn build_tools_list(
     ];
     if include_collab {
         tools.extend(crate::schema_collab::collab_tools());
+        tools.extend(crate::schema_runtime::runtime_tools());
     }
     if include_pair_info {
         tools.push(json!({

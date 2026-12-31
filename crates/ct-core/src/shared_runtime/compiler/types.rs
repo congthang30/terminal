@@ -32,6 +32,16 @@ impl TokenBudgetPreset {
             other => other.parse::<usize>().map_or(Self::Standard, Self::Custom),
         }
     }
+
+    pub fn to_label(self) -> String {
+        match self {
+            Self::Minimal => "minimal".to_string(),
+            Self::Standard => "standard".to_string(),
+            Self::Extended => "extended".to_string(),
+            Self::Deep => "deep".to_string(),
+            Self::Custom(n) => n.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

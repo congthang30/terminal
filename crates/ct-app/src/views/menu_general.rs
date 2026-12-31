@@ -48,11 +48,6 @@ pub(crate) fn render_general_section(
         ))
         .child(render_avatar_card(view, avatar_img, avatar_missing, theme))
         .child(render_font_size_card(view.draft.font_size, theme, cx))
-        .child(render_renderer_card(
-            view.draft.force_dom_renderer,
-            theme,
-            cx,
-        ))
 }
 
 fn render_avatar_card(
@@ -159,42 +154,6 @@ fn render_font_size_card(
                     }),
                 )),
         )
-}
-
-fn render_renderer_card(
-    force_dom: bool,
-    theme: &ThemeTokens,
-    cx: &mut Context<MenuView>,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .p(px(SPACE_MD))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border_subtle)
-        .bg(theme.bg_pane_header)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(section_label("Force DOM Renderer Override", theme))
-                .child(hint_text(
-                    "Stored in config.toml for compatibility (restart required; GPUI renders natively via GPU).",
-                    theme,
-                )),
-        )
-        .child(action_btn(
-            "toggle-force-dom",
-            if force_dom { "Enabled" } else { "Disabled" },
-            theme,
-            cx.listener(|this, _, _, cx| {
-                this.draft.force_dom_renderer = !this.draft.force_dom_renderer;
-                cx.notify();
-            }),
-        ))
 }
 
 fn field_card(

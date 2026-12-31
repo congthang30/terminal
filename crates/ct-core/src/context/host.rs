@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::context::bootstrap::BootstrapRegistry;
+use crate::context::bootstrap::{BootstrapRegistry, PaneGrantOwnership};
 use crate::context::bootstrap_discovery::{
     instance_socket_path_for, register_host_endpoint, unregister_host_endpoint,
 };
@@ -24,13 +24,21 @@ pub struct SharedStateRuntime {
     pub(crate) registry: Arc<Mutex<BootstrapRegistry>>,
     #[cfg(unix)]
     ipc_server: Mutex<Option<BootstrapIpcServer>>,
-    ipc_running: Arc<AtomicBool>,
-    mcp_enabled: AtomicBool,
-    lifecycle_lock: Mutex<()>,
+    pub(crate) ipc_running: Arc<AtomicBool>,
+    pub(crate) mcp_enabled: AtomicBool,
+    pub(crate) lifecycle_lock: Mutex<()>,
     pub(crate) binding_lock: Mutex<()>,
-    workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
-    enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
+    pub(crate) workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
+    pub(crate) enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
+    pub(crate) mcp_enabled_workspaces: Mutex<HashSet<WorkspaceId>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
+    pub(crate) pending_revocations: Mutex<Vec<PendingGrantRevocation>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PendingGrantRevocation {
+    pub(crate) pane_id: Option<String>,
+    pub(crate) ownership: PaneGrantOwnership,
 }
 
 pub(crate) struct ManagedSessionRecord {
@@ -60,12 +68,17 @@ impl SharedStateRuntime {
             binding_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
             enabled_workspaces: Mutex::new(HashMap::new()),
+            mcp_enabled_workspaces: Mutex::new(HashSet::new()),
             managed_sessions: Mutex::new(HashMap::new()),
+            pending_revocations: Mutex::new(Vec::new()),
         })
     }
 
     pub fn default_location() -> Result<Self, ContextError> {
-        Self::new(default_bootstrap_socket_path()?)
+        Self::new_with_config(
+            default_bootstrap_socket_path()?,
+            crate::context::host_health::RuntimeConfig::default(),
+        )
     }
 
     pub fn app_run_id(&self) -> &AppRunId {
@@ -90,6 +103,9 @@ impl SharedStateRuntime {
             .ipc_server
             .lock()
             .map_err(|_| ContextError::busy("ipc lock poisoned"))?;
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         if guard.is_some() && !self.ipc_running.load(Ordering::Acquire) {
             if let Some(mut dead) = guard.take() {
                 dead.stop();
@@ -122,6 +138,9 @@ impl SharedStateRuntime {
 
     #[cfg(not(unix))]
     pub fn ensure_ipc_started(&self) -> Result<(), ContextError> {
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         Ok(())
     }
 
@@ -132,35 +151,6 @@ impl SharedStateRuntime {
         let rt = Self::new(base_socket_path)?;
         rt.mcp_enabled.store(config.mcp_enabled, Ordering::Release);
         Ok(rt)
-    }
-
-    pub fn is_mcp_enabled(&self) -> bool {
-        self.mcp_enabled.load(Ordering::Acquire)
-    }
-
-    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), ContextError> {
-        let _lc = self
-            .lifecycle_lock
-            .lock()
-            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
-        self.mcp_enabled.store(enabled, Ordering::Release);
-        if !enabled {
-            self.stop_ipc();
-        } else {
-            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
-            if has_enabled {
-                self.ensure_ipc_started()?;
-            }
-        }
-        Ok(())
-    }
-
-    pub fn active_worker_count(&self) -> usize {
-        self.workers.lock().map_or(0, |w| w.len())
-    }
-
-    pub fn is_ipc_running(&self) -> bool {
-        self.ipc_running.load(Ordering::Acquire)
     }
 
     pub fn workspace_worker(
@@ -213,7 +203,17 @@ impl SharedStateRuntime {
             self.ensure_ipc_started()?;
         }
         let ws = self.run_on_workspace(workspace_id, db_path, 256, |store| {
-            store.set_workspace_enabled(true)
+            let ws = store.set_workspace_enabled(true)?;
+            let now = store.now_ms();
+            if let Err(err) =
+                store.cleanup_orphan_sessions(now.saturating_sub(24 * 3600 * 1000), now)
+            {
+                tracing::debug!(error = %err, "orphan session cleanup skipped");
+            }
+            if let Err(err) = store.expire_stale_file_claims(now) {
+                tracing::debug!(error = %err, "stale file claim expiration skipped");
+            }
+            Ok(ws)
         })?;
         if let Ok(mut map) = self.enabled_workspaces.lock() {
             map.insert(workspace_id.clone(), db_path.to_path_buf());

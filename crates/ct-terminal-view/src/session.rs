@@ -139,11 +139,11 @@ impl TerminalSession {
         self.pending_resize = Some((cols, rows, Instant::now()));
     }
 
-    pub fn apply_pending_resize(&mut self, force: bool) {
+    pub fn apply_pending_resize(&mut self) {
         let Some((cols, rows, requested_at)) = self.pending_resize else {
             return;
         };
-        if !force && requested_at.elapsed() < RESIZE_DEBOUNCE {
+        if requested_at.elapsed() < RESIZE_DEBOUNCE {
             return;
         }
         self.pending_resize = None;
@@ -164,7 +164,7 @@ impl TerminalSession {
     }
 
     pub fn drain_frame(&mut self) -> DrainResult {
-        self.apply_pending_resize(false);
+        self.apply_pending_resize();
         let mut result = DrainResult::default();
         if self.sink_state.take_dirty() {
             let mut drained = 0usize;

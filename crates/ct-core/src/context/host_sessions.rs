@@ -5,6 +5,28 @@ use crate::context::host::{ManagedSessionRecord, SharedStateRuntime};
 use crate::context::identity::{SessionId, WorkspaceId};
 
 impl SharedStateRuntime {
+    pub fn track_runtime_session(
+        &self,
+        pane_key: String,
+        workspace_id: WorkspaceId,
+        db_path: PathBuf,
+        session_id: SessionId,
+    ) -> Result<(), ContextError> {
+        let mut sessions = self
+            .managed_sessions
+            .lock()
+            .map_err(|_| ContextError::busy("managed session map lock poisoned"))?;
+        sessions.insert(
+            pane_key,
+            ManagedSessionRecord {
+                workspace_id,
+                db_path,
+                session_id,
+            },
+        );
+        Ok(())
+    }
+
     pub fn track_managed_session(
         &self,
         pane_key: String,

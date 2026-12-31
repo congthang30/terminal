@@ -87,7 +87,7 @@ impl ContextPanelView {
                 match res {
                     Ok(count) => {
                         v.status_notice = Some(format!(
-                            "Rebuilt FTS5 search index ({count} effective entries)."
+                            "Rebuilt Entry FTS5 search index ({count} effective entries)."
                         ));
                     }
                     Err(msg) => v.error_notice = Some(msg),
@@ -95,6 +95,57 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "rebuild index callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn set_delivery_budget(
+        &mut self,
+        preset: ct_core::shared_runtime::TokenBudgetPreset,
+        cx: &mut Context<Self>,
+    ) {
+        self.runtime_state.budget_preset = preset;
+        self.notify_saved_state(cx);
+        self.status_notice = Some(format!(
+            "Default delivery & preview budget set to '{}' (applies to new agent sessions).",
+            preset.to_label()
+        ));
+        cx.notify();
+    }
+
+    pub fn rebuild_conversation_index_async(&mut self, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.shared_runtime);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 1024, |store| {
+                        store.rebuild_conversation_search_index()
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok(count) => {
+                        v.status_notice = Some(format!(
+                            "Rebuilt conversation FTS5 index ({count} messages indexed)."
+                        ));
+                        v.refresh_runtime_panel_async(cx);
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "rebuild conversation index callback dropped");
             }
         })
         .detach();

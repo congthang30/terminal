@@ -117,6 +117,10 @@ pub struct SavedContextState {
     #[serde(default)]
     pub is_enabled: bool,
     #[serde(default)]
+    pub mcp_enabled: bool,
+    #[serde(default)]
+    pub delivery_budget: Option<String>,
+    #[serde(default)]
     pub default_thread_id: Option<String>,
     #[serde(default)]
     pub pane_pins: Vec<SavedPaneThreadPin>,

@@ -1,3 +1,5 @@
+use rusqlite::OptionalExtension;
+
 use crate::context::{ContextError, ContextStore, check_no_secrets};
 use crate::shared_runtime::event_store::append_runtime_event_tx;
 use crate::shared_runtime::events::{AppendRuntimeEvent, EventVisibility};
@@ -33,6 +35,17 @@ impl ContextStore {
                     |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .map_err(crate::context::error::map_sqlite_error)?;
+            let dup: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM capture_receipt WHERE provider_id=?1 AND session_id=?2 AND source_event_id=?3",
+                    rusqlite::params![provider_id, session_id, input.source_event_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(crate::context::error::map_sqlite_error)?;
+            if dup.is_some() {
+                continue;
+            }
             let seq: i64 = tx
                 .query_row(
                     "SELECT COALESCE(MAX(sequence_no)+1,0) FROM conversation_message WHERE conversation_id=?1",
@@ -91,6 +104,11 @@ impl ContextStore {
             tx.execute(
                 "UPDATE conversation SET last_activity_ms=MAX(last_activity_ms,?1) WHERE conversation_id=?2",
                 rusqlite::params![input.captured_at, input.conversation_id.as_str()],
+            )
+            .map_err(crate::context::error::map_sqlite_error)?;
+            tx.execute(
+                "UPDATE runtime_session SET last_seen_at=MAX(last_seen_at,?1) WHERE workspace_id=?2 AND session_id=?3",
+                rusqlite::params![input.captured_at, workspace_id.as_str(), session_id],
             )
             .map_err(crate::context::error::map_sqlite_error)?;
             let payload = serde_json::json!({

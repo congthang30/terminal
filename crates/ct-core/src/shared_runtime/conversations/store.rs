@@ -150,6 +150,8 @@ impl ContextStore {
         }
         tx.execute("UPDATE conversation SET last_activity_ms=MAX(last_activity_ms,?1) WHERE conversation_id=?2", rusqlite::params![input.captured_at, input.conversation_id.as_str()])
             .map_err(crate::context::error::map_sqlite_error)?;
+        tx.execute("UPDATE runtime_session SET last_seen_at=MAX(last_seen_at,?1) WHERE workspace_id=?2 AND session_id=?3", rusqlite::params![input.captured_at, workspace_id.as_str(), session_id])
+            .map_err(crate::context::error::map_sqlite_error)?;
         let event_payload = serde_json::json!({
             "conversation_id": input.conversation_id.as_str(),
             "message_id": input.message_id.as_str(),
