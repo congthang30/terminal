@@ -9,6 +9,8 @@ pub mod schema;
 #[cfg(feature = "mcp")]
 pub mod schema_collab;
 #[cfg(feature = "mcp")]
+pub mod schema_runtime;
+#[cfg(feature = "mcp")]
 pub mod server;
 #[cfg(feature = "mcp")]
 pub mod tools;
