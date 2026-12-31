@@ -3,8 +3,7 @@ use std::sync::Arc;
 
 use ct_core::context::SearchInput;
 use ct_core::shared_runtime::{
-    NativeSyncStatus, ProjectionConfig, generate_shared_context_projections,
-    sync_workspace_native_sessions_report,
+    ProjectionConfig, generate_shared_context_projections, sync_workspace_native_sessions_report,
 };
 use gpui::Context;
 
@@ -98,6 +97,11 @@ impl ContextPanelView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
+                    if host.pending_revocation_count() > 0
+                        && let Err(err) = host.reconcile_pending_revocations()
+                    {
+                        tracing::warn!(error = %err, "pending grant revocation retry failed");
+                    }
                     let sync_out = host.run_on_workspace(&ws_id, &path, 256, move |store| {
                         let now_ms = store.now_ms();
                         let sync_res =
@@ -133,54 +137,25 @@ impl ContextPanelView {
                 v.pending_pairs = pairs;
                 v.live_connections = conns;
                 v.pairing_window_open = open;
-                let (synced_count, db_changed) = match sync_opt {
+                let (synced_count, sync_ui_changed, db_changed) = match sync_opt {
                     Ok((ep, r, sync_res, now_ms)) => {
-                        let count = match sync_res {
-                            Ok(rep) => {
-                                let st = rep.status();
-                                v.runtime_state.last_sync_status = Some(st);
-                                match st {
-                                    NativeSyncStatus::Synced | NativeSyncStatus::Idle => {
-                                        v.runtime_state.last_sync_ms = Some(now_ms);
-                                        v.runtime_state.last_sync_error = None;
-                                    }
-                                    NativeSyncStatus::Unavailable => {
-                                        v.runtime_state.last_sync_error = None;
-                                    }
-                                    NativeSyncStatus::Failed => {
-                                        v.runtime_state.last_sync_error =
-                                            rep.last_error.or_else(|| {
-                                                Some(format!(
-                                                    "{} session(s) failed sync",
-                                                    rep.failed_sessions
-                                                ))
-                                            });
-                                    }
-                                }
-                                v.runtime_state.last_synced_count = rep.inserted_messages;
-                                rep.inserted_messages
-                            }
-                            Err(err_msg) => {
-                                v.runtime_state.last_sync_status = Some(NativeSyncStatus::Failed);
-                                v.runtime_state.last_sync_error = Some(err_msg);
-                                0
-                            }
-                        };
-                        (
-                            count,
-                            should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r),
-                        )
+                        let (count, ui_chg) = v.runtime_state.apply_sync_report(sync_res, now_ms);
+                        let db_chg =
+                            should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r);
+                        (count, ui_chg, db_chg)
                     }
                     Err(err) => {
-                        v.runtime_state.last_sync_status = Some(NativeSyncStatus::Failed);
-                        v.runtime_state.last_sync_error = Some(err.to_string());
-                        (0, false)
+                        let (_, ui_chg) =
+                            v.runtime_state.apply_sync_report(Err(err.to_string()), 0);
+                        (0, ui_chg, false)
                     }
                 };
                 if db_changed {
                     v.refresh_workspace_async(cx);
-                } else if changed {
-                    v.reconcile_selected_handoff_target();
+                } else if changed || sync_ui_changed {
+                    if changed {
+                        v.reconcile_selected_handoff_target();
+                    }
                     cx.notify();
                 }
                 if synced_count > 0

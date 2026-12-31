@@ -1,8 +1,8 @@
 use ct_core::context::{AgentInstanceId, ConversationId};
 use ct_core::shared_runtime::{
     AgentInstanceRecord, AuthorizedConversationSummary, CapturedConversationMessage,
-    CompiledContextPackage, NativeSyncStatus, RuntimeHealthReport, TokenBudgetPreset,
-    WorkspaceConflictReport,
+    CompiledContextPackage, NativeSyncReport, NativeSyncStatus, RuntimeHealthReport,
+    TokenBudgetPreset, WorkspaceConflictReport,
 };
 
 #[derive(Debug, Clone)]
@@ -73,27 +73,65 @@ impl RuntimePanelState {
         self.runtime_refresh_seq = self.runtime_refresh_seq.wrapping_add(1);
         self.runtime_refresh_seq
     }
-
     pub fn next_conversation_seq(&mut self) -> u64 {
         self.conversation_seq = self.conversation_seq.wrapping_add(1);
         self.conversation_seq
     }
-
     pub fn next_inspector_seq(&mut self) -> u64 {
         self.inspector_seq = self.inspector_seq.wrapping_add(1);
         self.inspector_seq
     }
-
     pub fn should_apply_refresh(&self, seq: u64) -> bool {
         self.runtime_refresh_seq == seq
     }
-
     pub fn should_apply_conversation(&self, seq: u64, conv_id: &ConversationId) -> bool {
         self.conversation_seq == seq && self.selected_conversation_id.as_ref() == Some(conv_id)
     }
-
     pub fn should_apply_inspector(&self, seq: u64) -> bool {
         self.inspector_seq == seq
+    }
+
+    pub fn apply_sync_report(
+        &mut self,
+        sync_res: Result<NativeSyncReport, String>,
+        now_ms: i64,
+    ) -> (usize, bool) {
+        let prev = (
+            self.last_sync_status,
+            self.last_sync_error.clone(),
+            self.last_sync_ms,
+            self.last_synced_count,
+        );
+        let inserted = match sync_res {
+            Ok(rep) => {
+                let st = rep.status();
+                self.last_sync_status = Some(st);
+                match st {
+                    NativeSyncStatus::Synced | NativeSyncStatus::Idle => {
+                        self.last_sync_ms = Some(now_ms);
+                        self.last_sync_error = None;
+                    }
+                    NativeSyncStatus::Unavailable => self.last_sync_error = None,
+                    NativeSyncStatus::Failed => {
+                        self.last_sync_error = rep.last_error.or_else(|| {
+                            Some(format!("{} session(s) failed sync", rep.failed_sessions))
+                        });
+                    }
+                }
+                self.last_synced_count = rep.inserted_messages;
+                rep.inserted_messages
+            }
+            Err(err_msg) => {
+                self.last_sync_status = Some(NativeSyncStatus::Failed);
+                self.last_sync_error = Some(err_msg);
+                0
+            }
+        };
+        let ui_changed = prev.0 != self.last_sync_status
+            || prev.1 != self.last_sync_error
+            || prev.2 != self.last_sync_ms
+            || prev.3 != self.last_synced_count;
+        (inserted, ui_changed)
     }
 
     pub fn format_sync_status_line(&self) -> String {
@@ -215,29 +253,46 @@ mod tests {
     }
 
     #[test]
-    fn formats_all_four_native_sync_statuses_accurately() {
+    fn formats_all_four_native_sync_statuses_and_transitions_accurately() {
         let mut st = RuntimePanelState::default();
         assert!(st.format_sync_status_line().contains("Waiting"));
 
-        st.last_sync_status = Some(NativeSyncStatus::Unavailable);
-        assert!(st.format_sync_status_line().contains("Unavailable"));
+        let idle = NativeSyncReport {
+            available_providers: 1,
+            ..Default::default()
+        };
+        assert_eq!(st.apply_sync_report(Ok(idle.clone()), 1000), (0, true));
+        assert!(st.format_sync_status_line().contains("Up to date: ts=1000"));
 
-        st.last_sync_status = Some(NativeSyncStatus::Synced);
-        st.last_sync_ms = Some(1000);
-        st.last_synced_count = 5;
+        let fail = NativeSyncReport {
+            available_providers: 1,
+            failed_sessions: 1,
+            last_error: Some("db corrupt".into()),
+            ..Default::default()
+        };
+        assert_eq!(st.apply_sync_report(Ok(fail.clone()), 2000), (0, true));
+        assert_eq!(st.last_sync_ms, Some(1000));
+        let failed = st.format_sync_status_line();
+        assert!(failed.contains("Sync failed: db corrupt") && failed.contains("last ok ts=1000"));
+        assert_eq!(st.apply_sync_report(Ok(fail), 3000), (0, false));
+
+        assert_eq!(
+            st.apply_sync_report(Ok(NativeSyncReport::default()), 4000),
+            (0, true)
+        );
+        assert!(st.format_sync_status_line().contains("Unavailable"));
+        assert_eq!(st.last_sync_ms, Some(1000));
+
+        assert_eq!(st.apply_sync_report(Ok(idle), 5000), (0, true));
+        let synced = NativeSyncReport {
+            available_providers: 1,
+            inserted_messages: 3,
+            ..Default::default()
+        };
+        assert_eq!(st.apply_sync_report(Ok(synced), 6000), (3, true));
         assert!(
             st.format_sync_status_line()
-                .contains("Synced: ts=1000 (5 new messages)")
+                .contains("Synced: ts=6000 (3 new messages)")
         );
-
-        st.last_sync_status = Some(NativeSyncStatus::Idle);
-        st.last_sync_ms = Some(2000);
-        assert!(st.format_sync_status_line().contains("Up to date: ts=2000"));
-
-        st.last_sync_status = Some(NativeSyncStatus::Failed);
-        st.last_sync_error = Some("corrupt db".into());
-        let failed = st.format_sync_status_line();
-        assert!(failed.contains("Sync failed: corrupt db"));
-        assert!(failed.contains("last ok ts=2000"));
     }
 }
