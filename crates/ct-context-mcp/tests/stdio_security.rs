@@ -74,7 +74,7 @@ fn protocol_guards_manual_pairing_secret_blocking_and_oversized_frame() {
         &mut stdout,
         json!({"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}),
     );
-    assert_eq!(list["result"]["tools"].as_array().expect("t").len(), 4);
+    assert_eq!(list["result"]["tools"].as_array().expect("t").len(), 7);
 
     let huge = "a".repeat(70 * 1024);
     writeln!(stdin, "{huge}").expect("write huge");

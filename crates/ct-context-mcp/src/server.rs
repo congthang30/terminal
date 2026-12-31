@@ -13,14 +13,17 @@ const SUPPORTED_PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2024-11-05"]
 pub struct McpServer {
     session: AdapterSession,
     inline_schema: bool,
+    stable_include_pair_tool: bool,
     initialized: bool,
 }
 
 impl McpServer {
     pub fn new(session: AdapterSession, inline_schema: bool) -> Self {
+        let stable_include_pair_tool = session.show_pair_tool();
         Self {
             session,
             inline_schema,
+            stable_include_pair_tool,
             initialized: false,
         }
     }
@@ -107,13 +110,11 @@ impl McpServer {
             return JsonRpcResponse::err(id, -32002, "server not initialized");
         }
         self.session.refresh_binding_state();
+        // Keep the advertised tool catalog strictly invariant across pairing transitions so
+        // `capabilities.tools.listChanged = false` is truthful for hosts that cache tools/list.
         JsonRpcResponse::ok(
             id,
-            build_tools_list(
-                self.session.show_pair_tool(),
-                self.session.is_bound(),
-                self.inline_schema,
-            ),
+            build_tools_list(self.stable_include_pair_tool, true, self.inline_schema),
         )
     }
 
