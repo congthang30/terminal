@@ -91,7 +91,10 @@ impl AdapterSession {
             "context_task_list" => self.with_bound_ref(|ctx| handle_task_list(ctx, args)),
             "context_task_update" => self.with_bound_mut(|ctx| handle_task_update(ctx, args)),
             "context_claim" => self.with_bound_mut(|ctx| handle_claim(ctx, args)),
-            _ => Err(ContextError::invalid("unknown tool")),
+            other => self.with_bound_mut(|ctx| {
+                crate::tools_runtime::handle_runtime_tool(ctx, other, args)
+                    .unwrap_or_else(|| Err(ContextError::invalid("unknown tool")))
+            }),
         };
         match outcome {
             Ok(structured) => {

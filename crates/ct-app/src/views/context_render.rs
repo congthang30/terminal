@@ -1,11 +1,11 @@
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, MouseButton, SharedString, div, prelude::*, px};
 
-use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
-};
+use crate::theme::{FONT_SIZE_SMALL, RADIUS_CONTROL, SPACE_LG, SPACE_SM, ThemeTokens};
 use crate::views::context_access_panel::render_access_panel;
 use crate::views::context_inbox_render::render_inbox_panel;
 use crate::views::context_panels::render_preview_pane;
+use crate::views::context_runtime_detail::render_disabled_state;
+use crate::views::context_runtime_render::render_runtime_panel;
 use crate::views::context_threads_render::{render_manual_share_panel, render_threads_sidebar};
 use crate::views::context_timeline::render_entries_column;
 use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
@@ -61,6 +61,7 @@ pub(crate) fn render_context_panel(
         }
         ContextSubPanel::Access => render_access_panel(view, theme, cx).into_any_element(),
         ContextSubPanel::Inbox => render_inbox_panel(view, theme, cx).into_any_element(),
+        ContextSubPanel::Runtime => render_runtime_panel(view, theme, cx).into_any_element(),
     };
     let mut root = div()
         .flex()
@@ -79,53 +80,7 @@ pub(crate) fn render_context_panel(
     root.child(body).into_any_element()
 }
 
-fn render_disabled_state(
-    view: &ContextPanelView,
-    theme: &ThemeTokens,
-    cx: &mut Context<ContextPanelView>,
-) -> impl IntoElement + use<> {
-    let btn_label = match view.toggle_phase {
-        ContextTogglePhase::Enabling => "Enabling...",
-        ContextTogglePhase::Failed => "Retry Enable Shared Context",
-        _ => "Enable Shared Context for This Workspace",
-    };
-    let title = div()
-        .text_size(px(FONT_SIZE_STATUS))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.text_primary)
-        .child(format!(
-            "Shared Context is disabled for '{}'",
-            view.workspace_name
-        ));
-    let sub = div()
-        .text_size(px(FONT_SIZE_SMALL))
-        .text_color(theme.text_muted)
-        .child("SQLite stays unopened until enabled. No PTY injection or auto-capture.");
-    let mut box_el = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .gap(px(SPACE_MD))
-        .p(px(SPACE_LG))
-        .child(title)
-        .child(sub);
-    if let Some(err) = &view.error_notice {
-        box_el = box_el.child(render_notice_bar(err, theme.status_error, theme));
-    } else if let Some(info) = &view.status_notice {
-        box_el = box_el.child(render_notice_bar(info, theme.status_ready, theme));
-    }
-    box_el.child(ctx_btn(
-        "ctx-enable-btn",
-        btn_label,
-        true,
-        theme,
-        cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
-    ))
-}
-
-fn render_notice_bar(
+pub(crate) fn render_notice_bar(
     msg: &str,
     color: gpui::Hsla,
     theme: &ThemeTokens,
@@ -141,11 +96,44 @@ fn render_notice_bar(
         .child(msg.to_string())
 }
 
+fn tab_btn(
+    id: &'static str,
+    label: String,
+    tab: ContextSubPanel,
+    view: &ContextPanelView,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> gpui::AnyElement {
+    ctx_btn(
+        id,
+        label,
+        view.sub_panel == tab,
+        theme,
+        cx.listener(move |this, _, _, cx| {
+            this.sub_panel = tab;
+            if tab == ContextSubPanel::Runtime {
+                this.refresh_runtime_panel_async(cx);
+            }
+            cx.notify();
+        }),
+    )
+    .into_any_element()
+}
+
 fn render_context_toolbar(
     view: &ContextPanelView,
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
+    let access_label = if view.pending_pairs.is_empty() {
+        format!("Access ({})", view.grants.len())
+    } else {
+        format!(
+            "Access ({} · {} pending)",
+            view.grants.len(),
+            view.pending_pairs.len()
+        )
+    };
     div()
         .flex()
         .flex_wrap()
@@ -162,53 +150,45 @@ fn render_context_toolbar(
                 .flex()
                 .items_center()
                 .gap(px(SPACE_SM))
-                .child(ctx_btn(
+                .child(tab_btn(
                     "ctx-tab-timeline",
-                    "Timeline",
-                    view.sub_panel == ContextSubPanel::Timeline,
+                    "Timeline".into(),
+                    ContextSubPanel::Timeline,
+                    view,
                     theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.sub_panel = ContextSubPanel::Timeline;
-                        cx.notify();
-                    }),
+                    cx,
                 ))
-                .child(ctx_btn(
+                .child(tab_btn(
                     "ctx-tab-share",
-                    "Manual Share",
-                    view.sub_panel == ContextSubPanel::ManualShare,
+                    "Manual Share".into(),
+                    ContextSubPanel::ManualShare,
+                    view,
                     theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.sub_panel = ContextSubPanel::ManualShare;
-                        cx.notify();
-                    }),
+                    cx,
                 ))
-                .child(ctx_btn(
+                .child(tab_btn(
                     "ctx-tab-access",
-                    if view.pending_pairs.is_empty() {
-                        format!("Access ({})", view.grants.len())
-                    } else {
-                        format!(
-                            "Access ({} · {} pending)",
-                            view.grants.len(),
-                            view.pending_pairs.len()
-                        )
-                    },
-                    view.sub_panel == ContextSubPanel::Access,
+                    access_label,
+                    ContextSubPanel::Access,
+                    view,
                     theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.sub_panel = ContextSubPanel::Access;
-                        cx.notify();
-                    }),
+                    cx,
                 ))
-                .child(ctx_btn(
+                .child(tab_btn(
                     "ctx-tab-inbox",
                     format!("Inbox ({})", view.tasks.len()),
-                    view.sub_panel == ContextSubPanel::Inbox,
+                    ContextSubPanel::Inbox,
+                    view,
                     theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.sub_panel = ContextSubPanel::Inbox;
-                        cx.notify();
-                    }),
+                    cx,
+                ))
+                .child(tab_btn(
+                    "ctx-tab-runtime",
+                    "Runtime".into(),
+                    ContextSubPanel::Runtime,
+                    view,
+                    theme,
+                    cx,
                 ))
                 .child(
                     div()

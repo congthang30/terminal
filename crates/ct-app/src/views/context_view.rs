@@ -13,6 +13,7 @@ use gpui::{Context, Entity, Window, prelude::*};
 
 use crate::theme::ThemeTokens;
 use crate::views::context_render::render_context_panel;
+use crate::views::context_runtime_state::RuntimePanelState;
 use crate::views::text_field::InlineTextField;
 
 pub type PullSelectionCallback = Arc<dyn Fn(&gpui::App) -> Option<String> + Send + Sync>;
@@ -27,6 +28,7 @@ pub enum ContextSubPanel {
     ManualShare,
     Access,
     Inbox,
+    Runtime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +84,7 @@ pub struct ContextPanelView {
     pub(crate) share_kind: EntryKind,
     pub(crate) status_notice: Option<String>,
     pub(crate) error_notice: Option<String>,
+    pub(crate) runtime_state: RuntimePanelState,
     pub(crate) new_thread_input: Entity<InlineTextField>,
     pub(crate) search_input: Entity<InlineTextField>,
     pub(crate) share_title_input: Entity<InlineTextField>,
@@ -174,6 +177,7 @@ impl ContextPanelView {
             share_kind: EntryKind::Requirement,
             status_notice: None,
             error_notice: None,
+            runtime_state: RuntimePanelState::default(),
             new_thread_input: make_field("ctx-new-thread", "New thread title...", cx),
             search_input: make_field("ctx-search", "Search Vietnamese, identifiers...", cx),
             share_title_input: make_field("ctx-share-title", "Entry title (optional)...", cx),
@@ -241,6 +245,7 @@ impl ContextPanelView {
     ) {
         self.workspace_epoch = self.workspace_epoch.wrapping_add(1);
         self.clear_all_workspace_drafts_and_state(cx);
+        self.runtime_state = RuntimePanelState::default();
         self.workspace_name = workspace_name;
         self.workspace_root = workspace_root;
         let want_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
