@@ -38,6 +38,8 @@ pub(crate) fn handle_task_list(
     ctx: &BoundAdapterContext,
     args: Value,
 ) -> Result<Value, ContextError> {
+    ctx.store
+        .verify_actor_thread_access(&ctx.actor, &ctx.payload.thread_id, false)?;
     let parsed: TaskListArgs = serde_json::from_value(args)
         .map_err(|_| ContextError::invalid("invalid context_task_list arguments"))?;
     let mut tasks = ctx.store.list_tasks(&ctx.payload.thread_id)?;
@@ -51,6 +53,8 @@ pub(crate) fn handle_task_update(
     ctx: &mut BoundAdapterContext,
     args: Value,
 ) -> Result<Value, ContextError> {
+    ctx.store
+        .verify_actor_thread_access(&ctx.actor, &ctx.payload.thread_id, true)?;
     let parsed: TaskUpdateArgs = serde_json::from_value(args)
         .map_err(|_| ContextError::invalid("invalid context_task_update arguments"))?;
     let task = match parsed.action.as_str() {
@@ -120,15 +124,19 @@ pub(crate) fn handle_claim(
         .map_err(|_| ContextError::invalid("invalid context_claim arguments"))?;
     match parsed.action.as_str() {
         "list" => {
-            let claims = match parsed.worktree_key.as_deref() {
-                Some(wt) => ctx.store.list_active_claims(wt)?,
-                None => ctx
-                    .store
-                    .list_thread_active_claims(&ctx.payload.thread_id)?,
-            };
+            ctx.store
+                .verify_actor_thread_access(&ctx.actor, &ctx.payload.thread_id, false)?;
+            let mut claims = ctx
+                .store
+                .list_thread_active_claims(&ctx.payload.thread_id)?;
+            if let Some(wt) = parsed.worktree_key.as_deref() {
+                claims.retain(|c| c.worktree_key == wt);
+            }
             Ok(json!({ "advisory_only": true, "claims": claims }))
         }
         "acquire" => {
+            ctx.store
+                .verify_actor_thread_access(&ctx.actor, &ctx.payload.thread_id, true)?;
             let rel_path = parsed
                 .rel_path
                 .ok_or_else(|| ContextError::invalid("rel_path required for acquire"))?;

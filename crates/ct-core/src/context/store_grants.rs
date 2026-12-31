@@ -238,3 +238,23 @@ pub(crate) fn consume_single_doc_grant_tx(
     .map_err(map_sqlite_error)?;
     Ok(())
 }
+
+impl ContextStore {
+    pub fn verify_actor_thread_access(
+        &self,
+        actor: &Actor,
+        thread_id: &ThreadId,
+        require_write: bool,
+    ) -> Result<(), ContextError> {
+        let now_ms = self.now_ms();
+        let (_, grant) = verify_actor_scope(&self.conn, actor, thread_id, now_ms, require_write)?;
+        if let Some(g) = grant
+            && g.scope.single_doc_ref.is_some()
+        {
+            return Err(ContextError::denied(
+                "single-document grant cannot access thread tasks or claims",
+            ));
+        }
+        Ok(())
+    }
+}
