@@ -126,7 +126,11 @@ package_rpm() {
     echo "==> Skipping RPM (rpmbuild not installed)"
     return 0
   fi
-  bash "$ROOT_DIR/scripts/build-rpm.sh"
+  local args=()
+  if [[ "$SKIP_BUILD" -eq 1 ]]; then
+    args+=(--skip-build)
+  fi
+  bash "$ROOT_DIR/scripts/build-rpm.sh" "${args[@]}"
 }
 
 package_deb() {

@@ -9,8 +9,17 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/ct-terminal/target}"
 TOPDIR="${RPM_TOPDIR:-$HOME/.cache/ct-terminal/rpmbuild}"
 DIST_DIR="$ROOT_DIR/dist"
 
-echo "==> Building release binaries (ct-app + ct-context-mcp v${VERSION})..."
-cargo build --release -p ct-app -p ct-context-mcp
+case "${1:-}" in
+  "")
+    echo "==> Building release binaries (ct-app + ct-context-mcp v${VERSION})..."
+    cargo build --release -p ct-app -p ct-context-mcp
+    ;;
+  --skip-build) ;;
+  *)
+    echo "Usage: $(basename "$0") [--skip-build]" >&2
+    exit 2
+    ;;
+esac
 
 BIN_PATH="$TARGET_DIR/release/ct-app"
 MCP_BIN_PATH="$TARGET_DIR/release/ct-context-mcp"
