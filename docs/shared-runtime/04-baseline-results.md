@@ -44,6 +44,10 @@ Test fail: `crates/ct-context-mcp/tests/stdio_security.rs::protocol_guards_manua
 
 Không đo mới trong Phase Zero. Các số `16.5x`/10k và số cũ khác trong `PLAN.md`/changelog là số được ghi lịch sử; không tái sử dụng như baseline chạy ngày audit. Không có dữ liệu mới P50/P95/P99, concurrency hoặc memory.
 
+## Native provider pilot
+
+R11 đã thực hiện một spike có giới hạn bằng CLI thật và dữ liệu tổng hợp; chi tiết ở `05-native-provider-spike.md`. Agy CLI `1.6.7` chỉ dùng global MCP config trong lần chạy này; thao tác thay đổi config bị chặn và không sửa được cấu hình. Codex CLI `0.179.0` nhận session-only MCP override nhưng tool call cần approval tương tác. Chưa xác minh Agy → SQLite → Codex, không có full conversation capture, và không có benchmark native-provider. R11 Native Provider Spike còn `BLOCKED`.
+
 ## Baseline conclusion
 
 Baseline sau reconcile xanh. Contract được chọn: fallback unsupported string version về latest supported; field thiếu mặc định latest; invalid type trả `-32602`. Không có security assertion nào bị bỏ hoặc nới lỏng.

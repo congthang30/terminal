@@ -11,7 +11,7 @@
 - Đọc migration, DDL, policy, search, hook ingestion, Git evidence, handoff, IPC và các test R10.2 liên quan.
 - Đối chiếu `docs/shared-context/R10.2-ACCEPTANCE-AUDIT.md`, backlog và provider setup với HEAD hiện tại. Audit R10.2 được viết cho baseline `a935ee5`, còn HEAD hiện tại đã có các commit khắc phục sau đó; do đó không lấy trạng thái TODO trong backlog làm bằng chứng rằng code hiện tại thiếu tính năng.
 - Baseline đầu tiên dừng tại regression test MCP protocol do hai file working-tree thay đổi. Theo quyết định của người dùng, đã đồng bộ negotiation và regression tests trong commit `b66d764`; full `scripts/check.sh` sau đó PASS với target trong `/tmp`. Sandbox không thể bind Unix socket (`EPERM`), nên check được chạy với quyền socket cục bộ.
-- Chỉ chạy `--version` và `--help` của CLI đã cài. Không đăng nhập, mở turn AI, sửa cấu hình provider hay dùng quota.
+- Phase Zero chỉ chạy `--version` và `--help` của CLI đã cài. R11 Native Provider Spike tiếp theo dùng Agy/Codex CLI thật với dữ liệu tổng hợp; xem `05-native-provider-spike.md`. Không có cấu hình toàn cục nào được ghi thành công.
 
 ## Kiến trúc đang chạy
 
@@ -55,7 +55,7 @@ Không có capture engine tổng quát ghi mỗi user prompt và final answer v�
 
 Provider setup có lệnh MCP thủ công, và launcher có thể mở managed pane. Không có adapter API thống nhất với capability negotiation toàn diện; CLI-specific hook evaluator không đồng nghĩa native event stream. `docs/shared-context/PROVIDER-SETUP.md` ghi rõ native interactive pilot `NOT VERIFIED`.
 
-Trên host này: Codex CLI `0.179.0`, Claude Code `2.1.348`, Agy `1.6.7`; `gemini` không có trong PATH. `--help` của Agy xác nhận có `--no-server`, và code launcher dùng isolated mode cho managed Agy. Chưa chạy turn thật với provider nào. Native CLI vẫn được mở trong PTY; không có bằng chứng adapter tự bơm phím vào TUI. Phương thức chính là MCP stdio và thao tác share/pair trong UI.
+Trên host này: Codex CLI `0.179.0`, Claude Code `2.1.348`, Agy `1.6.7`; `gemini` không có trong PATH. Agy và Codex đã được gọi trong R11 spike, nhưng chưa có provider nào chứng minh full conversation capture hoặc sync. Agy Level 3 hiện `UNSUPPORTED`; Codex MCP tool call bị approval gate trong exec mode. Native CLI vẫn chạy trong PTY; không có bằng chứng adapter tự bơm phím vào TUI.
 
 ## Đối chiếu objective và các khoảng trống quan trọng
 
