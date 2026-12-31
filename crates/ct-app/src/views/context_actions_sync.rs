@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use ct_core::context::SearchInput;
 use ct_core::shared_runtime::{
-    ProjectionConfig, generate_shared_context_projections, sync_workspace_native_sessions_report,
+    NativeSyncStatus, ProjectionConfig, generate_shared_context_projections,
+    sync_workspace_native_sessions_report,
 };
 use gpui::Context;
 
@@ -136,31 +137,42 @@ impl ContextPanelView {
                     Ok((ep, r, sync_res, now_ms)) => {
                         let count = match sync_res {
                             Ok(rep) => {
-                                if rep.failed_sessions == 0 {
-                                    v.runtime_state.last_sync_ms = Some(now_ms);
-                                    v.runtime_state.last_sync_error = None;
-                                } else {
-                                    v.runtime_state.last_sync_error =
-                                        rep.last_error.or_else(|| {
-                                            Some(format!(
-                                                "{} session(s) failed sync",
-                                                rep.failed_sessions
-                                            ))
-                                        });
+                                let st = rep.status();
+                                v.runtime_state.last_sync_status = Some(st);
+                                match st {
+                                    NativeSyncStatus::Synced | NativeSyncStatus::Idle => {
+                                        v.runtime_state.last_sync_ms = Some(now_ms);
+                                        v.runtime_state.last_sync_error = None;
+                                    }
+                                    NativeSyncStatus::Unavailable => {
+                                        v.runtime_state.last_sync_error = None;
+                                    }
+                                    NativeSyncStatus::Failed => {
+                                        v.runtime_state.last_sync_error =
+                                            rep.last_error.or_else(|| {
+                                                Some(format!(
+                                                    "{} session(s) failed sync",
+                                                    rep.failed_sessions
+                                                ))
+                                            });
+                                    }
                                 }
                                 v.runtime_state.last_synced_count = rep.inserted_messages;
                                 rep.inserted_messages
                             }
                             Err(err_msg) => {
+                                v.runtime_state.last_sync_status = Some(NativeSyncStatus::Failed);
                                 v.runtime_state.last_sync_error = Some(err_msg);
                                 0
                             }
                         };
-                        let db_chg =
-                            should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r);
-                        (count, db_chg)
+                        (
+                            count,
+                            should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r),
+                        )
                     }
                     Err(err) => {
+                        v.runtime_state.last_sync_status = Some(NativeSyncStatus::Failed);
                         v.runtime_state.last_sync_error = Some(err.to_string());
                         (0, false)
                     }
@@ -217,15 +229,14 @@ impl ContextPanelView {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.shared_runtime);
+        let (epoch, host) = (self.workspace_epoch, Arc::clone(&self.shared_runtime));
         self.new_thread_input.update(cx, |f, cx| f.clear(cx));
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    host.run_on_workspace(&ws_id, &path, 512, move |store| {
-                        store.rename_thread(&tid, &title)
+                    host.run_on_workspace(&ws_id, &path, 512, move |s| {
+                        s.rename_thread(&tid, &title)
                     })
                     .map_err(|e| e.to_string())
                 })
@@ -254,15 +265,14 @@ impl ContextPanelView {
             return;
         };
         let root = PathBuf::from(self.workspace_root.clone());
-        let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.shared_runtime);
+        let (epoch, host) = (self.workspace_epoch, Arc::clone(&self.shared_runtime));
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
                     let cfg = ProjectionConfig::for_workspace_root(&root);
-                    host.run_on_workspace(&ws_id, &path, 1024, move |store| {
-                        generate_shared_context_projections(store, &cfg)
+                    host.run_on_workspace(&ws_id, &path, 1024, move |s| {
+                        generate_shared_context_projections(s, &cfg)
                     })
                     .map_err(|e| e.to_string())
                 })
@@ -272,13 +282,10 @@ impl ContextPanelView {
                     return;
                 }
                 match res {
-                    Ok(rep) => {
+                    Ok(r) => {
                         v.status_notice = Some(format!(
                             "Generated .ct-context/: {} written, {} unchanged, {} cleaned (rev {}).",
-                            rep.files_written,
-                            rep.files_skipped_unchanged,
-                            rep.files_removed,
-                            rep.workspace_revision
+                            r.files_written, r.files_skipped_unchanged, r.files_removed, r.workspace_revision
                         ));
                     }
                     Err(msg) => v.error_notice = Some(msg),

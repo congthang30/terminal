@@ -101,14 +101,7 @@ pub(crate) fn render_sync_health_panel(
             )
         },
     );
-    let sync_line = match (&rs.last_sync_error, rs.last_sync_ms) {
-        (Some(err), _) => format!("Last sync error: {err}"),
-        (None, Some(ms)) => format!(
-            "Last successful sync: ts={ms} ({} new messages)",
-            rs.last_synced_count
-        ),
-        (None, None) => "Waiting for first native session sync tick...".to_string(),
-    };
+    let sync_line = rs.format_sync_status_line();
 
     div()
         .flex()

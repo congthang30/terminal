@@ -1,7 +1,8 @@
 use ct_core::context::{AgentInstanceId, ConversationId};
 use ct_core::shared_runtime::{
     AgentInstanceRecord, AuthorizedConversationSummary, CapturedConversationMessage,
-    CompiledContextPackage, RuntimeHealthReport, TokenBudgetPreset, WorkspaceConflictReport,
+    CompiledContextPackage, NativeSyncStatus, RuntimeHealthReport, TokenBudgetPreset,
+    WorkspaceConflictReport,
 };
 
 #[derive(Debug, Clone)]
@@ -15,6 +16,7 @@ pub struct RuntimePanelState {
     pub conflicts: Vec<WorkspaceConflictReport>,
     pub compiled_preview: Option<CompiledContextPackage>,
     pub budget_preset: TokenBudgetPreset,
+    pub last_sync_status: Option<NativeSyncStatus>,
     pub last_sync_ms: Option<i64>,
     pub last_sync_error: Option<String>,
     pub last_synced_count: usize,
@@ -38,6 +40,7 @@ impl Default for RuntimePanelState {
             conflicts: Vec::new(),
             compiled_preview: None,
             budget_preset: TokenBudgetPreset::Standard,
+            last_sync_status: None,
             last_sync_ms: None,
             last_sync_error: None,
             last_synced_count: 0,
@@ -91,6 +94,31 @@ impl RuntimePanelState {
 
     pub fn should_apply_inspector(&self, seq: u64) -> bool {
         self.inspector_seq == seq
+    }
+
+    pub fn format_sync_status_line(&self) -> String {
+        match self.last_sync_status {
+            Some(NativeSyncStatus::Failed) => {
+                let err = self.last_sync_error.as_deref().unwrap_or("unknown error");
+                match self.last_sync_ms {
+                    Some(ms) => format!("Sync failed: {err} (last ok ts={ms})"),
+                    None => format!("Sync failed: {err}"),
+                }
+            }
+            Some(NativeSyncStatus::Unavailable) => {
+                "Unavailable: no supported provider session found for this workspace.".into()
+            }
+            Some(NativeSyncStatus::Synced) => format!(
+                "Synced: ts={} ({} new messages)",
+                self.last_sync_ms.unwrap_or(0),
+                self.last_synced_count
+            ),
+            Some(NativeSyncStatus::Idle) => format!(
+                "Up to date: ts={} (0 new messages)",
+                self.last_sync_ms.unwrap_or(0)
+            ),
+            None => "Waiting for first native session sync tick...".into(),
+        }
     }
 }
 
@@ -184,5 +212,32 @@ mod tests {
         assert!(!st.should_apply_refresh(r1));
         assert!(!st.should_apply_conversation(c1, &conv));
         assert!(!st.should_apply_inspector(i1));
+    }
+
+    #[test]
+    fn formats_all_four_native_sync_statuses_accurately() {
+        let mut st = RuntimePanelState::default();
+        assert!(st.format_sync_status_line().contains("Waiting"));
+
+        st.last_sync_status = Some(NativeSyncStatus::Unavailable);
+        assert!(st.format_sync_status_line().contains("Unavailable"));
+
+        st.last_sync_status = Some(NativeSyncStatus::Synced);
+        st.last_sync_ms = Some(1000);
+        st.last_synced_count = 5;
+        assert!(
+            st.format_sync_status_line()
+                .contains("Synced: ts=1000 (5 new messages)")
+        );
+
+        st.last_sync_status = Some(NativeSyncStatus::Idle);
+        st.last_sync_ms = Some(2000);
+        assert!(st.format_sync_status_line().contains("Up to date: ts=2000"));
+
+        st.last_sync_status = Some(NativeSyncStatus::Failed);
+        st.last_sync_error = Some("corrupt db".into());
+        let failed = st.format_sync_status_line();
+        assert!(failed.contains("Sync failed: corrupt db"));
+        assert!(failed.contains("last ok ts=2000"));
     }
 }
