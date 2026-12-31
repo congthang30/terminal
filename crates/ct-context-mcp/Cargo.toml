@@ -6,6 +6,10 @@ authors.workspace = true
 license.workspace = true
 
 [[bin]]
+name = "ct-runtime"
+path = "src/bin/ct-runtime.rs"
+
+[[bin]]
 name = "ct-context-mcp"
 path = "src/main.rs"
 

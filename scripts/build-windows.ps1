@@ -19,15 +19,16 @@ $Arch = if ([Environment]::Is64BitOperatingSystem) { "x86_64" } else { "x86" }
 $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $RootDir "target" }
 $DistDir = Join-Path $RootDir "dist"
 $BinPath = Join-Path $TargetDir "release\ct-app.exe"
+$RuntimeBinPath = Join-Path $TargetDir "release\ct-runtime.exe"
 $McpBinPath = Join-Path $TargetDir "release\ct-context-mcp.exe"
 
 if (-not $SkipBuild) {
-    Write-Host "==> Building release binaries (ct-app + ct-context-mcp v$Version, Windows $Arch)..."
+    Write-Host "==> Building release binaries (ct-app + ct-runtime + ct-context-mcp v$Version, Windows $Arch)..."
     cargo build --release -p ct-app -p ct-context-mcp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-if (-not (Test-Path $BinPath) -or -not (Test-Path $McpBinPath)) {
+if (-not (Test-Path $BinPath) -or -not (Test-Path $RuntimeBinPath) -or -not (Test-Path $McpBinPath)) {
     throw "Release binaries not found in $TargetDir\release"
 }
 
@@ -38,6 +39,7 @@ if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 
 Copy-Item $BinPath (Join-Path $StageDir "ct-terminal.exe")
+Copy-Item $RuntimeBinPath (Join-Path $StageDir "ct-runtime.exe")
 Copy-Item $McpBinPath (Join-Path $StageDir "ct-context-mcp.exe")
 Copy-Item (Join-Path $RootDir "assets\icon.png") (Join-Path $StageDir "ct-terminal.png")
 
@@ -56,6 +58,7 @@ if (-not $SkipInstaller) {
             -replace "__DIST_DIR__", $DistDir `
             -replace "__ARCH__", $Arch `
             -replace "__BIN_PATH__", $BinPath `
+            -replace "__RUNTIME_BIN_PATH__", $RuntimeBinPath `
             -replace "__MCP_BIN_PATH__", $McpBinPath
         $TmpIss = Join-Path $env:TEMP "ct-terminal-build.iss"
         Set-Content -Path $TmpIss -Value $IssRendered -Encoding UTF8

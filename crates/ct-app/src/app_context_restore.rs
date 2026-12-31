@@ -159,6 +159,26 @@ fn register_restored_agents(
 #[cfg(test)]
 mod tests {
     use super::canonical_saved_agent_cmd;
+    use crate::app_context_launch::resolve_runtime_helper_bin_with_dir;
+
+    #[test]
+    fn prefers_ct_runtime_and_falls_back_to_ct_context_mcp() {
+        let tmp = std::env::temp_dir().join(format!("ct-rt-resolve-{}", std::process::id()));
+        if tmp.exists() {
+            assert!(std::fs::remove_dir_all(&tmp).is_ok());
+        }
+        assert!(std::fs::create_dir_all(&tmp).is_ok());
+        let (rt_name, mcp_name) = if cfg!(windows) {
+            ("ct-runtime.exe", "ct-context-mcp.exe")
+        } else {
+            ("ct-runtime", "ct-context-mcp")
+        };
+        assert!(std::fs::write(tmp.join(mcp_name), b"").is_ok());
+        assert!(resolve_runtime_helper_bin_with_dir(Some(&tmp)).ends_with(mcp_name));
+        assert!(std::fs::write(tmp.join(rt_name), b"").is_ok());
+        assert!(resolve_runtime_helper_bin_with_dir(Some(&tmp)).ends_with(rt_name));
+        assert!(std::fs::remove_dir_all(&tmp).is_ok());
+    }
 
     #[test]
     fn canonicalizes_transient_agent_launch_commands() {

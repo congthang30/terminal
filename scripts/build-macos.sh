@@ -15,12 +15,13 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/target}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/CT Terminal.app"
 BIN_PATH="$TARGET_DIR/release/ct-app"
+RUNTIME_BIN_PATH="$TARGET_DIR/release/ct-runtime"
 MCP_BIN_PATH="$TARGET_DIR/release/ct-context-mcp"
 
-echo "==> Building release binaries (ct-app + ct-context-mcp v${VERSION}, macOS ${ARCH})..."
+echo "==> Building release binaries (ct-app + ct-runtime + ct-context-mcp v${VERSION}, macOS ${ARCH})..."
 cargo build --release -p ct-app -p ct-context-mcp
 
-if [[ ! -f "$BIN_PATH" || ! -f "$MCP_BIN_PATH" ]]; then
+if [[ ! -f "$BIN_PATH" || ! -f "$RUNTIME_BIN_PATH" || ! -f "$MCP_BIN_PATH" ]]; then
   echo "ERROR: release binaries not found under $TARGET_DIR/release" >&2
   exit 1
 fi
@@ -29,6 +30,7 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 install -m 0755 "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ct-terminal"
+install -m 0755 "$RUNTIME_BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ct-runtime"
 install -m 0755 "$MCP_BIN_PATH" "$APP_BUNDLE/Contents/MacOS/ct-context-mcp"
 sed "s/__APP_VERSION__/${VERSION}/g" "$ROOT_DIR/packaging/macos/Info.plist" \
   > "$APP_BUNDLE/Contents/Info.plist"

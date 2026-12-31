@@ -6,22 +6,39 @@ use ct_core::context::{AgentInstanceId, WorkspaceId};
 
 const AGY_SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 
-/// Locates the `ct-context-mcp` helper binary next to the running `ct-app` binary,
-/// falling back to `PATH` lookup when run from an external wrapper.
+/// Locates the `ct-runtime` helper binary next to the running `ct-app` binary,
+/// falling back to sibling `ct-context-mcp`, then `PATH` lookup.
 pub(crate) fn resolve_runtime_helper_bin() -> String {
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let sibling = dir.join(if cfg!(windows) {
-            "ct-context-mcp.exe"
-        } else {
-            "ct-context-mcp"
-        });
-        if sibling.is_file() {
-            return sibling.to_string_lossy().into_owned();
+    let sibling_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    resolve_runtime_helper_bin_with_dir(sibling_dir.as_deref())
+}
+
+pub(crate) fn resolve_runtime_helper_bin_with_dir(dir: Option<&Path>) -> String {
+    let candidates = if cfg!(windows) {
+        ["ct-runtime.exe", "ct-context-mcp.exe"]
+    } else {
+        ["ct-runtime", "ct-context-mcp"]
+    };
+    if let Some(dir) = dir {
+        for name in candidates {
+            let sibling = dir.join(name);
+            if sibling.is_file() {
+                return sibling.to_string_lossy().into_owned();
+            }
         }
     }
-    "ct-context-mcp".to_string()
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for name in candidates {
+            for entry in std::env::split_paths(&path_var) {
+                if entry.join(name).is_file() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    "ct-runtime".to_string()
 }
 
 /// Builds the session-only startup command for an agent pane.
@@ -146,16 +163,16 @@ fn write_agy_session_rules_dir(
         .join(format!("ct-terminal-uid-{uid}"))
         .join("agy-sessions");
     fs::create_dir_all(&base)?;
-    set_private_dir_mode(&base);
+    set_private_mode(&base, 0o700);
     prune_stale_agy_sessions(&base);
     let dir = base.join(instance_id.as_str());
     fs::create_dir_all(&dir)?;
-    set_private_dir_mode(&dir);
+    set_private_mode(&dir, 0o700);
     let rules_path = dir.join("AGENTS.md");
     let body =
         format!("# CT-Terminal Shared State Runtime (Session Context Helper)\n\n{instructions}\n");
     fs::write(&rules_path, body)?;
-    set_private_file_mode(&rules_path);
+    set_private_mode(&rules_path, 0o600);
     Ok(dir)
 }
 
@@ -181,26 +198,15 @@ fn prune_stale_agy_sessions(base: &Path) {
 }
 
 #[cfg(unix)]
-fn set_private_dir_mode(path: &Path) {
+fn set_private_mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
-    if let Err(err) = fs::set_permissions(path, fs::Permissions::from_mode(0o700)) {
-        tracing::debug!(error = %err, "chmod 0700 skipped");
+    if let Err(err) = fs::set_permissions(path, fs::Permissions::from_mode(mode)) {
+        tracing::debug!(error = %err, "chmod skipped");
     }
 }
 
 #[cfg(not(unix))]
-fn set_private_dir_mode(_path: &Path) {}
-
-#[cfg(unix)]
-fn set_private_file_mode(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    if let Err(err) = fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
-        tracing::debug!(error = %err, "chmod 0600 skipped");
-    }
-}
-
-#[cfg(not(unix))]
-fn set_private_file_mode(_path: &Path) {}
+fn set_private_mode(_path: &Path, _mode: u32) {}
 
 fn toml_basic_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
