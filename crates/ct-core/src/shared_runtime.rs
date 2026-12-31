@@ -6,9 +6,10 @@ pub mod sessions;
 
 pub use crate::context::SharedStateRuntime;
 pub use conversations::{
-    CaptureConfidence, CaptureMessageInput, CaptureMethod, CapturedMessageRecord,
-    ConversationRecord, ConversationRole, ConversationSharingScope, CreateConversationInput,
-    MessageCompletionState,
+    CaptureConfidence, CaptureMessageInput, CaptureMethod, CapturedConversationMessage,
+    CapturedMessageRecord, ConversationMessagePage, ConversationRecord, ConversationRole,
+    ConversationSharingScope, CreateConversationInput, MessageCompletionState,
+    ReadConversationInput,
 };
 pub use identity::{
     AgentCapability, AgentInstanceRecord, AgentPermissionScope, AgentRuntimeStatus,

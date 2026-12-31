@@ -24,6 +24,19 @@ impl ConversationSharingScope {
             Self::FullConversationShared => "full_conversation_shared",
         }
     }
+
+    pub(super) fn parse(raw: &str) -> Result<Self, crate::context::ContextError> {
+        match raw {
+            "private" => Ok(Self::Private),
+            "task_shared" => Ok(Self::TaskShared),
+            "thread_shared" => Ok(Self::ThreadShared),
+            "workspace_shared" => Ok(Self::WorkspaceShared),
+            "full_conversation_shared" => Ok(Self::FullConversationShared),
+            _ => Err(crate::context::ContextError::incompatible(
+                "stored conversation scope invalid",
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

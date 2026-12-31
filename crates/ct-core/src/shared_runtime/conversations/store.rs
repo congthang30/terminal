@@ -3,54 +3,11 @@ use rusqlite::OptionalExtension;
 use super::decode::{parse_completion, parse_confidence, parse_method, parse_role};
 use super::types::*;
 use crate::context::{
-    AgentInstanceId, ContextError, ContextStore, ConversationId, MessageId, ProviderId, SessionId,
-    ThreadId, WorkspaceId, check_no_secrets,
+    AgentInstanceId, ContextError, ContextStore, ConversationId, MessageId, SessionId, WorkspaceId,
+    check_no_secrets,
 };
 
 impl ContextStore {
-    pub fn create_conversation(
-        &mut self,
-        input: CreateConversationInput,
-    ) -> Result<ConversationRecord, ContextError> {
-        validate_conversation_input(&input)?;
-        let workspace_id = self.workspace_id().clone();
-        let tx = self
-            .conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(crate::context::error::map_sqlite_error)?;
-        let (provider_id, identity_status): (String, String) = tx.query_row(
-            "SELECT provider_id,native_identity_status FROM runtime_session WHERE workspace_id=?1 AND session_id=?2 AND ended_at IS NULL",
-            rusqlite::params![workspace_id.as_str(), input.session_id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).map_err(crate::context::error::map_sqlite_error)?;
-        if input.sharing_scope != ConversationSharingScope::Private && identity_status != "verified"
-        {
-            return Err(ContextError::denied(
-                "shared conversation requires verified native session identity",
-            ));
-        }
-        tx.execute(
-            "INSERT INTO conversation(conversation_id,workspace_id,session_id,provider_id,provider_conversation_id,thread_id,sharing_scope,started_ms,last_activity_ms)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
-            rusqlite::params![input.conversation_id.as_str(), workspace_id.as_str(), input.session_id.as_str(), provider_id,
-                input.provider_conversation_id, input.thread_id.as_ref().map(ThreadId::as_str), input.sharing_scope.as_str(), input.started_at],
-        ).map_err(crate::context::error::map_sqlite_error)?;
-        let record = ConversationRecord {
-            conversation_id: input.conversation_id,
-            workspace_id,
-            session_id: input.session_id,
-            provider_id: ProviderId::parse(provider_id)?,
-            provider_conversation_id: input.provider_conversation_id,
-            thread_id: input.thread_id,
-            sharing_scope: input.sharing_scope,
-            started_at: input.started_at,
-            last_activity_at: input.started_at,
-        };
-        tx.commit()
-            .map_err(crate::context::error::map_sqlite_error)?;
-        Ok(record)
-    }
-
     pub fn capture_conversation_message(
         &mut self,
         input: CaptureMessageInput,
@@ -189,22 +146,6 @@ impl ContextStore {
             was_duplicate: false,
         })
     }
-}
-
-fn validate_conversation_input(input: &CreateConversationInput) -> Result<(), ContextError> {
-    if input.started_at < 0 {
-        return Err(ContextError::invalid("conversation timestamp invalid"));
-    }
-    if input
-        .provider_conversation_id
-        .as_ref()
-        .is_some_and(|v| v.is_empty() || v.len() > 512 || v.chars().any(char::is_control))
-    {
-        return Err(ContextError::invalid(
-            "provider conversation identity invalid",
-        ));
-    }
-    Ok(())
 }
 
 fn validate_capture_input(input: &CaptureMessageInput) -> Result<(), ContextError> {

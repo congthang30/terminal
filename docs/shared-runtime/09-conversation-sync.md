@@ -2,7 +2,7 @@
 
 ## Trạng thái
 
-R14 bổ sung schema v7 và API capture provider-independent trong Shared State Runtime. Hiện chưa có adapter native provider nào gọi API này từ luồng CLI thật. Synthetic integration tests kiểm tra persistence/idempotency; kết quả đó không được tính là TEST B hay production provider support.
+R14 bổ sung schema v7 và API capture provider-independent trong Shared State Runtime. R15 thêm API đọc message page theo conversation ID với permission checks. Hiện chưa có adapter native provider nào gọi capture API từ luồng CLI thật. Synthetic integration tests kiểm tra persistence/idempotency và direct core retrieval; kết quả đó không được tính là TEST B hay production provider support.
 
 ## Luồng dữ liệu hiện thực
 
@@ -10,12 +10,18 @@ R14 bổ sung schema v7 và API capture provider-independent trong Shared State 
 sequenceDiagram
     participant P as Provider Adapter (chưa nối production)
     participant R as Shared State Runtime / ContextStore
+    participant C as Codex Adapter (chưa nối production)
     participant DB as SQLite v7
     P->>R: CaptureMessageInput
     R->>R: validate identity, scope, secret patterns
     R->>DB: immediate transaction: message + revision + receipt
     DB-->>R: committed revision
     R-->>P: CapturedMessageRecord
+    C->>R: ReadConversationInput + agent identity
+    R->>R: workspace, owner, sharing scope, thread permission
+    R->>DB: paginated current message revisions
+    DB-->>R: exact message bodies
+    R-->>C: ConversationMessagePage
 ```
 
 Conversation thuộc một workspace, session và provider. Message có sequence ổn định theo conversation; body nằm trong `message_revision` để giữ các lần cập nhật partial/final/edit. `capture_receipt` dedupe theo provider + session + source event ID. Event replay cùng message/body/state trả cùng revision; reuse event ID với nội dung khác bị conflict.
@@ -32,6 +38,8 @@ Conversation thuộc một workspace, session và provider. Message có sequence
 ## Giới hạn hiện tại
 
 - Chưa có API truy vấn lịch sử conversation dành cho Context Resolver; việc đó thuộc retrieval/sync milestone kế tiếp.
+- `read_conversation_messages` hỗ trợ direct lookup theo ID, bounded page tối đa 100 và authorization theo owner instance hoặc sharing scope. Natural-language agent/session resolution thuộc R18.
+- Core synthetic Agy→SQLite→Codex direct retrieval có thể chạy khi không có MCP adapter, nhưng chưa gọi provider adapter nào nên không được ghi là TEST B.
 - Chưa có adapter chuyển hook, native session file hay structured stream của Codex, Claude, Gemini hoặc Agy vào capture API.
 - Không có bằng chứng nào ở đây cho việc giữ nguyên native TUI hoặc tự động inject context.
 - Terminal output parsing vẫn disabled by default và không được coi là source of truth.

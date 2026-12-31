@@ -168,3 +168,102 @@ fn unverified_session_cannot_create_shared_conversation_and_secret_is_rejected()
     });
     assert!(result.is_err());
 }
+
+#[test]
+fn runtime_retrieves_exact_shared_conversation_without_mcp() {
+    use ct_core::shared_runtime::ReadConversationInput;
+    use rusqlite::Connection;
+
+    let directory = tempdir().expect("temporary workspace directory");
+    let db_path = directory.path().join("context.sqlite");
+    let workspace_id = WorkspaceId::generate().expect("workspace id");
+    let owner_id = AgentInstanceId::generate().expect("owner instance id");
+    let reader_id = AgentInstanceId::generate().expect("reader instance id");
+    let session_id = SessionId::generate().expect("session id");
+    let conversation_id = ct_core::context::ConversationId::generate().expect("conversation id");
+    {
+        let mut store = ContextStore::open(&db_path, StoreConfig::for_app(workspace_id.clone()))
+            .expect("open store");
+        for (instance_id, provider, display) in [
+            (owner_id.clone(), "agy", "Agy 01"),
+            (reader_id.clone(), "codex", "Codex 01"),
+        ] {
+            store
+                .register_agent_instance(RegisterAgentInstance {
+                    agent_id: AgentId::generate().expect("agent id"),
+                    instance_id,
+                    provider_id: ProviderId::parse(provider).expect("provider"),
+                    display_name: display.into(),
+                    terminal_id: display.into(),
+                    capabilities: Vec::new(),
+                    permission_scope: AgentPermissionScope::FullConversationShared,
+                    runtime_status: AgentRuntimeStatus::Active,
+                    now_ms: 200,
+                })
+                .expect("register agent instance");
+        }
+        store
+            .start_runtime_session(StartSessionInput {
+                session_id: session_id.clone(),
+                instance_id: owner_id.clone(),
+                provider_session_id: Some("synthetic-agy-session".into()),
+                terminal_id: "Agy 01".into(),
+                parent_session_id: None,
+                current_thread_id: None,
+                identity_status: NativeIdentityStatus::Unverified,
+                started_at: 201,
+            })
+            .expect("start test session");
+    }
+
+    let verification_fixture = Connection::open(&db_path).expect("open fixture db");
+    verification_fixture
+        .execute(
+            "UPDATE runtime_session SET native_identity_status='verified' WHERE session_id=?1",
+            rusqlite::params![session_id.as_str()],
+        )
+        .expect("model provider evidence in synthetic test only");
+    drop(verification_fixture);
+
+    let mut store = ContextStore::open(&db_path, StoreConfig::for_adapter(workspace_id.clone()))
+        .expect("reopen store without MCP");
+    store
+        .create_conversation(CreateConversationInput {
+            conversation_id: conversation_id.clone(),
+            session_id: session_id.clone(),
+            provider_conversation_id: Some("synthetic-agy-conversation".into()),
+            thread_id: None,
+            sharing_scope: ConversationSharingScope::FullConversationShared,
+            started_at: 202,
+        })
+        .expect("create explicitly shared conversation");
+    let message_id = ct_core::context::MessageId::generate().expect("message id");
+    store
+        .capture_conversation_message(CaptureMessageInput {
+            message_id,
+            conversation_id: conversation_id.clone(),
+            role: ConversationRole::User,
+            source_timestamp: Some(203),
+            source_event_id: "synthetic-user-event".into(),
+            body: "M thấy đoạn chat t với Agy không?".into(),
+            completion: MessageCompletionState::Final,
+            capture_method: CaptureMethod::StructuredStream,
+            confidence: CaptureConfidence::Verified,
+            captured_at: 203,
+            agent_instance_id: Some(owner_id),
+        })
+        .expect("persist exact synthetic message");
+    let page = store
+        .read_conversation_messages(ReadConversationInput {
+            conversation_id,
+            requesting_instance_id: reader_id,
+            offset: 0,
+            limit: 10,
+        })
+        .expect("Codex reads shared message through runtime");
+    assert_eq!(page.session_id, session_id);
+    assert_eq!(page.total_messages, 1);
+    assert_eq!(page.messages[0].role, ConversationRole::User);
+    assert_eq!(page.messages[0].source_timestamp, Some(203));
+    assert_eq!(page.messages[0].body, "M thấy đoạn chat t với Agy không?");
+}
