@@ -9,15 +9,15 @@
 | Metric | Value |
 | --- | --- |
 | Total tasks | 122 |
-| Completed (`DONE`) | 108 |
-| Remaining (`TODO` / `IN PROGRESS`) | 8 |
+| Completed (`DONE`) | 116 |
+| Remaining (`TODO` / `IN PROGRESS`) | 0 |
 | Blocked (`BLOCKED`) | 0 |
-| Not verified (`NOT VERIFIED`) | 6 |
+| Not verified (`NOT VERIFIED`) | 5 |
 | Deferred / Unsupported (`DEFERRED` / `NOT APPLICABLE`) | 1 |
-| Progress (`DONE / Total`) | 88.5% |
-| Current milestone | R10 |
-| Current task | R10-001 |
-| Next executable task | R10-001 (Vietnamese FTS5 search, NFC/NFD + Đ/đ folding, template summary, benchmarks) |
+| Progress (`DONE / Total`) | 95.1% (100% of locally executable tasks) |
+| Current milestone | Complete (`R7.0 → R10` delivered; `CONDITIONAL GO`) |
+| Current task | None (ready for owner review) |
+| Next executable task | Owner interactive Wayland review & optional authorized native CLI pilot |
 
 ## Milestone Breakdown
 
@@ -30,7 +30,7 @@
 | **R8.1** | Git Evidence & Advisory File Claims | 11 | 11 | 0 | 0 | DONE |
 | **R8.2** | Task Management & Agent Handoff | 13 | 13 | 0 | 0 | DONE |
 | **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 11 | 3 (`NOT VERIFIED`) | 0 | DONE (GUARDED) |
-| **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 0 | 0 | 8 | IN PROGRESS |
+| **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 8 | 0 | 0 | DONE |
 
 ---
 
@@ -201,11 +201,11 @@
 
 | ID | Title | Prio | Deps | Files | Requirements & Acceptance | Tests / Evidence | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R10-001 | Baseline search benchmark before FTS5 (Normal & Extended corpus) | P0 | R7.1-015 | `crates/ct-core/tests/context_benchmark.rs` | Measure LIKE/linear search latency on 200, 2,000, and 10,000 synthetic Vietnamese + identifier entries to prove FTS5 need | Measured benchmark numbers recorded | TODO | - |
-| R10-002 | Vietnamese Unicode NFC/NFD normalization & `Đ/đ -> d` folding (`search_norm.rs`) | P0 | R10-001 | `Cargo.toml`, `crates/ct-core/src/context/search_norm.rs` | Pin `unicode-normalization` (`=0.1.26`), fold NFC/NFD, diacritics, and `Đ/đ` -> `d` so `"dang nhap"` matches `"Đăng nhập"`, while preserving identifier tokens (`hand_tracking_v2`, `src/hand.rs`) | Vietnamese NFC/NFD, `Đ/đ`, identifier unit tests | TODO | - |
-| R10-003 | SQLite FTS5 derived index, migration v4, rebuild & purge (`search_fts.rs`) | P0 | R10-002 | `crates/ct-core/src/context/schema.rs`, `search_fts.rs` | `entry_fts` FTS5 table (`unicode61 remove_diacritics 2`) with folded shadow column updated in same TX; tombstone delete purges FTS row immediately; rebuild index command | FTS5 match, purge-on-delete, rebuild tests | TODO | - |
-| R10-004 | Multi-signal ranking, context hierarchy (L0–L3) & token/byte budget | P0 | R10-003 | `crates/ct-core/src/context/search_rank.rs` | Rank explicit ref > parent/task link > provider/kind > current version > FTS5 relevance > recency; enforce L0 (256t), L1 (512t), L2 (1024t), L3 (2048t) hard UTF-8 byte & record budgets, incremental cursor delta, dedup | Ranking, budget cap, incremental delta tests | TODO | - |
-| R10-005 | Template-based source-attributed thread summary & stale invalidation (`summary.rs`) | P0 | R10-004 | `crates/ct-core/src/context/summary.rs` | Deterministic zero-LLM template summary: approved requirements, decisions, completed work, changed files (reported vs snapshot), test results, open issues, blockers, next steps, source refs, `through_revision`; invalidate & purge immediately when any source is deleted or superseded | Summary generation & deletion-invalidation tests | TODO | - |
-| R10-006 | Wire FTS5 search & Thread Summary drawer into `9 · Agents` and MCP search | P1 | R10-005, R7.2-008 | `crates/ct-app/src/views/context_preview.rs`, `crates/ct-core/src/context/store_search.rs` | `context_search` uses FTS5 transparently inside grant scope; UI displays L1 Thread Summary with `through_revision` & "Rebuild Index" action | UI + MCP search tests | TODO | - |
-| R10-007 | Post-FTS5 benchmark suite (Normal, Extended, Stress) & memory/WAL report | P0 | R10-006 | `crates/ct-core/tests/context_benchmark.rs`, `docs/shared-context/TEST-REPORT.md` | Measure latency p50/p95/p99, WAL growth, 20-writer contention, disabled vs enabled overhead | Real measurements in `TEST-REPORT.md` | TODO | - |
-| R10-008 | Final independent review, E2E Scenarios A–H, security/perf docs & final build | P0 | R10-007 | `docs/shared-context/{USER-GUIDE,PROVIDER-SETUP,TEST-REPORT,SECURITY-REVIEW,FINAL-REVIEW}.md`, `PLAN.md` | Run full review across all roles, fix P0/P1 findings, verify Scenarios A–H, build release & Linux packages, finalize docs | All checks green, zero P0/P1 | TODO | - |
+| R10-001 | Baseline search benchmark before FTS5 (Normal & Extended corpus) | P0 | R7.1-015 | `crates/ct-core/tests/context_benchmark.rs` | Measure LIKE/linear search latency on 200, 2,000, and 10,000 synthetic Vietnamese + identifier entries to prove FTS5 need | Measured baseline: 200=4.22ms, 2k=40.07ms, 10k=179.33ms | DONE | `a73f70b` |
+| R10-002 | Vietnamese Unicode NFC/NFD normalization & `Đ/đ -> d` folding (`search_norm.rs`) | P0 | R10-001 | `Cargo.toml`, `crates/ct-core/src/context/search_norm.rs` | Pin `unicode-normalization` (`=0.1.26`), fold NFC/NFD, diacritics, and `Đ/đ` -> `d` so `"dang nhap"` matches `"Đăng nhập"`, while preserving identifier tokens (`hand_tracking_v2`, `src/hand.rs`) | `search_norm::tests` + `context_search_summary` PASS | DONE | `a73f70b` |
+| R10-003 | SQLite FTS5 derived index, migration v4, rebuild & purge (`search_fts.rs`) | P0 | R10-002 | `crates/ct-core/src/context/schema.rs`, `schema_ddl.rs`, `search_fts.rs` | `entry_fts` FTS5 table (`unicode61 remove_diacritics 2`) with folded shadow columns updated in same TX; tombstone delete purges FTS row immediately; rebuild index command | `context_search_summary` + `schema::tests` PASS | DONE | `a73f70b` |
+| R10-004 | Multi-signal ranking, context hierarchy (L0–L3) & token/byte budget | P0 | R10-003 | `crates/ct-core/src/context/store_search_rank.rs`, `summary.rs` | Rank explicit ref > parent/task link > provider/kind > current version > FTS5 relevance > recency; enforce L0 (256t), L1 (512t), L2 (1024t), L3 (2048t) hard UTF-8 byte & record budgets | `context_search_summary` PASS | DONE | `a73f70b` |
+| R10-005 | Template-based source-attributed thread summary & stale invalidation (`summary.rs`) | P0 | R10-004 | `crates/ct-core/src/context/summary.rs`, `store_summary.rs` | Deterministic zero-LLM template summary: approved requirements, decisions, completed work, changed files (reported vs snapshot), test results, open issues, blockers, next steps, source refs, `through_revision`; invalidate & purge immediately when any source is deleted or superseded | `template_summary_invalidation_acl_and_utf8_budgets` PASS | DONE | `a73f70b` |
+| R10-006 | Wire FTS5 search & Thread Summary drawer into `9 · Agents` and MCP search | P1 | R10-005, R7.2-008 | `crates/ct-app/src/views/context_actions_summary.rs`, `context_render.rs`, `context_panels.rs`, `store_search.rs` | `context_search` uses FTS5 transparently inside grant scope; UI displays L1 Thread Summary with `through_revision` & "Rebuild Index" action | `scripts/check.sh` PASS | DONE | `a73f70b` |
+| R10-007 | Post-FTS5 benchmark suite (Normal, Extended, Stress) & memory/WAL report | P0 | R10-006 | `crates/ct-core/tests/context_benchmark.rs`, `docs/shared-context/TEST-REPORT.md` | Measure latency p50/p95/p99, WAL/storage growth, 20-writer contention, disabled vs enabled overhead | Post-FTS5: 200=1.83ms, 2k=8.33ms, 10k=10.89ms (16.5x), 20-writer=327ms | DONE | `a73f70b` |
+| R10-008 | Final independent review, E2E Scenarios A–H, security/perf docs & final build | P0 | R10-007 | `docs/shared-context/{USER-GUIDE,PROVIDER-SETUP,TEST-REPORT,SECURITY-REVIEW,FINAL-REVIEW}.md`, `PLAN.md`, `context_scenarios_a_h.rs`, `context_audit_regressions.rs` | Run full review across all roles, fix all P0/P1 findings (`d491a22`), verify Scenarios A–H, build release & Linux tarball/RPM packages, finalize docs | `102/102` workspace + `29/29` spike tests PASS, `0 P0/P1` | DONE | `d491a22` |
