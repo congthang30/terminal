@@ -89,13 +89,13 @@ impl SharedStateRuntime {
 
     #[cfg(unix)]
     pub fn ensure_ipc_started(&self) -> Result<(), ContextError> {
-        if !self.is_mcp_enabled() {
-            return Err(ContextError::denied("MCP adapter is disabled"));
-        }
         let mut guard = self
             .ipc_server
             .lock()
             .map_err(|_| ContextError::busy("ipc lock poisoned"))?;
+        if !self.is_mcp_enabled() {
+            return Err(ContextError::denied("MCP adapter is disabled"));
+        }
         if guard.is_some() && !self.ipc_running.load(Ordering::Acquire) {
             if let Some(mut dead) = guard.take() {
                 dead.stop();

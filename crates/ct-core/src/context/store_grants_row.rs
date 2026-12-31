@@ -111,4 +111,31 @@ impl crate::context::store::ContextStore {
         )?;
         Ok(grant.instance_id)
     }
+
+    pub fn revoke_all_active_grants(&mut self) -> Result<usize, ContextError> {
+        let now_ms = self.now_ms();
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        let revoked = tx
+            .execute(
+                "UPDATE grant_binding SET revoked_ms=?1 WHERE revoked_ms IS NULL",
+                rusqlite::params![now_ms],
+            )
+            .map_err(map_sqlite_error)?;
+        if revoked > 0 {
+            let rev = crate::context::store::allocate_revision_tx(&tx)?;
+            crate::context::store::emit_notice_tx(
+                &tx,
+                rev,
+                0,
+                None,
+                "mcp_disabled",
+                "grants_revoked_mcp_off",
+            )?;
+        }
+        tx.commit().map_err(map_sqlite_error)?;
+        Ok(revoked)
+    }
 }

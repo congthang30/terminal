@@ -98,3 +98,29 @@ fn m2_saved_context_state_defaults_mcp_off_and_roundtrips() {
     enabled.mcp_enabled = false;
     assert!(!enabled.mcp_enabled);
 }
+
+#[test]
+fn m8_p1_04_concurrent_mcp_off_and_ensure_ipc_leaves_ipc_stopped() {
+    let dir = tempdir().expect("tmp");
+    let sock = dir.path().join("bootstrap.sock");
+    let rt = std::sync::Arc::new(
+        SharedStateRuntime::new_with_config(sock, RuntimeConfig { mcp_enabled: true }).expect("rt"),
+    );
+    let rt_a = std::sync::Arc::clone(&rt);
+    let rt_b = std::sync::Arc::clone(&rt);
+    let t1 = std::thread::spawn(move || {
+        for _ in 0..20 {
+            drop(rt_a.ensure_ipc_started());
+        }
+    });
+    let t2 = std::thread::spawn(move || {
+        for _ in 0..20 {
+            drop(rt_b.set_mcp_enabled(false));
+        }
+    });
+    t1.join().expect("t1");
+    t2.join().expect("t2");
+    rt.set_mcp_enabled(false).expect("final off");
+    assert!(!rt.is_mcp_enabled());
+    assert!(!rt.is_ipc_running(), "MCP OFF must guarantee IPC stopped");
+}

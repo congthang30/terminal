@@ -112,18 +112,30 @@ impl SharedStateRuntime {
         self.mcp_enabled
             .store(enabled, std::sync::atomic::Ordering::Release);
         if !enabled {
-            let ws_ids: Vec<WorkspaceId> = self
+            let workspaces: Vec<(WorkspaceId, std::path::PathBuf)> = self
                 .enabled_workspaces
                 .lock()
-                .map(|m| m.keys().cloned().collect())
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                 .unwrap_or_default();
+            let mut revoke_err: Option<ContextError> = None;
+            for (ws_id, db_path) in &workspaces {
+                if let Err(err) = self.run_on_workspace(ws_id, db_path, 256, |store| {
+                    store.revoke_all_active_grants()
+                }) && revoke_err.is_none()
+                {
+                    revoke_err = Some(err);
+                }
+            }
             if let Ok(mut reg) = self.registry.lock() {
                 reg.close_manual_pair_window();
-                for ws_id in &ws_ids {
+                for (ws_id, _) in &workspaces {
                     reg.revoke_workspace_connections(ws_id);
                 }
             }
             self.stop_ipc();
+            if let Some(err) = revoke_err {
+                return Err(err);
+            }
         } else {
             let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
             if has_enabled {

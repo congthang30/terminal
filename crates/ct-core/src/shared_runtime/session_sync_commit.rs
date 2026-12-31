@@ -122,30 +122,17 @@ fn resolve_sync_identity(
     {
         return (existing.instance_id, agent_id, fallback_prefix.to_string());
     }
-    if let Ok(active_sessions) = store.list_runtime_sessions(true) {
-        if let Some(exact) = active_sessions.iter().find(|s| {
+    if let Ok(active_sessions) = store.list_runtime_sessions(true)
+        && let Some(exact) = active_sessions.iter().find(|s| {
             &s.provider_id == provider_id && s.provider_session_id.as_deref() == Some(native_sid)
-        }) && let Ok(agent_id) = AgentId::parse(format!("agent_{provider}_{short}"))
-        {
-            return (
-                exact.instance_id.clone(),
-                agent_id,
-                fallback_prefix.to_string(),
-            );
-        }
-        let unverified: Vec<_> = active_sessions
-            .iter()
-            .filter(|s| &s.provider_id == provider_id && s.provider_session_id.is_none())
-            .collect();
-        if unverified.len() == 1
-            && let Ok(agent_id) = AgentId::parse(format!("agent_{provider}_{short}"))
-        {
-            return (
-                unverified[0].instance_id.clone(),
-                agent_id,
-                fallback_prefix.to_string(),
-            );
-        }
+        })
+        && let Ok(agent_id) = AgentId::parse(format!("agent_{provider}_{short}"))
+    {
+        return (
+            exact.instance_id.clone(),
+            agent_id,
+            fallback_prefix.to_string(),
+        );
     }
     let existing_count = store
         .list_agent_instances()
@@ -199,35 +186,53 @@ fn ensure_sync_agent_and_session(
     {
         return false;
     }
-    if store.get_runtime_session(session_id).is_err() {
-        if store
-            .start_runtime_session(StartSessionInput {
-                session_id: session_id.clone(),
-                instance_id: instance_id.clone(),
-                provider_session_id: None,
-                terminal_id: format!("tui-{provider}"),
-                parent_session_id: None,
-                current_thread_id: None,
-                identity_status: NativeIdentityStatus::Unverified,
-                started_at: now_ms,
-            })
-            .is_err()
-        {
-            return false;
+    match store.get_runtime_session(session_id) {
+        Ok(existing) => {
+            if existing.identity_status == NativeIdentityStatus::Rejected {
+                return false;
+            }
+            if existing.ended_at.is_some() {
+                if existing.identity_status != NativeIdentityStatus::Verified {
+                    return false;
+                }
+                if !store
+                    .reopen_verified_native_session(session_id, now_ms)
+                    .unwrap_or(false)
+                {
+                    return false;
+                }
+            }
         }
-        if store
-            .verify_runtime_session(
-                session_id,
-                SessionVerificationEvidence {
-                    provider_id: provider_id.clone(),
-                    provider_session_id: native_sid.chars().take(240).collect(),
-                    source_method: CaptureMethod::SessionFile,
-                    verified_at: now_ms,
-                },
-            )
-            .is_err()
-        {
-            return false;
+        Err(_) => {
+            if store
+                .start_runtime_session(StartSessionInput {
+                    session_id: session_id.clone(),
+                    instance_id: instance_id.clone(),
+                    provider_session_id: None,
+                    terminal_id: format!("tui-{provider}"),
+                    parent_session_id: None,
+                    current_thread_id: None,
+                    identity_status: NativeIdentityStatus::Unverified,
+                    started_at: now_ms,
+                })
+                .is_err()
+            {
+                return false;
+            }
+            if store
+                .verify_runtime_session(
+                    session_id,
+                    SessionVerificationEvidence {
+                        provider_id: provider_id.clone(),
+                        provider_session_id: native_sid.chars().take(240).collect(),
+                        source_method: CaptureMethod::SessionFile,
+                        verified_at: now_ms,
+                    },
+                )
+                .is_err()
+            {
+                return false;
+            }
         }
     }
     true

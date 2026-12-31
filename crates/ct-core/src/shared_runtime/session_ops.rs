@@ -193,6 +193,22 @@ impl ContextStore {
         Ok(out)
     }
 
+    pub fn reopen_verified_native_session(
+        &mut self,
+        session_id: &SessionId,
+        now_ms: i64,
+    ) -> Result<bool, ContextError> {
+        let updated = self
+            .conn
+            .execute(
+                "UPDATE runtime_session SET ended_at=NULL,last_seen_at=MAX(last_seen_at,?1)
+                 WHERE workspace_id=?2 AND session_id=?3 AND ended_at IS NOT NULL AND native_identity_status='verified'",
+                rusqlite::params![now_ms, self.workspace_id().as_str(), session_id.as_str()],
+            )
+            .map_err(map_sqlite_error)?;
+        Ok(updated == 1)
+    }
+
     pub fn cleanup_orphan_sessions(
         &mut self,
         stale_before_ms: i64,
