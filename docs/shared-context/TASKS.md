@@ -9,15 +9,15 @@
 | Metric | Value |
 | --- | --- |
 | Total tasks | 122 |
-| Completed (`DONE`) | 73 |
-| Remaining (`TODO` / `IN PROGRESS`) | 45 |
+| Completed (`DONE`) | 84 |
+| Remaining (`TODO` / `IN PROGRESS`) | 34 |
 | Blocked (`BLOCKED`) | 0 |
 | Not verified (`NOT VERIFIED`) | 3 |
 | Deferred / Unsupported (`DEFERRED` / `NOT APPLICABLE`) | 1 |
-| Progress (`DONE / Total`) | 59.8% |
-| Current milestone | R8.1 |
-| Current task | R8.1-001 |
-| Next executable task | R8.1-001 (Git repository & worktree identity probe and baseline snapshots) |
+| Progress (`DONE / Total`) | 68.9% |
+| Current milestone | R8.2 |
+| Current task | R8.2-001 |
+| Next executable task | R8.2-001 (Handoff 12-state machine, SQLite v3 migration, CAS accept/lease/fencing, Agent Inbox UI) |
 
 ## Milestone Breakdown
 
@@ -27,8 +27,8 @@
 | **R7.1** | Shared Context Core + SQLite | 21 | 21 | 0 | 0 | DONE |
 | **R7.2** | Shared Context UI (`9 · Agents` + Pane Header) | 15 | 15 | 0 | 0 | DONE |
 | **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 17 | 1 (`NOT VERIFIED`) | 0 | DONE (LOCAL) |
-| **R8.1** | Git Evidence & Advisory File Claims | 11 | 0 | 0 | 11 | IN PROGRESS |
-| **R8.2** | Task Management & Agent Handoff | 13 | 0 | 0 | 13 | TODO |
+| **R8.1** | Git Evidence & Advisory File Claims | 11 | 11 | 0 | 0 | DONE |
+| **R8.2** | Task Management & Agent Handoff | 13 | 0 | 0 | 13 | IN PROGRESS |
 | **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 0 | 0 | 14 | TODO |
 | **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 0 | 0 | 8 | TODO |
 
@@ -142,17 +142,17 @@
 
 | ID | Title | Prio | Deps | Files | Requirements & Acceptance | Tests / Evidence | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R8.1-001 | Git repository & worktree identity probe (`git_evidence.rs`) | P0 | R7.3-012 | `crates/ct-core/src/context/git_evidence.rs` | Read-only Git CLI (`--no-optional-locks`, disable external diff/textconv, literal `--`, `-z`), resolve common dir, worktree path, branch/detached HEAD/unborn repo, list pre-existing worktrees | Tests on normal repo, detached HEAD, unborn repo, worktree, non-Git dir | TODO | - |
-| R8.1-002 | Baseline & working-tree snapshot capture with SHA-256 digests | P0 | R8.1-001 | `crates/ct-core/src/context/snapshot.rs` | Capture base commit, index state, staged/unstaged/allowed untracked manifests, file mode + SHA-256 content digest (full file, not truncated preview), symlink/conflict/submodule/unreadable -> `incomplete` flag | Tests with dirty tree, staged/unstaged/untracked, symlink, unstable change | TODO | - |
-| R8.1-003 | Pre/post snapshot delta, unstable detection & test evidence attachment | P0 | R8.1-002 | `crates/ct-core/src/context/snapshot.rs` | Compare baseline vs post-task snapshot, detect concurrent mutation during capture (`unstable`), attach filtered test command/exit code/duration/snapshot_id | Delta & unstable capture tests | TODO | - |
-| R8.1-004 | SQLite schema migration v2 for snapshots & advisory file claims | P0 | R8.1-002 | `crates/ct-core/src/context/schema.rs`, `store_evidence.rs` | Add `evidence_snapshot` and `file_claim` tables (unique active `(worktree_key, path_key)`), revision & notice integration | Migration v1 -> v2 & rollback tests | TODO | - |
-| R8.1-005 | Distinguish evidence provenance (`reported` / `observed` / `snapshot` / `human`) | P0 | R8.1-004 | `crates/ct-core/src/context/store_evidence.rs` | Store snapshot-verified manifests separately from agent-reported `details.changes`; never auto-attribute dirty tree to a single agent | Provenance separation tests | TODO | - |
-| R8.1-006 | Stale review detection on branch/HEAD/index/file change | P0 | R8.1-004 | `crates/ct-core/src/context/store_evidence.rs` | Pin review to `snapshot_id`; detect HEAD/branch/file digest drift -> mark review stale even if old tests passed | Branch switch & file edit stale review tests | TODO | - |
-| R8.1-007 | Advisory file claims (acquire, renew, release, expire, conflict warning) | P0 | R8.1-004 | `crates/ct-core/src/context/claim.rs` | Advisory lease per `(worktree, normalized path_key)` with owner, fencing epoch, TTL, case/rename check, explicit "advisory only" warning (never claiming OS lock) | Conflict detection, expiry, release tests | TODO | - |
-| R8.1-008 | Read-only guarantee verification (zero Git mutations) | P0 | R8.1-003 | `crates/ct-core/tests/context_evidence.rs` | Verify capture never runs commit/reset/checkout/stash/merge/rebase/worktree-add/rm; preserves user dirty state after crash | Automated git-state invariance test | TODO | - |
-| R8.1-009 | Pre-existing worktree selector & Git evidence UI in `9 · Agents` / `8 · Review` | P1 | R8.1-007 | `crates/ct-app/src/views/context_evidence.rs`, `review_view.rs` | Capture baseline/post snapshot button, show snapshot vs reported diff badge, stale review alert, advisory file claim conflict banner, select existing worktree | UI wiring + `scripts/check.sh` | TODO | - |
-| R8.1-010 | Artifact references & diff capture cap | P1 | R8.1-002 | `crates/ct-core/src/context/snapshot.rs` | Bounded diff capture with explicit `truncated` marker while preserving full-file SHA-256 digest | Large diff truncation test | TODO | - |
-| R8.1-011 | R8.1 integration & regression test suite | P0 | R8.1-009 | `crates/ct-core/tests/context_evidence.rs` | Branch switch during review (#49), two writers same file conflict, non-Git workspace manifest | Full R8.1 tests + `scripts/check.sh` green | TODO | - |
+| R8.1-001 | Git repository & worktree identity probe (`git_evidence.rs`) | P0 | R7.3-012 | `crates/ct-core/src/context/git_evidence.rs` | Read-only Git CLI (`--no-optional-locks`, disable external diff/textconv, literal `--`, `-z`), resolve common dir, worktree path, branch/detached HEAD/unborn repo, list pre-existing worktrees | Tests on normal repo, detached HEAD, unborn repo, worktree, non-Git dir | DONE | r8.1 |
+| R8.1-002 | Baseline & working-tree snapshot capture with SHA-256 digests | P0 | R8.1-001 | `crates/ct-core/src/context/snapshot.rs` | Capture base commit, index state, staged/unstaged/allowed untracked manifests, file mode + SHA-256 content digest (full file, not truncated preview), symlink/conflict/submodule/unreadable -> `incomplete` flag | Tests with dirty tree, staged/unstaged/untracked, symlink, unstable change | DONE | r8.1 |
+| R8.1-003 | Pre/post snapshot delta, unstable detection & test evidence attachment | P0 | R8.1-002 | `crates/ct-core/src/context/snapshot.rs` | Compare baseline vs post-task snapshot, detect concurrent mutation during capture (`unstable`), attach filtered test command/exit code/duration/snapshot_id | Delta & unstable capture tests | DONE | r8.1 |
+| R8.1-004 | SQLite schema migration v2 for snapshots & advisory file claims | P0 | R8.1-002 | `crates/ct-core/src/context/schema.rs`, `store_evidence.rs` | Add `evidence_snapshot` and `file_claim` tables (unique active `(worktree_key, path_key)`), revision & notice integration | Migration v1 -> v2 & rollback tests | DONE | r8.1 |
+| R8.1-005 | Distinguish evidence provenance (`reported` / `observed` / `snapshot` / `human`) | P0 | R8.1-004 | `crates/ct-core/src/context/store_evidence.rs` | Store snapshot-verified manifests separately from agent-reported `details.changes`; never auto-attribute dirty tree to a single agent | Provenance separation tests | DONE | r8.1 |
+| R8.1-006 | Stale review detection on branch/HEAD/index/file change | P0 | R8.1-004 | `crates/ct-core/src/context/store_evidence.rs` | Pin review to `snapshot_id`; detect HEAD/branch/file digest drift -> mark review stale even if old tests passed | Branch switch & file edit stale review tests | DONE | r8.1 |
+| R8.1-007 | Advisory file claims (acquire, renew, release, expire, conflict warning) | P0 | R8.1-004 | `crates/ct-core/src/context/claim.rs` | Advisory lease per `(worktree, normalized path_key)` with owner, fencing epoch, TTL, case/rename check, explicit "advisory only" warning (never claiming OS lock) | Conflict detection, expiry, release tests | DONE | r8.1 |
+| R8.1-008 | Read-only guarantee verification (zero Git mutations) | P0 | R8.1-003 | `crates/ct-core/tests/context_evidence.rs` | Verify capture never runs commit/reset/checkout/stash/merge/rebase/worktree-add/rm; preserves user dirty state after crash | Automated git-state invariance test | DONE | r8.1 |
+| R8.1-009 | Pre-existing worktree selector & Git evidence UI in `9 · Agents` / `8 · Review` | P1 | R8.1-007 | `crates/ct-app/src/views/context_evidence.rs`, `review_view.rs` | Capture baseline/post snapshot button, show snapshot vs reported diff badge, stale review alert, advisory file claim conflict banner, select existing worktree | UI wiring + `scripts/check.sh` | DONE | r8.1 |
+| R8.1-010 | Artifact references & diff capture cap | P1 | R8.1-002 | `crates/ct-core/src/context/snapshot.rs` | Bounded diff capture with explicit `truncated` marker while preserving full-file SHA-256 digest | Large diff truncation test | DONE | r8.1 |
+| R8.1-011 | R8.1 integration & regression test suite | P0 | R8.1-009 | `crates/ct-core/tests/context_evidence.rs` | Branch switch during review (#49), two writers same file conflict, non-Git workspace manifest | Full R8.1 tests + `scripts/check.sh` green | DONE | r8.1 |
 
 ---
 

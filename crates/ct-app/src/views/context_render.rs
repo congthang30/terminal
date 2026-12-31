@@ -201,6 +201,13 @@ fn render_context_toolbar(
                     cx.listener(|this, _, _, cx| this.pull_selection_into_share(cx)),
                 ))
                 .child(ctx_btn(
+                    "ctx-git-snap",
+                    "Git Snapshot",
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.capture_git_evidence_snapshot(cx)),
+                ))
+                .child(ctx_btn(
                     "ctx-export-md",
                     "Export MD",
                     false,

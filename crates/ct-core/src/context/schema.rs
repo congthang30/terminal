@@ -4,7 +4,8 @@ use crate::context::error::{ContextError, map_sqlite_error};
 
 pub const MIN_SQLITE_VERSION_NUMBER: i32 = 3_051_003;
 pub const SCHEMA_VERSION_V1: i32 = 1;
-pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V1;
+pub const SCHEMA_VERSION_V2: i32 = 2;
+pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V2;
 
 const SCHEMA_V1_SQL: &str = r#"
 CREATE TABLE workspace(
@@ -117,6 +118,38 @@ WHEN OLD.lifecycle='deleted' OR NEW.id<>OLD.id OR NEW.thread_id<>OLD.thread_id
 BEGIN SELECT RAISE(ABORT,'immutable entry'); END;
 "#;
 
+const SCHEMA_V2_SQL: &str = r#"
+CREATE TABLE evidence_snapshot(
+  id TEXT PRIMARY KEY NOT NULL,
+  thread_id TEXT NOT NULL REFERENCES thread(id),
+  worktree_key TEXT NOT NULL,
+  branch TEXT,
+  base_commit TEXT,
+  fingerprint_sha256 TEXT NOT NULL,
+  is_incomplete INTEGER NOT NULL CHECK(is_incomplete IN(0,1)),
+  is_unstable INTEGER NOT NULL CHECK(is_unstable IN(0,1)),
+  payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+  created_ms INTEGER NOT NULL,
+  created_revision INTEGER NOT NULL
+);
+CREATE INDEX snapshot_thread ON evidence_snapshot(thread_id, created_revision DESC);
+CREATE TABLE file_claim(
+  id TEXT PRIMARY KEY NOT NULL,
+  thread_id TEXT NOT NULL REFERENCES thread(id),
+  worktree_key TEXT NOT NULL,
+  path_key TEXT NOT NULL,
+  display_path TEXT NOT NULL,
+  owner_principal TEXT NOT NULL,
+  task_id TEXT,
+  fencing_epoch INTEGER NOT NULL,
+  expires_ms INTEGER NOT NULL,
+  revoked_ms INTEGER,
+  created_revision INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX active_file_claim ON file_claim(worktree_key, path_key)
+  WHERE revoked_ms IS NULL;
+"#;
+
 pub fn sqlite_version_number() -> i32 {
     rusqlite::version_number()
 }
@@ -164,6 +197,9 @@ pub fn migrate_schema(
             rusqlite::params![workspace_id, store_epoch],
         )
         .map_err(map_sqlite_error)?;
+    }
+    if current < SCHEMA_VERSION_V2 {
+        tx.execute_batch(SCHEMA_V2_SQL).map_err(map_sqlite_error)?;
     }
     tx.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)
         .map_err(map_sqlite_error)?;

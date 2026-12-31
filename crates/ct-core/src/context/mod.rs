@@ -1,11 +1,13 @@
 pub mod bootstrap;
 pub mod bootstrap_ipc;
 pub mod changes;
+pub mod claim;
 pub mod cursor;
 pub mod digest;
 pub mod entry;
 pub mod error;
 pub mod export;
+pub mod git_evidence;
 pub mod identity;
 pub mod maintenance;
 pub mod policy;
@@ -15,7 +17,9 @@ pub mod resolve;
 pub mod safety;
 pub mod safety_details;
 pub mod schema;
+pub mod snapshot;
 pub mod store;
+pub mod store_evidence;
 pub mod store_grants;
 pub mod store_grants_row;
 pub mod store_publish;
@@ -35,6 +39,7 @@ pub use bootstrap::{
 pub use bootstrap_ipc::BootstrapIpcServer;
 pub use bootstrap_ipc::{BootstrapIpcRequest, BootstrapIpcResponse, send_bootstrap_request};
 pub use changes::{ChangeNotice, EntryVersionSummary};
+pub use claim::{ADVISORY_CLAIM_DISCLAIMER, ClaimConflictWarning, FileClaim};
 pub use digest::{CanonicalDigestInput, OperationIdentity, OperationNamespace};
 pub use entry::{
     EntryDetails, EntryKind, EntryMeta, EntryRef, EntrySource, FileChange, FileChangeAction,
@@ -43,6 +48,10 @@ pub use entry::{
 };
 pub use error::{ContextError, ContextErrorCode, WireContextError};
 pub use export::ExportResult;
+pub use git_evidence::{
+    GitRepoIdentity, SnapshotDelta, WorktreeInfo, compute_snapshot_delta,
+    is_review_stale_against_snapshot, list_existing_worktrees, probe_git_identity,
+};
 pub use identity::{
     AgentInstanceId, AppRunId, ConnectionId, ConversationIdentity, ConversationKey, EntryId,
     EvidenceLevel, GrantId, OperationKey, PaneGeneration, ProviderId, SeriesId, StoreEpoch,
@@ -60,7 +69,11 @@ pub use schema::{
     CURRENT_SCHEMA_VERSION, MIN_SQLITE_VERSION_NUMBER, sqlite_version_number,
     sqlite_version_string, supports_wal_safely,
 };
+pub use snapshot::{
+    EvidenceSnapshot, FileManifestEntry, SnapshotTestEvidence, capture_git_snapshot,
+};
 pub use store::{ContextStore, StorageUsage, StoreConfig, WorkspaceState};
+pub use store_evidence::AcquireClaimInput;
 pub use store_grants::CreateGrantInput;
 pub use store_publish::PublishInput;
 pub use store_read::{ReadInput, ReadOutput};

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use ct_core::context::{EntryId, OperationIdentity, PublishInput, WorkspaceRegistry};
+use ct_core::context::{
+    EntryId, OperationIdentity, PublishInput, WorkspaceRegistry, capture_git_snapshot,
+};
 use gpui::Context;
 
 use crate::views::context_view::{ContextPanelView, ContextSubPanel};
@@ -179,6 +181,58 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "export callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn capture_git_evidence_snapshot(&mut self, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let Some(tid) = self.selected_thread_id.clone() else {
+            self.error_notice = Some("Select a thread before capturing snapshot.".into());
+            cx.notify();
+            return;
+        };
+        let root = std::path::PathBuf::from(self.workspace_root.clone());
+        let gen_id = self.generation;
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut store = Self::open_existing_store(&ws_id, &path)?;
+                    let now_ms = store.now_ms();
+                    let snap =
+                        capture_git_snapshot(&root, now_ms, None).map_err(|e| e.to_string())?;
+                    let rev = store
+                        .record_snapshot(&tid, &snap)
+                        .map_err(|e| e.to_string())?;
+                    Ok::<(String, usize, i64, bool), String>((
+                        snap.snapshot_id,
+                        snap.files.len(),
+                        rev,
+                        snap.is_incomplete,
+                    ))
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.generation != gen_id {
+                    return;
+                }
+                match res {
+                    Ok((sid, count, rev, incomplete)) => {
+                        let flag = if incomplete { " (incomplete)" } else { "" };
+                        v.status_notice = Some(format!(
+                            "Captured Git snapshot {sid}: {count} files at rev {rev}{flag}"
+                        ));
+                        v.refresh_workspace_async(cx);
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "snapshot callback dropped");
             }
         })
         .detach();
