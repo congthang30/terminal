@@ -51,12 +51,7 @@ pub struct ContextFreshnessStatus {
 
 pub struct RuntimeEventBus {
     capacity: usize,
-    subscribers: Mutex<Vec<SubscriberSlot>>,
-}
-
-struct SubscriberSlot {
-    id: String,
-    sender: SyncSender<RuntimeSyncNotice>,
+    subscribers: Mutex<Vec<(String, SyncSender<RuntimeSyncNotice>)>>,
 }
 
 impl RuntimeEventBus {
@@ -70,17 +65,14 @@ impl RuntimeEventBus {
     pub fn subscribe(&self, subscriber_id: impl Into<String>) -> Receiver<RuntimeSyncNotice> {
         let (tx, rx) = mpsc::sync_channel(self.capacity);
         if let Ok(mut subs) = self.subscribers.lock() {
-            subs.push(SubscriberSlot {
-                id: subscriber_id.into(),
-                sender: tx,
-            });
+            subs.push((subscriber_id.into(), tx));
         }
         rx
     }
 
     pub fn unsubscribe(&self, subscriber_id: &str) {
         if let Ok(mut subs) = self.subscribers.lock() {
-            subs.retain(|s| s.id != subscriber_id);
+            subs.retain(|(id, _)| id != subscriber_id);
         }
     }
 
@@ -89,9 +81,8 @@ impl RuntimeEventBus {
         let Ok(mut subs) = self.subscribers.lock() else {
             return (0, 0);
         };
-        let mut delivered = 0usize;
-        let mut lagged = 0usize;
-        subs.retain(|slot| match slot.sender.try_send(notice.clone()) {
+        let (mut delivered, mut lagged) = (0usize, 0usize);
+        subs.retain(|(_, sender)| match sender.try_send(notice.clone()) {
             Ok(()) => {
                 delivered += 1;
                 true
@@ -119,11 +110,11 @@ impl Default for RuntimeEventBus {
 impl ContextStore {
     pub fn get_workspace_delta(
         &self,
-        requesting_instance_id: &AgentInstanceId,
-        after_sequence: i64,
+        id: &AgentInstanceId,
+        after: i64,
         limit: usize,
     ) -> Result<WorkspaceDelta, ContextError> {
-        self.get_workspace_delta_for_thread(requesting_instance_id, None, after_sequence, limit)
+        self.get_workspace_delta_for_thread(id, None, after, limit)
     }
 
     pub fn get_workspace_delta_for_thread(
@@ -140,13 +131,10 @@ impl ContextStore {
         let (events, has_more) = if let Some(tid) = thread_id {
             self.collect_thread_scoped_events(after_sequence, page_size, &allowed, tid)?
         } else {
-            let fetch_limit = page_size.saturating_add(1).min(500);
-            let mut evs =
-                self.read_runtime_events_since(after_sequence, fetch_limit, Some(&allowed))?;
+            let fetch = page_size.saturating_add(1).min(500);
+            let mut evs = self.read_runtime_events_since(after_sequence, fetch, Some(&allowed))?;
             let more = evs.len() > page_size;
-            if more {
-                evs.truncate(page_size);
-            }
+            evs.truncate(page_size);
             (evs, more)
         };
         let to_sequence = events.last().map_or(after_sequence, |e| e.sequence);
@@ -204,47 +192,42 @@ impl ContextStore {
         ev: &RuntimeEventRecord,
         tid: &ThreadId,
     ) -> Result<bool, ContextError> {
-        let tid_str = tid.as_str();
-        let (sql, key) = if ev.event_type.starts_with("Conversation")
-            || ev.event_type.starts_with("Message")
-        {
-            let conv_id = ev
+        let ws = self.workspace_id().as_str();
+        let found: Option<Option<String>> = if is_conversation_event(&ev.event_type) {
+            let cid = ev
                 .correlation_id
                 .as_deref()
                 .filter(|c| c.starts_with("cv_"))
                 .unwrap_or(ev.aggregate_id.as_str());
-            (
+            self.conn.query_row(
                 "SELECT thread_id FROM conversation WHERE workspace_id=?1 AND conversation_id=?2",
-                conv_id,
-            )
-        } else if ev.event_type.starts_with("Task") || ev.event_type.starts_with("Handoff") {
-            (
-                "SELECT thread_id FROM agent_task WHERE workspace_id=?1 AND task_id=?2",
-                ev.aggregate_id.as_str(),
-            )
-        } else if ev.event_type.starts_with("Entry") {
-            (
-                "SELECT thread_id FROM context_entry WHERE workspace_id=?1 AND entry_id=?2",
-                ev.aggregate_id.as_str(),
-            )
-        } else if let Some(ref sid) = ev.session_id {
-            (
-                "SELECT current_thread_id FROM runtime_session WHERE workspace_id=?1 AND session_id=?2",
-                sid.as_str(),
-            )
-        } else {
-            return Ok(ev.correlation_id.as_deref() == Some(tid_str));
-        };
-        let found: Option<Option<String>> = self
-            .conn
-            .query_row(
-                sql,
-                rusqlite::params![self.workspace_id().as_str(), key],
+                rusqlite::params![ws, cid],
                 |r| r.get(0),
             )
-            .optional()
-            .map_err(map_sqlite_error)?;
-        Ok(found.flatten().as_deref() == Some(tid_str))
+        } else if ev.event_type.starts_with("Task") || ev.event_type.starts_with("Handoff") {
+            self.conn.query_row(
+                "SELECT thread_id FROM agent_task WHERE id=?1",
+                [ev.aggregate_id.as_str()],
+                |r| r.get(0),
+            )
+        } else if ev.event_type.starts_with("Entry") {
+            self.conn.query_row(
+                "SELECT thread_id FROM entry WHERE id=?1",
+                [ev.aggregate_id.as_str()],
+                |r| r.get(0),
+            )
+        } else if let Some(ref sid) = ev.session_id {
+            self.conn.query_row(
+                "SELECT current_thread_id FROM runtime_session WHERE workspace_id=?1 AND session_id=?2",
+                rusqlite::params![ws, sid.as_str()],
+                |r| r.get(0),
+            )
+        } else {
+            return Ok(false);
+        }
+        .optional()
+        .map_err(map_sqlite_error)?;
+        Ok(found.flatten().as_deref() == Some(tid.as_str()))
     }
 
     pub fn check_context_freshness(
@@ -276,23 +259,34 @@ impl ContextStore {
     }
 }
 
+fn is_conversation_event(event_type: &str) -> bool {
+    matches!(
+        event_type,
+        "ConversationCreated"
+            | "ConversationDeleted"
+            | "UserMessageCaptured"
+            | "AssistantMessageCompleted"
+            | "AssistantMessagePartial"
+            | "ToolSummaryCaptured"
+            | "MessageBatchCaptured"
+    )
+}
+
 fn allowed_visibilities_for(scope: AgentPermissionScope) -> Vec<EventVisibility> {
+    use AgentPermissionScope as P;
+    use EventVisibility as V;
     match scope {
-        AgentPermissionScope::Private => Vec::new(),
-        AgentPermissionScope::TaskShared => vec![EventVisibility::TaskShared],
-        AgentPermissionScope::ThreadShared => {
-            vec![EventVisibility::TaskShared, EventVisibility::ThreadShared]
+        P::Private => vec![],
+        P::TaskShared => vec![V::TaskShared],
+        P::ThreadShared => vec![V::TaskShared, V::ThreadShared],
+        P::WorkspaceShared => vec![V::TaskShared, V::ThreadShared, V::WorkspaceShared],
+        P::FullConversationShared => {
+            vec![
+                V::TaskShared,
+                V::ThreadShared,
+                V::WorkspaceShared,
+                V::FullConversationShared,
+            ]
         }
-        AgentPermissionScope::WorkspaceShared => vec![
-            EventVisibility::TaskShared,
-            EventVisibility::ThreadShared,
-            EventVisibility::WorkspaceShared,
-        ],
-        AgentPermissionScope::FullConversationShared => vec![
-            EventVisibility::TaskShared,
-            EventVisibility::ThreadShared,
-            EventVisibility::WorkspaceShared,
-            EventVisibility::FullConversationShared,
-        ],
     }
 }

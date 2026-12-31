@@ -109,7 +109,7 @@ pub(crate) fn handle_context_acknowledge(
     let ack = ctx
         .store
         .record_context_acknowledgement(RecordAcknowledgementInput {
-            delivery_id: delivery_id.clone(),
+            delivery_id,
             instance_id: grant.instance_id,
             context_revision,
             understood_objective: args
@@ -123,8 +123,6 @@ pub(crate) fn handle_context_acknowledge(
             missing_context: str_array(&args, "missing_context"),
             acked_ms: now_ms,
         })?;
-    ctx.store
-        .update_delivery_state(&delivery_id, DeliveryState::Acknowledged, now_ms)?;
     serde_json::to_value(ack).map_err(|_| ContextError::invalid("ack encode failed"))
 }
 
