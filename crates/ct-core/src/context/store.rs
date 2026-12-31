@@ -197,22 +197,21 @@ impl ContextStore {
 }
 
 pub(crate) fn configure_connection(conn: &Connection, is_file: bool) -> Result<(), ContextError> {
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(map_sqlite_error)?;
-    conn.pragma_update(None, "busy_timeout", DEFAULT_BUSY_TIMEOUT_MS)
-        .map_err(map_sqlite_error)?;
-    if is_file {
-        let journal = if supports_wal_safely() {
+    let pragmas = if is_file {
+        let j = if supports_wal_safely() {
             "WAL"
         } else {
             "DELETE"
         };
-        conn.pragma_update(None, "journal_mode", journal)
-            .map_err(map_sqlite_error)?;
-        conn.pragma_update(None, "synchronous", "FULL")
-            .map_err(map_sqlite_error)?;
-    }
-    Ok(())
+        format!(
+            "PRAGMA foreign_keys=ON; PRAGMA busy_timeout={DEFAULT_BUSY_TIMEOUT_MS}; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000; PRAGMA journal_mode={j}; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=1000;"
+        )
+    } else {
+        format!(
+            "PRAGMA foreign_keys=ON; PRAGMA busy_timeout={DEFAULT_BUSY_TIMEOUT_MS}; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000;"
+        )
+    };
+    conn.execute_batch(&pragmas).map_err(map_sqlite_error)
 }
 
 fn verify_workspace_row(conn: &Connection, expected: &WorkspaceId) -> Result<(), ContextError> {

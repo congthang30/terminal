@@ -44,7 +44,7 @@ impl ContextStore {
                  WHERE workspace_id=?4 AND node_id=?5",
                 rusqlite::params![
                     input.title,
-                    visibility_str(input.visibility),
+                    input.visibility.as_str(),
                     input.thread_id.as_ref().map(ThreadId::as_str),
                     ws.as_str(),
                     id
@@ -63,7 +63,7 @@ impl ContextStore {
                     input.node_kind.as_str(),
                     input.ref_id,
                     input.title,
-                    visibility_str(input.visibility),
+                    input.visibility.as_str(),
                     input.thread_id.as_ref().map(ThreadId::as_str),
                     input.owner_instance_id.as_ref().map(AgentInstanceId::as_str),
                     input.created_ms
@@ -231,31 +231,10 @@ pub(super) fn read_node_conn(
         node_kind: ContextNodeKind::parse(&row.1)?,
         ref_id: row.2,
         title: row.3,
-        visibility: parse_scope(&row.4)?,
+        visibility: ConversationSharingScope::parse(&row.4)?,
         thread_id: row.5.map(ThreadId::parse).transpose()?,
         owner_instance_id: row.6.map(AgentInstanceId::parse).transpose()?,
         created_ms: row.7,
         invalidated_ms: row.8,
     })
-}
-
-fn visibility_str(scope: ConversationSharingScope) -> &'static str {
-    match scope {
-        ConversationSharingScope::Private => "private",
-        ConversationSharingScope::TaskShared => "task_shared",
-        ConversationSharingScope::ThreadShared => "thread_shared",
-        ConversationSharingScope::WorkspaceShared => "workspace_shared",
-        ConversationSharingScope::FullConversationShared => "full_conversation_shared",
-    }
-}
-
-pub(super) fn parse_scope(raw: &str) -> Result<ConversationSharingScope, ContextError> {
-    match raw {
-        "private" => Ok(ConversationSharingScope::Private),
-        "task_shared" => Ok(ConversationSharingScope::TaskShared),
-        "thread_shared" => Ok(ConversationSharingScope::ThreadShared),
-        "workspace_shared" => Ok(ConversationSharingScope::WorkspaceShared),
-        "full_conversation_shared" => Ok(ConversationSharingScope::FullConversationShared),
-        _ => Err(ContextError::incompatible("stored node visibility invalid")),
-    }
 }

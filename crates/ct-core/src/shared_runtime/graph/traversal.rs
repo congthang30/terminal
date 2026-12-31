@@ -4,9 +4,11 @@ use rusqlite::OptionalExtension;
 
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::{AgentInstanceId, ContextStore, ThreadId};
-use crate::shared_runtime::conversations::can_read_conversation_scope;
+use crate::shared_runtime::conversations::{
+    ConversationSharingScope, can_read_conversation_scope, load_reader_scope,
+};
 
-use super::store::{parse_scope, read_node_conn};
+use super::store::read_node_conn;
 use super::types::{
     ContextEdgeRecord, ContextNodeKind, ContextNodeRecord, ContextRelationKind, GraphTraversalNode,
     GraphTraversalQuery, GraphTraversalResult, MAX_GRAPH_DEPTH, MAX_GRAPH_NODES,
@@ -18,7 +20,7 @@ impl ContextStore {
         &self,
         query: GraphTraversalQuery,
     ) -> Result<GraphTraversalResult, ContextError> {
-        let reader = load_graph_reader_scope(self, &query.requesting_instance_id)?;
+        let reader = load_reader_scope(self, &query.requesting_instance_id)?;
         let ws = self.workspace_id().clone();
         let start = read_node_conn(&self.conn, &ws, &query.start_node_id)?;
         if !is_node_authorized(&start, &query.requesting_instance_id, &reader) {
@@ -148,7 +150,7 @@ impl ContextStore {
         thread_id: Option<&ThreadId>,
         limit: usize,
     ) -> Result<Vec<ContextNodeRecord>, ContextError> {
-        let reader = load_graph_reader_scope(self, requesting_instance_id)?;
+        let reader = load_reader_scope(self, requesting_instance_id)?;
         let ws = self.workspace_id().clone();
         let mut stmt = self
             .conn
@@ -190,7 +192,7 @@ impl ContextStore {
                 node_kind: ContextNodeKind::parse(&r.1)?,
                 ref_id: r.2,
                 title: r.3,
-                visibility: parse_scope(&r.4)?,
+                visibility: ConversationSharingScope::parse(&r.4)?,
                 thread_id: r.5.map(ThreadId::parse).transpose()?,
                 owner_instance_id: r.6.map(AgentInstanceId::parse).transpose()?,
                 created_ms: r.7,
@@ -202,31 +204,6 @@ impl ContextStore {
         }
         Ok(out)
     }
-}
-
-fn load_graph_reader_scope(
-    store: &ContextStore,
-    requesting_instance_id: &AgentInstanceId,
-) -> Result<(String, Option<String>), ContextError> {
-    let row: Option<(String, Option<String>)> = store
-        .conn
-        .query_row(
-            "SELECT permission_scope_json,current_thread_id FROM agent_instance
-             WHERE workspace_id=?1 AND instance_id=?2",
-            rusqlite::params![
-                store.workspace_id().as_str(),
-                requesting_instance_id.as_str()
-            ],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .map_err(map_sqlite_error)?;
-    let Some((perm_json, thread_id)) = row else {
-        return Err(ContextError::denied("requesting agent is unavailable"));
-    };
-    let scope: String = serde_json::from_str(&perm_json)
-        .map_err(|_| ContextError::incompatible("stored agent permission scope invalid"))?;
-    Ok((scope, thread_id))
 }
 
 fn is_node_authorized(

@@ -15,7 +15,7 @@ pub enum ConversationSharingScope {
 }
 
 impl ConversationSharingScope {
-    pub(super) fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Private => "private",
             Self::TaskShared => "task_shared",
@@ -25,7 +25,7 @@ impl ConversationSharingScope {
         }
     }
 
-    pub(super) fn parse(raw: &str) -> Result<Self, crate::context::ContextError> {
+    pub(crate) fn parse(raw: &str) -> Result<Self, crate::context::ContextError> {
         match raw {
             "private" => Ok(Self::Private),
             "task_shared" => Ok(Self::TaskShared),

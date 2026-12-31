@@ -141,7 +141,7 @@ impl ContextStore {
     }
 }
 
-pub(super) fn load_reader_scope(
+pub(crate) fn load_reader_scope(
     store: &ContextStore,
     requesting_instance_id: &AgentInstanceId,
 ) -> Result<(String, Option<String>), ContextError> {

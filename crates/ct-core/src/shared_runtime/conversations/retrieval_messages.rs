@@ -104,28 +104,59 @@ impl ContextStore {
             return Err(ContextError::invalid("last_n_messages limit invalid"));
         }
         let reader = load_reader_scope(self, &query.requesting_instance_id)?;
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT m.message_id,m.conversation_id,m.session_id,s.instance_id,a.display_name,
-                 c.provider_id,c.sharing_scope,c.thread_id,m.sequence_no,m.role,
-                 m.source_timestamp_ms,r.captured_ms,m.current_revision,r.body,r.completion_state
-                 FROM conversation_message m
-                 JOIN conversation c ON c.conversation_id=m.conversation_id
-                 JOIN runtime_session s ON s.session_id=c.session_id
-                 JOIN agent_instance i ON i.instance_id=s.instance_id
-                 JOIN agent_registry a ON a.agent_id=i.agent_id
-                 JOIN message_revision r ON r.message_id=m.message_id AND r.revision_no=m.current_revision
-                 WHERE c.workspace_id=?1 AND c.deleted_ms IS NULL AND m.deleted_ms IS NULL
-                 ORDER BY r.captured_ms DESC,m.sequence_no DESC,m.message_id DESC",
-            )
-            .map_err(map_sqlite_error)?;
-        let rows = stmt
-            .query_map([self.workspace_id().as_str()], read_message_row)
-            .map_err(map_sqlite_error)?;
+        let ws = self.workspace_id().as_str();
+        let rows: Vec<FullMessageRow> = if let Some(ref cid) = query.conversation_id {
+            let fetch = (query.limit.saturating_mul(4)).clamp(20, 400) as i64;
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT m.message_id,m.conversation_id,m.session_id,s.instance_id,a.display_name,
+                     c.provider_id,c.sharing_scope,c.thread_id,m.sequence_no,m.role,
+                     m.source_timestamp_ms,r.captured_ms,m.current_revision,r.body,r.completion_state
+                     FROM conversation_message m
+                     JOIN conversation c ON c.conversation_id=m.conversation_id
+                     JOIN runtime_session s ON s.session_id=c.session_id
+                     JOIN agent_instance i ON i.instance_id=s.instance_id
+                     JOIN agent_registry a ON a.agent_id=i.agent_id
+                     JOIN message_revision r ON r.message_id=m.message_id AND r.revision_no=m.current_revision
+                     WHERE c.workspace_id=?1 AND m.conversation_id=?2
+                       AND c.deleted_ms IS NULL AND m.deleted_ms IS NULL
+                     ORDER BY m.sequence_no DESC LIMIT ?3",
+                )
+                .map_err(map_sqlite_error)?;
+            let mapped = stmt
+                .query_map(rusqlite::params![ws, cid.as_str(), fetch], read_message_row)
+                .map_err(map_sqlite_error)?;
+            mapped
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_sqlite_error)?
+        } else {
+            let fetch = (query.limit.saturating_mul(8)).clamp(40, 800) as i64;
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT m.message_id,m.conversation_id,m.session_id,s.instance_id,a.display_name,
+                     c.provider_id,c.sharing_scope,c.thread_id,m.sequence_no,m.role,
+                     m.source_timestamp_ms,r.captured_ms,m.current_revision,r.body,r.completion_state
+                     FROM conversation_message m
+                     JOIN conversation c ON c.conversation_id=m.conversation_id
+                     JOIN runtime_session s ON s.session_id=c.session_id
+                     JOIN agent_instance i ON i.instance_id=s.instance_id
+                     JOIN agent_registry a ON a.agent_id=i.agent_id
+                     JOIN message_revision r ON r.message_id=m.message_id AND r.revision_no=m.current_revision
+                     WHERE c.workspace_id=?1 AND c.deleted_ms IS NULL AND m.deleted_ms IS NULL
+                     ORDER BY r.captured_ms DESC,m.sequence_no DESC LIMIT ?2",
+                )
+                .map_err(map_sqlite_error)?;
+            let mapped = stmt
+                .query_map(rusqlite::params![ws, fetch], read_message_row)
+                .map_err(map_sqlite_error)?;
+            mapped
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_sqlite_error)?
+        };
         let mut out = Vec::new();
-        for row in rows {
-            let r = row.map_err(map_sqlite_error)?;
+        for r in rows {
             let scope = ConversationSharingScope::parse(&r.6)?;
             if !can_read_conversation_scope(
                 &r.3,
