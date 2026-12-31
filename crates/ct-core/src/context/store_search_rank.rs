@@ -1,6 +1,7 @@
 use crate::context::entry::{
     EntryKind, EntryMeta, EntryRef, Freshness, SearchResolution, StoredEntryMetadata,
 };
+use crate::context::search_norm::fold_vietnamese_search;
 use crate::context::store_search::{MAX_SEARCH_RESPONSE_BYTES, SearchInput};
 
 pub(crate) fn matches_search_filters(
@@ -9,6 +10,7 @@ pub(crate) fn matches_search_filters(
     meta: &StoredEntryMetadata,
     body: &str,
     parent_refs: &[EntryRef],
+    already_fts_matched: bool,
 ) -> bool {
     if let Some(expected_kind) = input.kind
         && kind != expected_kind
@@ -30,8 +32,8 @@ pub(crate) fn matches_search_filters(
     {
         return false;
     }
-    if let Some(ref q) = input.query {
-        let needle = q.trim().to_lowercase();
+    if !already_fts_matched && let Some(ref q) = input.query {
+        let needle = fold_vietnamese_search(q.trim());
         if !needle.is_empty() && !matches_lexical_query(&needle, meta, body) {
             return false;
         }
@@ -45,14 +47,19 @@ fn matches_lexical_query(needle: &str, meta: &StoredEntryMetadata, body: &str) -
         meta.summary.as_deref().unwrap_or(""),
         body,
     ];
-    if haystacks.iter().any(|h| h.to_lowercase().contains(needle)) {
+    if haystacks
+        .iter()
+        .any(|h| fold_vietnamese_search(h).contains(needle))
+    {
         return true;
     }
-    meta.tags.iter().any(|t| t.to_lowercase().contains(needle))
+    meta.tags
+        .iter()
+        .any(|t| fold_vietnamese_search(t).contains(needle))
         || meta
             .related_files
             .iter()
-            .any(|f| f.to_lowercase().contains(needle))
+            .any(|f| fold_vietnamese_search(f).contains(needle))
 }
 
 pub(crate) fn compute_rank_score(
@@ -75,12 +82,12 @@ pub(crate) fn compute_rank_score(
         score += 30;
     }
     if let Some(ref q) = input.query {
-        let needle = q.trim().to_lowercase();
+        let needle = fold_vietnamese_search(q.trim());
         if !needle.is_empty()
             && meta
                 .title
                 .as_deref()
-                .is_some_and(|t| t.to_lowercase().contains(&needle))
+                .is_some_and(|t| fold_vietnamese_search(t).contains(&needle))
         {
             score += 20;
         }

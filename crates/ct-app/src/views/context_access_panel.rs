@@ -125,4 +125,17 @@ pub(crate) fn render_access_panel(
                 .child("Active Grants"),
         )
         .child(grants_box)
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_muted)
+                .child("Provider Auto-Publish Capability Matrix (Level 3 disabled by default)"),
+        )
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_dim)
+                .child("Codex: L1/L2 Ready, L3 Guarded (opt-in) · Claude: L1/L2 Ready, L3 Guarded · Gemini: L1/L2 Ready, L3 Guarded · Agy: L1/L2 Ready, L3 UNSUPPORTED (fail-closed)"),
+        )
 }

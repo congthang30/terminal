@@ -5,6 +5,7 @@ use crate::context::entry::{EntryRef, Lifecycle, StoredEntryMetadata};
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::identity::{EntryId, ThreadId};
 use crate::context::policy::Actor;
+use crate::context::search_fts::{delete_entry_fts_tx, invalidate_summary_cache_tx};
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
 use crate::context::store_grants::verify_actor_scope;
 
@@ -70,6 +71,8 @@ impl ContextStore {
             rusqlite::params![rev, thread_id.as_str()],
         )
         .map_err(map_sqlite_error)?;
+        delete_entry_fts_tx(&tx, entry_id.as_str())?;
+        invalidate_summary_cache_tx(&tx, thread_id.as_str())?;
         emit_notice_tx(
             &tx,
             rev,

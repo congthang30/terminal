@@ -19,6 +19,9 @@ pub mod resolve;
 pub mod safety;
 pub mod safety_details;
 pub mod schema;
+pub mod schema_ddl;
+pub mod search_fts;
+pub mod search_norm;
 pub mod snapshot;
 pub mod store;
 pub mod store_evidence;
@@ -34,7 +37,9 @@ pub mod store_read;
 pub mod store_read_row;
 pub mod store_search;
 pub mod store_search_rank;
+pub mod store_summary;
 pub mod store_threads;
+pub mod summary;
 pub mod worker;
 
 pub use bootstrap::{
@@ -79,6 +84,7 @@ pub use schema::{
     CURRENT_SCHEMA_VERSION, MIN_SQLITE_VERSION_NUMBER, sqlite_version_number,
     sqlite_version_string, supports_wal_safely,
 };
+pub use search_norm::{build_fts5_query, fold_vietnamese_search, normalize_nfc};
 pub use snapshot::{
     EvidenceSnapshot, FileManifestEntry, SnapshotTestEvidence, capture_git_snapshot,
 };
@@ -88,4 +94,5 @@ pub use store_grants::CreateGrantInput;
 pub use store_publish::PublishInput;
 pub use store_read::{ReadInput, ReadOutput};
 pub use store_search::{SearchInput, SearchOutput};
+pub use summary::{ContextLevel, SummaryItem, ThreadSummary, truncate_to_budget_utf8};
 pub use worker::ContextWorker;

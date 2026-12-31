@@ -7,6 +7,9 @@ use crate::context::entry::{
 use crate::context::error::{ContextError, map_sqlite_error};
 use crate::context::identity::{EntryId, SeriesId, ThreadId};
 use crate::context::policy::{Actor, ActorKind, GrantBinding};
+use crate::context::search_fts::{
+    delete_entry_fts_tx, invalidate_summary_cache_tx, upsert_entry_fts_tx,
+};
 use crate::context::store::{ContextStore, allocate_revision_tx, emit_notice_tx};
 use crate::context::store_grants::verify_actor_scope;
 use crate::context::store_publish_validate::{
@@ -149,6 +152,7 @@ fn commit_publish_tx(
         if updated != 1 {
             return Err(ContextError::stale_version("concurrent supersede detected"));
         }
+        delete_entry_fts_tx(tx, sup.entry_id.as_str())?;
         emit_notice_tx(
             tx,
             rev,
@@ -254,6 +258,14 @@ fn commit_publish_tx(
         rusqlite::params![rev, input.thread_id.as_str()],
     )
     .map_err(map_sqlite_error)?;
+    upsert_entry_fts_tx(
+        tx,
+        input.thread_id.as_str(),
+        entry_id.as_str(),
+        &meta,
+        &valid.body,
+    )?;
+    invalidate_summary_cache_tx(tx, input.thread_id.as_str())?;
     emit_notice_tx(
         tx,
         rev,

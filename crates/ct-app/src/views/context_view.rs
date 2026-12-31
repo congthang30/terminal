@@ -44,6 +44,7 @@ pub struct ContextPanelView {
     pub(crate) kind_filter: Option<EntryKind>,
     pub(crate) provider_filter: Option<String>,
     pub(crate) selected_entry: Option<ReadOutput>,
+    pub(crate) thread_summary_text: Option<String>,
     pub(crate) series_history: Vec<EntryVersionSummary>,
     pub(crate) pending_delete_id: Option<String>,
     pub(crate) grants: Vec<GrantBinding>,
@@ -118,6 +119,7 @@ impl ContextPanelView {
             kind_filter: None,
             provider_filter: None,
             selected_entry: None,
+            thread_summary_text: None,
             series_history: Vec::new(),
             pending_delete_id: None,
             grants: Vec::new(),
@@ -186,6 +188,7 @@ impl ContextPanelView {
         self.threads.clear();
         self.entries.clear();
         self.selected_entry = None;
+        self.thread_summary_text = None;
         self.series_history.clear();
         self.grants.clear();
         self.tasks.clear();

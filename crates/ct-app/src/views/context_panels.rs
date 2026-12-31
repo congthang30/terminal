@@ -23,11 +23,36 @@ pub(crate) fn render_preview_pane(
         .overflow_hidden();
 
     let Some(read) = &view.selected_entry else {
+        if let Some(ref summary) = view.thread_summary_text {
+            return pane
+                .child(
+                    div()
+                        .text_size(px(FONT_SIZE_STATUS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text_primary)
+                        .child("L1 Thread Summary (Template · Source-Attributed)"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .p(px(SPACE_SM))
+                        .rounded(px(RADIUS_CONTROL))
+                        .border_1()
+                        .border_color(theme.border_subtle)
+                        .bg(theme.bg_overlay)
+                        .text_size(px(FONT_SIZE_SMALL))
+                        .text_color(theme.text_primary)
+                        .overflow_hidden()
+                        .child(summary.clone()),
+                );
+        }
         return pane.child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child("Select a timeline item to inspect plain-text body, provenance, refs, and history."),
+                .child(
+                    "Select a timeline item or click 'L1 Summary' to inspect plain-text context.",
+                ),
         );
     };
     let meta = &read.meta;

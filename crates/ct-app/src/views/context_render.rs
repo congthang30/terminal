@@ -220,6 +220,20 @@ fn render_context_toolbar(
                     cx.listener(|this, _, _, cx| this.capture_git_evidence_snapshot(cx)),
                 ))
                 .child(ctx_btn(
+                    "ctx-l1-summary",
+                    "L1 Summary",
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.load_thread_summary_async(cx)),
+                ))
+                .child(ctx_btn(
+                    "ctx-rebuild-fts",
+                    "Rebuild Index",
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.rebuild_search_index_async(cx)),
+                ))
+                .child(ctx_btn(
                     "ctx-export-md",
                     "Export MD",
                     false,

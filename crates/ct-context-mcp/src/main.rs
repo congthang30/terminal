@@ -2,10 +2,13 @@ use std::io::{self, BufReader};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use ct_context_mcp::hook_cli::evaluate_hook_stdin;
 use ct_context_mcp::server::McpServer;
 use ct_context_mcp::tools::AdapterSession;
+use ct_core::context::ingest::{AutoPublishConsent, IngestDecision};
 use ct_core::context::{
-    AppRunId, BootstrapIpcRequest, BootstrapIpcResponse, OperationKey, send_bootstrap_request,
+    AppRunId, BootstrapIpcRequest, BootstrapIpcResponse, ContextClock, OperationKey,
+    send_bootstrap_request,
 };
 use ct_core::pty::platform_ipc::read_inherited_pipe_fd;
 
@@ -17,6 +20,8 @@ struct CliOptions {
     app_run_id: Option<String>,
     launch_id: Option<String>,
     stable_op_key: Option<String>,
+    ingest_hook_provider: Option<String>,
+    consent_file: Option<PathBuf>,
     pair_mode: bool,
     inline_schema: bool,
 }
@@ -29,6 +34,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(ref provider) = opts.ingest_hook_provider {
+        return run_hook_cli(provider, opts.consent_file.as_ref());
+    }
     let mut session = build_session(&opts);
     if let Some(raw_key) = opts.stable_op_key
         && let Ok(key) = OperationKey::parse(raw_key)
@@ -79,6 +87,8 @@ fn parse_args() -> Result<CliOptions, String> {
         app_run_id: None,
         launch_id: None,
         stable_op_key: None,
+        ingest_hook_provider: None,
+        consent_file: None,
         pair_mode: false,
         inline_schema: true,
     };
@@ -104,6 +114,14 @@ fn parse_args() -> Result<CliOptions, String> {
             "--stable-op-key" => {
                 opts.stable_op_key = Some(args.next().ok_or("missing value for --stable-op-key")?);
             }
+            "--ingest-hook" => {
+                opts.ingest_hook_provider =
+                    Some(args.next().ok_or("missing value for --ingest-hook")?);
+            }
+            "--consent-file" => {
+                let val = args.next().ok_or("missing value for --consent-file")?;
+                opts.consent_file = Some(PathBuf::from(val));
+            }
             "--pair-mode" => opts.pair_mode = true,
             "--inline-schema" => opts.inline_schema = true,
             "--defs-schema" => opts.inline_schema = false,
@@ -115,4 +133,42 @@ fn parse_args() -> Result<CliOptions, String> {
         }
     }
     Ok(opts)
+}
+
+fn run_hook_cli(provider: &str, consent_file: Option<&PathBuf>) -> ExitCode {
+    let Some(path) = consent_file else {
+        eprintln!("ct-context-mcp: Level 3 disabled by default (missing --consent-file)");
+        return ExitCode::from(3);
+    };
+    let raw = match std::fs::read_to_string(path) {
+        Ok(r) => r,
+        Err(_) => {
+            eprintln!("ct-context-mcp: failed reading consent file");
+            return ExitCode::from(3);
+        }
+    };
+    let consent: AutoPublishConsent = match serde_json::from_str(&raw) {
+        Ok(c) => c,
+        Err(_) => {
+            eprintln!("ct-context-mcp: invalid consent JSON");
+            return ExitCode::from(3);
+        }
+    };
+    let stdin = io::stdin();
+    match evaluate_hook_stdin(
+        provider,
+        &consent,
+        ContextClock::System.now_ms(),
+        stdin.lock(),
+    ) {
+        Ok(IngestDecision::Accept(_)) => ExitCode::SUCCESS,
+        Ok(IngestDecision::Reject { reason, fallback }) => {
+            eprintln!("ct-context-mcp hook rejected ({reason:?}); fallback={fallback:?}");
+            ExitCode::from(4)
+        }
+        Err(err) => {
+            eprintln!("ct-context-mcp hook error: {err}");
+            ExitCode::from(2)
+        }
+    }
 }
