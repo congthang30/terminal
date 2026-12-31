@@ -9,15 +9,15 @@
 | Metric | Value |
 | --- | --- |
 | Total tasks | 122 |
-| Completed (`DONE`) | 56 |
-| Remaining (`TODO` / `IN PROGRESS`) | 63 |
+| Completed (`DONE`) | 73 |
+| Remaining (`TODO` / `IN PROGRESS`) | 45 |
 | Blocked (`BLOCKED`) | 0 |
-| Not verified (`NOT VERIFIED`) | 2 |
+| Not verified (`NOT VERIFIED`) | 3 |
 | Deferred / Unsupported (`DEFERRED` / `NOT APPLICABLE`) | 1 |
-| Progress (`DONE / Total`) | 45.9% |
-| Current milestone | R7.3 |
-| Current task | R7.3-001 |
-| Next executable task | R7.3-001 (Create production ct-context-mcp crate and bootstrap pairing) |
+| Progress (`DONE / Total`) | 59.8% |
+| Current milestone | R8.1 |
+| Current task | R8.1-001 |
+| Next executable task | R8.1-001 (Git repository & worktree identity probe and baseline snapshots) |
 
 ## Milestone Breakdown
 
@@ -26,8 +26,8 @@
 | **R7.0** | Technical Spike Verification | 22 | 20 | 2 (`NOT VERIFIED` native pilot / `NO-GO` Agy L3) | 0 | CONDITIONAL GO |
 | **R7.1** | Shared Context Core + SQLite | 21 | 21 | 0 | 0 | DONE |
 | **R7.2** | Shared Context UI (`9 · Agents` + Pane Header) | 15 | 15 | 0 | 0 | DONE |
-| **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 0 | 0 | 18 | IN PROGRESS |
-| **R8.1** | Git Evidence & Advisory File Claims | 11 | 0 | 0 | 11 | TODO |
+| **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 17 | 1 (`NOT VERIFIED`) | 0 | DONE (LOCAL) |
+| **R8.1** | Git Evidence & Advisory File Claims | 11 | 0 | 0 | 11 | IN PROGRESS |
 | **R8.2** | Task Management & Agent Handoff | 13 | 0 | 0 | 13 | TODO |
 | **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 0 | 0 | 14 | TODO |
 | **R10** | Search Optimization (FTS5 Vietnamese) & Summary | 8 | 0 | 0 | 8 | TODO |
@@ -117,24 +117,24 @@
 
 | ID | Title | Prio | Deps | Files | Requirements & Acceptance | Tests / Evidence | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R7.3-001 | Create `crates/ct-context-mcp` crate in Cargo workspace | P0 | R7.1-021 | `Cargo.toml`, `crates/ct-context-mcp/Cargo.toml`, `src/main.rs` | Pure Rust stdio binary depending only on `ct-core`, `serde`, `serde_json`, `thiserror`, `tracing` (zero Tokio/rmcp bloat), `<= 300` lines/file | Builds cleanly in workspace | TODO | - |
-| R7.3-002 | Bounded stdio JSON-RPC 2.0 transport (`transport.rs`) | P0 | R7.3-001 | `crates/ct-context-mcp/src/transport.rs` | Bounded line reader (`<= 64 KiB`), stdout strictly JSON-RPC only, stderr metadata-only (zero payload), clean EOF/SIGPIPE shutdown, cancellation & timeout | Transport framing & oversized frame tests | TODO | - |
-| R7.3-003 | MCP lifecycle negotiation & pre-init guard (`server.rs`) | P0 | R7.3-002 | `crates/ct-context-mcp/src/server.rs` | `initialize` (`2025-11-25`, `2025-06-18`, `2024-11-05`), `notifications/initialized`, `ping`, `-32002` before initialize, `-32602` on unsupported version, capability negotiation | Protocol lifecycle tests | TODO | - |
-| R7.3-004 | Strict `MCP-CONTRACT.md` tool schemas & descriptions (`schema.rs`) | P0 | R7.3-003 | `crates/ct-context-mcp/src/schema.rs` | Exact `context_search`, `context_read`, `context_publish` descriptions & JSON Schema 2020-12 (inline mode default + `$defs` mode), optional conditional `context_pair_info` when pairing window open | Schema validation & byte-size tests | TODO | - |
-| R7.3-005 | Strict input/output schema validation & structured error responses | P0 | R7.3-004 | `crates/ct-context-mcp/src/validate.rs` | Reject `additionalProperties`, unknown fields (`request_id`, `author`, `workspace`, `verification_status`), out-of-range ints; return `structuredContent` + JSON text on success, `isError: true` + `Error` JSON on domain errors | Negative schema & contract tests | TODO | - |
-| R7.3-006 | Implement `context_search`, `context_read`, `context_publish` handlers (`tools.rs`) | P0 | R7.3-005 | `crates/ct-context-mcp/src/tools.rs` | Wire directly to `ct_core::context::ContextStore` (per-workspace SQLite), multi-level operation identity (provider event -> host op -> adapter random key), bounded `SQLITE_BUSY` retry with same key | End-to-end tool tests against real SQLite | TODO | - |
-| R7.3-007 | Managed Launch bootstrap registry & single-use capability (`pairing.rs`) | P0 | R7.1-011 | `crates/ct-core/src/context/bootstrap.rs` | 256-bit CSPRNG nonce (`getrandom`), SHA-256 hash in RAM, 60s TTL, CAS single-use redeem, replay rejection, revocation, bound to app_run/workspace/launch/pane_gen/epoch | Concurrent redeem, replay, expiry tests | TODO | - |
-| R7.3-008 | Unix Domain Socket `0700`/`0600` + `SO_PEERCRED` + `/proc` ancestry bootstrap | P0 | R7.3-007 | `crates/ct-core/src/context/bootstrap_ipc.rs`, `crates/ct-core/src/pty/platform.rs` | Local UDS bootstrap endpoint (short-lived setup only, NOT a daemon), verify peer UID/PID + `/proc` ancestry, inherited pipe FD nonce handoff (zero secret in env/argv), Windows cfg stub/named-pipe design | Linux OS-level UDS + FD bootstrap tests | TODO | - |
-| R7.3-009 | Manual pairing window, 128-bit fingerprint & single-doc fallback | P0 | R7.3-007 | `crates/ct-context-mcp/src/pairing.rs`, `crates/ct-app/src/views/context_pairing.rs` | 60s pair window, `context_pair_info` returns public 128-bit fingerprint + expiry (no secrets/workspace/thread), UI shows fingerprint for visual confirmation, unverified client limited to single-doc grant or denied | Manual pairing + single-doc E2E test | TODO | - |
-| R7.3-010 | Typed agent launch boundary in CT-App & PTY (`launch_agent_pane`) | P0 | R7.3-008 | `crates/ct-app/src/app_shortcuts.rs`, `crates/ct-core/src/pty/session.rs` | Resolve verified executable path, record scoped launch intent with pane generation, pass only non-secret locator hints (never secrets in env/argv/startup_cmd) | Launch intent & env hygiene tests | TODO | - |
-| R7.3-011 | Reconnect, restart, lost-ACK & crash reconciliation | P0 | R7.3-006, R7.3-008 | `crates/ct-context-mcp/tests/stdio_recovery.rs` | Adapter SIGKILL before/after commit -> new adapter process reconnects to real SQLite -> replays stable key (`replayed=true`), flags lost-RAM-key as `POSSIBLE_DUPLICATE`, terminal stays alive | Multi-process SQLite recovery tests | TODO | - |
-| R7.3-012 | Multi-process `Codex → Agy → Claude → Agy` E2E test via real MCP binary + SQLite | P0 | R7.3-006, R7.3-008 | `crates/ct-context-mcp/tests/stdio_e2e.rs` | Spawn 3 real `ct-context-mcp` processes authenticated via bootstrap IPC sharing workspace SQLite DB; execute full R->A->I->V->F flow + Scenario B/C/D/E/G/H | Full multi-process E2E test suite PASS | TODO | - |
-| R7.3-013 | Provider setup config templates & generator (Codex, Agy, Claude, Gemini) | P1 | R7.3-001 | `crates/ct-core/src/context/provider_setup.rs`, `docs/shared-context/PROVIDER-SETUP.md` | Generate copyable read-only CLI commands & JSON/TOML snippets using resolved `ct-context-mcp` binary path; NEVER auto-edit user's real CLI config files | Unit tests verifying safe config output & zero secret leakage | TODO | - |
-| R7.3-014 | UI integration for Pairing dialog & Provider Setup instructions | P1 | R7.3-009, R7.3-013 | `crates/ct-app/src/views/context_pairing.rs` | "Pair Existing Agent" button, fingerprint confirm modal, copyable provider setup snippets per CLI | Build + UI wiring verified | TODO | - |
-| R7.3-015 | Package `ct-context-mcp` in Linux build scripts, RPM, DEB, Arch & tarball | P0 | R7.3-001 | `scripts/build-linux.sh`, `scripts/build-rpm.sh`, `packaging/rpm/ct-terminal.spec`, `packaging/arch/PKGBUILD` | Build & bundle `ct-context-mcp` alongside `ct-terminal` (`0755`), include in install/uninstall scripts | Verify Linux package build cleanly | TODO | - |
-| R7.3-016 | Update macOS, Windows packaging scripts & GitHub Actions workflow | P1 | R7.3-015 | `scripts/build-macos.sh`, `scripts/build-windows.ps1`, `packaging/windows/ct-terminal.iss`, `.github/workflows/build.yml` | Bundle `ct-context-mcp` (and `.exe` on Windows); mark Windows/macOS runtime as `NOT VERIFIED` on Linux | Source review + Linux CI target verification | TODO | - |
-| R7.3-017 | MCP protocol & security negative tests (oversized frames, secret canary, escape seq) | P0 | R7.3-006 | `crates/ct-context-mcp/tests/stdio_security.rs` | Test all MCP security cases (#35–43, #50 in master checklist) | Security tests PASS | TODO | - |
-| R7.3-018 | Native CLI interactive pilot & prompt tuning matrix | P1 | R7.3-012 | `docs/shared-context/TEST-REPORT.md` | Requires explicit user account/quota auth; document exact compatibility matrix & `NOT VERIFIED` native rows honestly | Documented truthfully | TODO | - |
+| R7.3-001 | Create `crates/ct-context-mcp` crate in Cargo workspace | P0 | R7.1-021 | `Cargo.toml`, `crates/ct-context-mcp/Cargo.toml`, `src/main.rs` | Pure Rust stdio binary depending only on `ct-core`, `serde`, `serde_json`, `thiserror`, `tracing` (zero Tokio/rmcp bloat), `<= 300` lines/file | Builds cleanly in workspace | DONE | r7.3 |
+| R7.3-002 | Bounded stdio JSON-RPC 2.0 transport (`transport.rs`) | P0 | R7.3-001 | `crates/ct-context-mcp/src/transport.rs` | Bounded line reader (`<= 64 KiB`), stdout strictly JSON-RPC only, stderr metadata-only (zero payload), clean EOF/SIGPIPE shutdown, cancellation & timeout | Transport framing & oversized frame tests | DONE | r7.3 |
+| R7.3-003 | MCP lifecycle negotiation & pre-init guard (`server.rs`) | P0 | R7.3-002 | `crates/ct-context-mcp/src/server.rs` | `initialize` (`2025-11-25`, `2025-06-18`, `2024-11-05`), `notifications/initialized`, `ping`, `-32002` before initialize, `-32602` on unsupported version, capability negotiation | Protocol lifecycle tests | DONE | r7.3 |
+| R7.3-004 | Strict `MCP-CONTRACT.md` tool schemas & descriptions (`schema.rs`) | P0 | R7.3-003 | `crates/ct-context-mcp/src/schema.rs` | Exact `context_search`, `context_read`, `context_publish` descriptions & JSON Schema 2020-12 (inline mode default + `$defs` mode), optional conditional `context_pair_info` when pairing window open | Schema validation & byte-size tests | DONE | r7.3 |
+| R7.3-005 | Strict input/output schema validation & structured error responses | P0 | R7.3-004 | `crates/ct-context-mcp/src/validate.rs` | Reject `additionalProperties`, unknown fields (`request_id`, `author`, `workspace`, `verification_status`), out-of-range ints; return `structuredContent` + JSON text on success, `isError: true` + `Error` JSON on domain errors | Negative schema & contract tests | DONE | r7.3 |
+| R7.3-006 | Implement `context_search`, `context_read`, `context_publish` handlers (`tools.rs`) | P0 | R7.3-005 | `crates/ct-context-mcp/src/tools.rs` | Wire directly to `ct_core::context::ContextStore` (per-workspace SQLite), multi-level operation identity (provider event -> host op -> adapter random key), bounded `SQLITE_BUSY` retry with same key | End-to-end tool tests against real SQLite | DONE | r7.3 |
+| R7.3-007 | Managed Launch bootstrap registry & single-use capability (`pairing.rs`) | P0 | R7.1-011 | `crates/ct-core/src/context/bootstrap.rs` | 256-bit CSPRNG nonce (`getrandom`), SHA-256 hash in RAM, 60s TTL, CAS single-use redeem, replay rejection, revocation, bound to app_run/workspace/launch/pane_gen/epoch | Concurrent redeem, replay, expiry tests | DONE | r7.3 |
+| R7.3-008 | Unix Domain Socket `0700`/`0600` + `SO_PEERCRED` + `/proc` ancestry bootstrap | P0 | R7.3-007 | `crates/ct-core/src/context/bootstrap_ipc.rs`, `crates/ct-core/src/pty/platform.rs` | Local UDS bootstrap endpoint (short-lived setup only, NOT a daemon), verify peer UID/PID + `/proc` ancestry, inherited pipe FD nonce handoff (zero secret in env/argv), Windows cfg stub/named-pipe design | Linux OS-level UDS + FD bootstrap tests | DONE | r7.3 |
+| R7.3-009 | Manual pairing window, 128-bit fingerprint & single-doc fallback | P0 | R7.3-007 | `crates/ct-context-mcp/src/pairing.rs`, `crates/ct-app/src/views/context_pairing.rs` | 60s pair window, `context_pair_info` returns public 128-bit fingerprint + expiry (no secrets/workspace/thread), UI shows fingerprint for visual confirmation, unverified client limited to single-doc grant or denied | Manual pairing + single-doc E2E test | DONE | r7.3 |
+| R7.3-010 | Typed agent launch boundary in CT-App & PTY (`launch_agent_pane`) | P0 | R7.3-008 | `crates/ct-app/src/app_shortcuts.rs`, `crates/ct-core/src/pty/session.rs` | Resolve verified executable path, record scoped launch intent with pane generation, pass only non-secret locator hints (never secrets in env/argv/startup_cmd) | Launch intent & env hygiene tests | DONE | r7.3 |
+| R7.3-011 | Reconnect, restart, lost-ACK & crash reconciliation | P0 | R7.3-006, R7.3-008 | `crates/ct-context-mcp/tests/stdio_recovery.rs` | Adapter SIGKILL before/after commit -> new adapter process reconnects to real SQLite -> replays stable key (`replayed=true`), flags lost-RAM-key as `POSSIBLE_DUPLICATE`, terminal stays alive | Multi-process SQLite recovery tests | DONE | r7.3 |
+| R7.3-012 | Multi-process `Codex → Agy → Claude → Agy` E2E test via real MCP binary + SQLite | P0 | R7.3-006, R7.3-008 | `crates/ct-context-mcp/tests/stdio_e2e.rs` | Spawn 3 real `ct-context-mcp` processes authenticated via bootstrap IPC sharing workspace SQLite DB; execute full R->A->I->V->F flow + Scenario B/C/D/E/G/H | Full multi-process E2E test suite PASS | DONE | r7.3 |
+| R7.3-013 | Provider setup config templates & generator (Codex, Agy, Claude, Gemini) | P1 | R7.3-001 | `crates/ct-core/src/context/provider_setup.rs`, `docs/shared-context/PROVIDER-SETUP.md` | Generate copyable read-only CLI commands & JSON/TOML snippets using resolved `ct-context-mcp` binary path; NEVER auto-edit user's real CLI config files | Unit tests verifying safe config output & zero secret leakage | DONE | r7.3 |
+| R7.3-014 | UI integration for Pairing dialog & Provider Setup instructions | P1 | R7.3-009, R7.3-013 | `crates/ct-app/src/views/context_pairing.rs` | "Pair Existing Agent" button, fingerprint confirm modal, copyable provider setup snippets per CLI | Build + UI wiring verified | DONE | r7.3 |
+| R7.3-015 | Package `ct-context-mcp` in Linux build scripts, RPM, DEB, Arch & tarball | P0 | R7.3-001 | `scripts/build-linux.sh`, `scripts/build-rpm.sh`, `packaging/rpm/ct-terminal.spec`, `packaging/arch/PKGBUILD` | Build & bundle `ct-context-mcp` alongside `ct-terminal` (`0755`), include in install/uninstall scripts | Verify Linux package build cleanly | DONE | r7.3 |
+| R7.3-016 | Update macOS, Windows packaging scripts & GitHub Actions workflow | P1 | R7.3-015 | `scripts/build-macos.sh`, `scripts/build-windows.ps1`, `packaging/windows/ct-terminal.iss`, `.github/workflows/build.yml` | Bundle `ct-context-mcp` (and `.exe` on Windows); mark Windows/macOS runtime as `NOT VERIFIED` on Linux | Source review + Linux CI target verification | DONE | r7.3 |
+| R7.3-017 | MCP protocol & security negative tests (oversized frames, secret canary, escape seq) | P0 | R7.3-006 | `crates/ct-context-mcp/tests/stdio_security.rs` | Test all MCP security cases (#35–43, #50 in master checklist) | Security tests PASS | DONE | r7.3 |
+| R7.3-018 | Native CLI interactive pilot & prompt tuning matrix | P1 | R7.3-012 | `docs/shared-context/TEST-REPORT.md` | Requires explicit user account/quota auth; document exact compatibility matrix & `NOT VERIFIED` native rows honestly | Documented truthfully | NOT VERIFIED | - |
 
 ---
 

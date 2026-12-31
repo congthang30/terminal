@@ -1,0 +1,128 @@
+use std::io::{BufRead, Write};
+
+use serde_json::{Value, json};
+
+use crate::schema::build_tools_list;
+use crate::tools::AdapterSession;
+use crate::transport::{
+    FrameRead, JsonRpcRequest, JsonRpcResponse, read_bounded_frame, write_frame,
+};
+
+const SUPPORTED_PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2024-11-05"];
+
+pub struct McpServer {
+    session: AdapterSession,
+    inline_schema: bool,
+    initialized: bool,
+}
+
+impl McpServer {
+    pub fn new(session: AdapterSession, inline_schema: bool) -> Self {
+        Self {
+            session,
+            inline_schema,
+            initialized: false,
+        }
+    }
+
+    pub fn run_stdio<R: BufRead, W: Write>(
+        &mut self,
+        reader: &mut R,
+        writer: &mut W,
+    ) -> std::io::Result<()> {
+        loop {
+            match read_bounded_frame(reader)? {
+                FrameRead::Eof => return Ok(()),
+                FrameRead::Oversized => {
+                    let resp = JsonRpcResponse::err(Value::Null, -32600, "frame exceeds 64 KiB");
+                    write_frame(writer, &resp)?;
+                }
+                FrameRead::Line(line) => {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Some(resp) = self.handle_raw_line(trimmed) {
+                        write_frame(writer, &resp)?;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn handle_raw_line(&mut self, raw: &str) -> Option<JsonRpcResponse> {
+        let req: JsonRpcRequest = match serde_json::from_str(raw) {
+            Ok(r) => r,
+            Err(_) => {
+                return Some(JsonRpcResponse::err(
+                    Value::Null,
+                    -32700,
+                    "malformed json-rpc request",
+                ));
+            }
+        };
+        if req.jsonrpc != "2.0" {
+            return req
+                .id
+                .map(|id| JsonRpcResponse::err(id, -32600, "invalid jsonrpc version"));
+        }
+        let id = req.id.clone();
+        match req.method.as_str() {
+            "initialize" => id.map(|req_id| self.handle_initialize(req_id, &req.params)),
+            "notifications/initialized" | "notifications/cancelled" => None,
+            "ping" => id.map(|req_id| JsonRpcResponse::ok(req_id, json!({}))),
+            "tools/list" => id.map(|req_id| self.handle_tools_list(req_id)),
+            "tools/call" => id.map(|req_id| self.handle_tools_call(req_id, &req.params)),
+            _ => id.map(|req_id| JsonRpcResponse::err(req_id, -32601, "method not found")),
+        }
+    }
+
+    fn handle_initialize(&mut self, id: Value, params: &Value) -> JsonRpcResponse {
+        let requested = params
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or("2025-11-25");
+        if !SUPPORTED_PROTOCOLS.contains(&requested) {
+            return JsonRpcResponse::err(id, -32602, "unsupported protocol version");
+        }
+        self.initialized = true;
+        JsonRpcResponse::ok(
+            id,
+            json!({
+                "protocolVersion": requested,
+                "capabilities": {
+                    "tools": { "listChanged": false }
+                },
+                "serverInfo": {
+                    "name": "ct-context-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            }),
+        )
+    }
+
+    fn handle_tools_list(&self, id: Value) -> JsonRpcResponse {
+        if !self.initialized {
+            return JsonRpcResponse::err(id, -32002, "server not initialized");
+        }
+        JsonRpcResponse::ok(
+            id,
+            build_tools_list(self.session.show_pair_tool(), self.inline_schema),
+        )
+    }
+
+    fn handle_tools_call(&mut self, id: Value, params: &Value) -> JsonRpcResponse {
+        if !self.initialized {
+            return JsonRpcResponse::err(id, -32002, "server not initialized");
+        }
+        let Some(name) = params.get("name").and_then(Value::as_str) else {
+            return JsonRpcResponse::err(id, -32602, "missing tool name");
+        };
+        let args = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let result = self.session.call_tool(name, args);
+        JsonRpcResponse::ok(id, result)
+    }
+}

@@ -4,6 +4,7 @@ members = [
     "crates/ct-core",
     "crates/ct-terminal-view",
     "crates/ct-app",
+    "crates/ct-context-mcp",
 ]
 exclude = [
     "spikes/gpui",

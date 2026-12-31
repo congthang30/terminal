@@ -1,0 +1,24 @@
+[package]
+name = "ct-context-mcp"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ct-context-mcp"
+path = "src/main.rs"
+
+[dependencies]
+ct-core = { path = "../ct-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+portable-pty.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

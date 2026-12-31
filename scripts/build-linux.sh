@@ -10,6 +10,7 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/ct-terminal/target}"
 WORK_DIR="${CT_BUILD_WORKDIR:-$HOME/.cache/ct-terminal/pkg-work}"
 DIST_DIR="$ROOT_DIR/dist"
 BIN_PATH="$TARGET_DIR/release/ct-app"
+MCP_BIN_PATH="$TARGET_DIR/release/ct-context-mcp"
 DESKTOP_SRC="$ROOT_DIR/packaging/linux/com.congthang.ct-terminal.desktop"
 ICON_SRC="$ROOT_DIR/assets/icon.png"
 
@@ -61,11 +62,15 @@ deb_arch() {
 
 build_binary() {
   if [[ "$SKIP_BUILD" -eq 0 ]]; then
-    echo "==> Building release binary (ct-app v${VERSION}, ${ARCH})..."
-    cargo build --release -p ct-app
+    echo "==> Building release binaries (ct-app + ct-context-mcp v${VERSION}, ${ARCH})..."
+    cargo build --release -p ct-app -p ct-context-mcp
   fi
   if [[ ! -f "$BIN_PATH" ]]; then
     echo "ERROR: release binary not found at $BIN_PATH" >&2
+    exit 1
+  fi
+  if [[ ! -f "$MCP_BIN_PATH" ]]; then
+    echo "ERROR: MCP binary not found at $MCP_BIN_PATH" >&2
     exit 1
   fi
 }
@@ -75,6 +80,7 @@ package_tarball() {
   rm -rf "$stage"
   mkdir -p "$stage" "$DIST_DIR"
   install -m 0755 "$BIN_PATH" "$stage/ct-terminal"
+  install -m 0755 "$MCP_BIN_PATH" "$stage/ct-context-mcp"
   install -m 0644 "$DESKTOP_SRC" "$stage/com.congthang.ct-terminal.desktop"
   install -m 0644 "$ICON_SRC" "$stage/ct-terminal.png"
   cat > "$stage/install.sh" <<'EOF'
@@ -86,6 +92,7 @@ if [[ "${1:-}" == "--system" ]]; then
   PREFIX="/usr/local"
 fi
 install -Dm755 "$SRC_DIR/ct-terminal" "$PREFIX/bin/ct-terminal"
+install -Dm755 "$SRC_DIR/ct-context-mcp" "$PREFIX/bin/ct-context-mcp"
 sed "s|Exec=/usr/bin/ct-terminal|Exec=$PREFIX/bin/ct-terminal|g" \
   "$SRC_DIR/com.congthang.ct-terminal.desktop" \
   > "$SRC_DIR/.desktop.tmp"
@@ -102,6 +109,7 @@ if [[ "${1:-}" == "--system" ]]; then
   PREFIX="/usr/local"
 fi
 rm -f "$PREFIX/bin/ct-terminal" \
+      "$PREFIX/bin/ct-context-mcp" \
       "$PREFIX/share/applications/com.congthang.ct-terminal.desktop" \
       "$PREFIX/share/icons/hicolor/512x512/apps/ct-terminal.png"
 echo "Removed ct-terminal from $PREFIX"
@@ -133,6 +141,7 @@ package_deb() {
     "$DIST_DIR"
 
   install -m 0755 "$BIN_PATH" "$stage/usr/bin/ct-terminal"
+  install -m 0755 "$MCP_BIN_PATH" "$stage/usr/bin/ct-context-mcp"
   install -m 0644 "$DESKTOP_SRC" "$stage/usr/share/applications/com.congthang.ct-terminal.desktop"
   install -m 0644 "$ICON_SRC" "$stage/usr/share/icons/hicolor/512x512/apps/ct-terminal.png"
 
@@ -181,6 +190,7 @@ package_arch() {
     "$DIST_DIR"
 
   install -m 0755 "$BIN_PATH" "$stage/usr/bin/ct-terminal"
+  install -m 0755 "$MCP_BIN_PATH" "$stage/usr/bin/ct-context-mcp"
   install -m 0644 "$DESKTOP_SRC" "$stage/usr/share/applications/com.congthang.ct-terminal.desktop"
   install -m 0644 "$ICON_SRC" "$stage/usr/share/icons/hicolor/512x512/apps/ct-terminal.png"
 

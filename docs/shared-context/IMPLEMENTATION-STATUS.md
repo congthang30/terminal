@@ -1,18 +1,18 @@
 # CT-Terminal Shared Context — Implementation Status
 
 **Last Updated:** 2026-12-31  
-**Current Milestone:** R7.3 — Production MCP Adapter & Pairing (`crates/ct-context-mcp/`)  
-**Current Task:** `R7.3-001`  
-**Completed Milestones:** `R7.0` (`CONDITIONAL GO`), `R7.1` (`DONE`), `R7.2` (`DONE`)  
-**Last Successful Check:** `scripts/check.sh` (`79/79` workspace tests green, zero clippy warnings, all files `<= 300` lines)  
-**Last Commit Hash:** (committing R7.2 now)
+**Current Milestone:** R8.1 — Git Evidence & Conflict Detection  
+**Current Task:** `R8.1-001`  
+**Completed Milestones:** `R7.0` (`CONDITIONAL GO`), `R7.1` (`DONE`), `R7.2` (`DONE`), `R7.3` (`DONE` local/SQLite E2E; native pilot `NOT VERIFIED`)  
+**Last Successful Check:** `scripts/check.sh` (`84/84` workspace tests green, zero clippy warnings, all files `<= 300` lines)  
 
 ## Completed Task IDs
 
-- `R7.0-001..R7.0-020` (`DONE`); `R7.0-021` (`NOT VERIFIED`); `R7.0-022` (`NOT APPLICABLE`)
-- `R7.1-001..R7.1-021` (`DONE`)
-- `R7.2-001..R7.2-015` (`DONE`): Full Shared Context UI integrated into `9 · Agents` and `pane_tile.rs`.
+- `R7.0-001..020` (`DONE`), `R7.0-021` (`NOT VERIFIED`), `R7.0-022` (`NOT APPLICABLE`)
+- `R7.1-001..021` (`DONE`)
+- `R7.2-001..015` (`DONE`)
+- `R7.3-001..017` (`DONE`), `R7.3-018` (`NOT VERIFIED` native pilot)
 
 ## Next Exact Implementation Step
 
-Execute `R7.3`: Implement bootstrap capability & UDS `0700`/`0600` + `SO_PEERCRED` + `/proc` ancestry pairing + provider setup template generator in `crates/ct-core/src/context/`, add `crates/ct-context-mcp` pure-Rust stdio MCP binary (`context_search`, `context_read`, `context_publish`, conditional `context_pair_info`) backed by real per-workspace SQLite `ContextStore`, write multi-process E2E & crash recovery tests, and update Linux/macOS/Windows packaging scripts.
+Execute `R8.1`: Implement read-only Git repository/worktree identity probe (`git_evidence.rs`), baseline/working-tree SHA-256 snapshot capture & delta/unstable/incomplete detection (`snapshot.rs`), SQLite schema v2 migration (`evidence_snapshot`, `file_claim`), stale review detection on branch/HEAD/file drift (`store_evidence.rs`), advisory file claims (`claim.rs`), and integration tests.

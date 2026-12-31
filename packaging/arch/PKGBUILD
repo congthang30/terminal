@@ -24,12 +24,13 @@ _repo_root="${CT_TERMINAL_ROOT:-$(cd "${startdir}/../.." && pwd)}"
 build() {
   cd "${_repo_root}"
   export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
-  cargo build --release --locked -p ct-app
+  cargo build --release --locked -p ct-app -p ct-context-mcp
 }
 
 package() {
   local target_dir="${CARGO_TARGET_DIR:-${_repo_root}/target}"
   install -Dm755 "${target_dir}/release/ct-app" "${pkgdir}/usr/bin/ct-terminal"
+  install -Dm755 "${target_dir}/release/ct-context-mcp" "${pkgdir}/usr/bin/ct-context-mcp"
   install -Dm644 "${_repo_root}/packaging/linux/com.congthang.ct-terminal.desktop" \
     "${pkgdir}/usr/share/applications/com.congthang.ct-terminal.desktop"
   install -Dm644 "${_repo_root}/assets/icon.png" \

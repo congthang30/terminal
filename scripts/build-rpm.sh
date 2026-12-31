@@ -9,12 +9,13 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/ct-terminal/target}"
 TOPDIR="${RPM_TOPDIR:-$HOME/.cache/ct-terminal/rpmbuild}"
 DIST_DIR="$ROOT_DIR/dist"
 
-echo "==> Building release binary (ct-app v${VERSION})..."
-cargo build --release -p ct-app
+echo "==> Building release binaries (ct-app + ct-context-mcp v${VERSION})..."
+cargo build --release -p ct-app -p ct-context-mcp
 
 BIN_PATH="$TARGET_DIR/release/ct-app"
-if [[ ! -f "$BIN_PATH" ]]; then
-  echo "ERROR: release binary not found at $BIN_PATH" >&2
+MCP_BIN_PATH="$TARGET_DIR/release/ct-context-mcp"
+if [[ ! -f "$BIN_PATH" || ! -f "$MCP_BIN_PATH" ]]; then
+  echo "ERROR: release binaries not found in $TARGET_DIR/release" >&2
   exit 1
 fi
 
@@ -26,6 +27,7 @@ rpmbuild -bb "$ROOT_DIR/packaging/rpm/ct-terminal.spec" \
   --define "_topdir $TOPDIR" \
   --define "app_version $VERSION" \
   --define "bin_path $BIN_PATH" \
+  --define "mcp_bin_path $MCP_BIN_PATH" \
   --define "desktop_path $ROOT_DIR/packaging/linux/com.congthang.ct-terminal.desktop" \
   --define "icon_path $ROOT_DIR/assets/icon.png"
 

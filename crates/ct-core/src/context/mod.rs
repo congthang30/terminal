@@ -1,3 +1,5 @@
+pub mod bootstrap;
+pub mod bootstrap_ipc;
 pub mod changes;
 pub mod cursor;
 pub mod digest;
@@ -7,6 +9,7 @@ pub mod export;
 pub mod identity;
 pub mod maintenance;
 pub mod policy;
+pub mod provider_setup;
 pub mod registry;
 pub mod resolve;
 pub mod safety;
@@ -24,6 +27,13 @@ pub mod store_search_rank;
 pub mod store_threads;
 pub mod worker;
 
+pub use bootstrap::{
+    BOOTSTRAP_NONCE_TTL_MS, BootstrapGrantPayload, BootstrapRegistry, IssueBootstrapInput,
+    IssuedBootstrap, MANUAL_PAIR_WINDOW_TTL_MS, ManualPairFingerprint, TypedLaunchRecord,
+};
+#[cfg(unix)]
+pub use bootstrap_ipc::BootstrapIpcServer;
+pub use bootstrap_ipc::{BootstrapIpcRequest, BootstrapIpcResponse, send_bootstrap_request};
 pub use changes::{ChangeNotice, EntryVersionSummary};
 pub use digest::{CanonicalDigestInput, OperationIdentity, OperationNamespace};
 pub use entry::{
@@ -43,6 +53,7 @@ pub use policy::{
     Actor, ActorKind, ContextClock, DEFAULT_GRANT_TTL_MS, DEFAULT_IDLE_TTL_MS, DUPLICATE_WINDOW_MS,
     GrantBinding, GrantScope, SINGLE_DOC_TTL_MS,
 };
+pub use provider_setup::{ProviderSetupTemplate, generate_provider_templates};
 pub use registry::{RegisteredWorkspace, WorkspaceLookupOutcome, WorkspaceRegistry};
 pub use safety::{check_no_secrets, sanitize_plain_text, validate_safe_rel_path};
 pub use schema::{

@@ -1044,6 +1044,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ct-context-mcp"
+version = "0.1.0"
+dependencies = [
+ "ct-core",
+ "portable-pty",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "ct-core"
 version = "0.1.0"
 dependencies = [
