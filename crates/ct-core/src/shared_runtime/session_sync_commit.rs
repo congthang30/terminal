@@ -46,6 +46,17 @@ pub(crate) fn commit_synced_messages(
         report.record_failure("invalid session or conversation id".into());
         return;
     };
+    match store.conversation_was_deleted(&conv_id) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(err) => {
+            report.record_failure(format!(
+                "{provider} conversation lookup failed: {}",
+                err.message
+            ));
+            return;
+        }
+    }
     let (instance_id, agent_id, resolved_name) = resolve_sync_identity(
         store,
         provider,

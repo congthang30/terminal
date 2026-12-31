@@ -5,6 +5,20 @@ use crate::shared_runtime::events::{AppendRuntimeEvent, EventVisibility};
 use super::types::*;
 
 impl ContextStore {
+    pub(crate) fn conversation_was_deleted(
+        &self,
+        id: &crate::context::ConversationId,
+    ) -> Result<bool, ContextError> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM conversation
+             WHERE workspace_id=?1 AND conversation_id=?2 AND deleted_ms IS NOT NULL)",
+                rusqlite::params![self.workspace_id().as_str(), id.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(crate::context::error::map_sqlite_error)
+    }
+
     pub fn create_conversation(
         &mut self,
         input: CreateConversationInput,
