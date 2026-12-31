@@ -112,6 +112,7 @@ impl SharedStateRuntime {
         let start_time = read_linux_process_start_time(shell_pid);
 
         let Some((ws_id, db_path, tid, author_label)) = workspace_auth else {
+            let pane_key = pane_id.clone();
             let replaced = self.register_unauthenticated_pane(
                 pane_id,
                 next_gen,
@@ -120,7 +121,7 @@ impl SharedStateRuntime {
                 provider,
                 is_isolated_server,
             )?;
-            self.revoke_owned_grants(&replaced)?;
+            self.revoke_pane_grants(&pane_key, &replaced)?;
             return Ok((next_gen, None));
         };
 
@@ -228,7 +229,7 @@ impl SharedStateRuntime {
                 extra_to_revoke.push(g);
             }
         }
-        if let Err(err) = self.revoke_owned_grants(&extra_to_revoke) {
+        if let Err(err) = self.revoke_pane_grants(&pane_id, &extra_to_revoke) {
             tracing::warn!(error = %err, "cross-workspace prior grant revoke failed; rolling back");
             self.compensate_revoke_single(ws_id, db_path, new_gid);
             if let Ok(mut reg) = self.registry.lock() {

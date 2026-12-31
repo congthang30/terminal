@@ -143,7 +143,8 @@ fn m13_01_workspace_a_outage_never_blocks_workspace_b_and_recovers_independently
     );
 
     // 6. Same pane genuinely switching from A to B while A is down MUST roll back B's grant
-    let (gen_move, _) = rt
+    //    AND subsequent retries (both CAS & None) MUST keep failing until A recovers (M14-01)!
+    let (gen_move, gid_move_a) = rt
         .register_managed_pane_cas(
             "shared:pane".into(),
             std::process::id(),
@@ -153,24 +154,94 @@ fn m13_01_workspace_a_outage_never_blocks_workspace_b_and_recovers_independently
             None,
         )
         .expect("bind shared on A");
+    let gid_move_a = gid_move_a.expect("gma");
     rt.shutdown();
     std::fs::rename(&db_a, &bak_a).expect("mv a2");
     std::fs::create_dir(&db_a).expect("block a2");
-    let move_res = rt.register_managed_pane_cas(
-        "shared:pane".into(),
-        std::process::id(),
-        ProviderId::parse("codex").ok(),
-        true,
-        Some((&ws_b, &db_b, &tid_b, "Move B".into())),
-        Some(gen_move.0),
+
+    // Attempt 1 (CAS): rollback
+    assert!(
+        rt.register_managed_pane_cas(
+            "shared:pane".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_b, &db_b, &tid_b, "Move B1".into())),
+            Some(gen_move.0),
+        )
+        .is_err()
+    );
+    assert_eq!(rt.pending_revocation_count(), 1);
+    assert_eq!(active_grants(&rt, &ws_b, &db_b).len(), 1);
+
+    // Attempt 2 (current CAS gen) & Attempt 3 (None) while A is STILL down -> MUST fail & not leak B grant!
+    let cur_gen = rt.pane_generation("shared:pane");
+    assert!(
+        rt.register_managed_pane_cas(
+            "shared:pane".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_b, &db_b, &tid_b, "Move B2".into())),
+            Some(cur_gen),
+        )
+        .is_err(),
+        "retry #2 with current CAS gen must fail while prior A grant is unrevoked"
     );
     assert!(
-        move_res.is_err(),
-        "same pane moving A->B while A cannot revoke prior grant must roll back"
+        rt.register_managed_pane_cas(
+            "shared:pane".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_b, &db_b, &tid_b, "Move B3".into())),
+            None,
+        )
+        .is_err(),
+        "retry #3 with None gen must fail while prior A grant is unrevoked"
     );
+    assert_eq!(rt.pending_revocation_count(), 1);
     assert_eq!(
         active_grants(&rt, &ws_b, &db_b).len(),
         1,
-        "only b:live should remain active in B after rollback"
+        "only b:live may remain active in B while shared:pane retries fail"
     );
+
+    // Independent pane on B STILL registers cleanly during shared:pane's outage!
+    let (_, gid_b_ind) = rt
+        .register_managed_pane_cas(
+            "b:indep".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_b, &db_b, &tid_b, "B Indep".into())),
+            None,
+        )
+        .expect("independent pane on B must succeed");
+    assert!(gid_b_ind.is_some());
+
+    // Restore A -> retry shared:pane on B now succeeds, revokes prior A grant, leaves exactly 1 new grant for shared:pane!
+    std::fs::remove_dir(&db_a).expect("unblock a2");
+    std::fs::rename(&bak_a, &db_a).expect("restore a2");
+    let (_, gid_move_b) = rt
+        .register_managed_pane_cas(
+            "shared:pane".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_b, &db_b, &tid_b, "Move B Ok".into())),
+            Some(rt.pane_generation("shared:pane")),
+        )
+        .expect("shared:pane retry must succeed after A recovers");
+    let gid_move_b = gid_move_b.expect("gmb");
+    assert_eq!(rt.pending_revocation_count(), 0);
+    assert!(
+        !active_grants(&rt, &ws_a, &db_a).contains(&gid_move_a),
+        "prior grant on A must be revoked on successful retry"
+    );
+    assert!(
+        active_grants(&rt, &ws_b, &db_b).contains(&gid_move_b),
+        "new grant for shared:pane on B must be active"
+    );
+    assert_eq!(active_grants(&rt, &ws_b, &db_b).len(), 3);
 }
