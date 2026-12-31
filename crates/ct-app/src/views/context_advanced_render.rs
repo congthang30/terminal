@@ -110,7 +110,9 @@ pub(crate) fn render_advanced_panel(
                     .border_color(theme.border_subtle)
                     .child(ctx_btn(
                         "adv-toggle-mcp",
-                        if mcp_on {
+                        if view.runtime_state.is_mcp_toggling {
+                            "Updating MCP..."
+                        } else if mcp_on {
                             "Disable MCP Adapter"
                         } else {
                             "Enable MCP Adapter"

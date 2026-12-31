@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::SearchInput;
-use ct_core::shared_runtime::sync_workspace_native_sessions_report;
+use ct_core::shared_runtime::{
+    ProjectionConfig, generate_shared_context_projections, sync_workspace_native_sessions_report,
+};
 use gpui::Context;
 
 use crate::views::context_state::{parse_provider_filter, should_trigger_live_refresh};
@@ -242,6 +244,48 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "rename thread callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn generate_projections_async(&mut self, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let root = PathBuf::from(self.workspace_root.clone());
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.shared_runtime);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let cfg = ProjectionConfig::for_workspace_root(&root);
+                    host.run_on_workspace(&ws_id, &path, 1024, move |store| {
+                        generate_shared_context_projections(store, &cfg)
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                match res {
+                    Ok(rep) => {
+                        v.status_notice = Some(format!(
+                            "Generated .ct-context/: {} written, {} unchanged, {} cleaned (rev {}).",
+                            rep.files_written,
+                            rep.files_skipped_unchanged,
+                            rep.files_removed,
+                            rep.workspace_revision
+                        ));
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "projection callback dropped");
             }
         })
         .detach();

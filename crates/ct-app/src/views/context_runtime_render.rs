@@ -4,7 +4,9 @@ use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
 use crate::views::context_render::ctx_btn;
-use crate::views::context_runtime_detail::{render_budget_selector, render_inspector_col};
+use crate::views::context_runtime_detail::{
+    render_agent_selector_row, render_budget_selector, render_inspector_col,
+};
 use crate::views::context_runtime_state::{format_health_summary, format_storage_kb};
 use crate::views::context_view::ContextPanelView;
 
@@ -15,14 +17,31 @@ pub(crate) fn render_conversations_panel(
 ) -> impl IntoElement + use<> {
     div()
         .flex()
+        .flex_col()
         .flex_1()
         .min_w_0()
         .min_h_0()
         .p(px(SPACE_MD))
-        .gap(px(SPACE_MD))
+        .gap(px(SPACE_SM))
         .overflow_hidden()
-        .child(render_conversations_col(view, theme, cx))
-        .child(render_inspector_col(view, theme))
+        .child(render_agent_selector_row(
+            view,
+            "rt-conv-agent",
+            "View as agent:",
+            theme,
+            cx,
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .gap(px(SPACE_MD))
+                .overflow_hidden()
+                .child(render_conversations_col(view, theme, cx))
+                .child(render_inspector_col(view, theme)),
+        )
 }
 
 pub(crate) fn render_inspector_panel(
@@ -31,44 +50,6 @@ pub(crate) fn render_inspector_panel(
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
     let rs = &view.runtime_state;
-    let mut agent_row = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(SPACE_SM))
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_dim)
-                .child("Inspect as agent:"),
-        );
-    if rs.agents.is_empty() {
-        agent_row = agent_row.child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_muted)
-                .child("No registered agent instances yet."),
-        );
-    } else {
-        for agent in &rs.agents {
-            let is_sel = rs.selected_inspect_agent_id.as_ref() == Some(&agent.instance_id);
-            let iid = agent.instance_id.clone();
-            agent_row = agent_row.child(ctx_btn(
-                format!("rt-agent-{}", agent.instance_id.as_str()),
-                format!("{} ({})", agent.display_name, agent.provider_id.as_str()),
-                is_sel,
-                theme,
-                cx.listener(move |this, _, _, cx| {
-                    this.runtime_state.selected_inspect_agent_id = Some(iid.clone());
-                    this.runtime_state.compiled_preview = None;
-                    this.runtime_state.selected_messages.clear();
-                    this.refresh_runtime_panel_async(cx);
-                    cx.notify();
-                }),
-            ));
-        }
-    }
-
     let controls = div()
         .flex()
         .flex_wrap()
@@ -93,7 +74,13 @@ pub(crate) fn render_inspector_panel(
         .p(px(SPACE_MD))
         .gap(px(SPACE_SM))
         .overflow_hidden()
-        .child(agent_row)
+        .child(render_agent_selector_row(
+            view,
+            "rt-agent",
+            "Inspect as agent:",
+            theme,
+            cx,
+        ))
         .child(controls)
         .child(render_inspector_col(view, theme))
 }
@@ -186,18 +173,29 @@ fn render_conversations_col(
         .gap(px(4.0))
         .overflow_y_scroll();
 
-    if rs.conversations.is_empty() {
+    if rs.selected_inspect_agent_id.is_none() {
+        let msg = if rs.agents.is_empty() {
+            "No registered agent instances yet. Open Agy, Codex, or Claude to sync."
+        } else {
+            "Select an agent instance above to view its authorized conversations."
+        };
         list = list.child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child("No captured conversations yet. Open Agy, Codex, or Claude to sync."),
+                .child(msg),
+        );
+    } else if rs.conversations.is_empty() {
+        list = list.child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_dim)
+                .child("No authorized conversations for this agent instance yet."),
         );
     } else {
         for c in &rs.conversations {
             let is_sel = rs.selected_conversation_id.as_ref() == Some(&c.conversation_id);
             let cid = c.conversation_id.clone();
-            let owner = c.owner_instance_id.clone();
             list = list.child(
                 div()
                     .id(format!("rt-conv-{}", c.conversation_id.as_str()))
@@ -218,7 +216,7 @@ fn render_conversations_col(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            this.load_conversation_messages_async(cid.clone(), owner.clone(), cx);
+                            this.load_conversation_messages_async(cid.clone(), cx);
                         }),
                     )
                     .child(

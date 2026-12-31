@@ -1,23 +1,28 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::context::{AgentInstanceId, ContextClock, ConversationId};
 use ct_core::shared_runtime::{
-    ConversationListFilter, ProjectionConfig, ReadConversationInput, ResolveContextRequest,
-    compile_context_package, generate_shared_context_projections,
+    ConversationListFilter, ReadConversationInput, ResolveContextRequest, compile_context_package,
 };
 use gpui::Context;
 
 use crate::views::context_view::ContextPanelView;
 
 impl ContextPanelView {
+    pub fn select_runtime_agent(&mut self, agent_id: AgentInstanceId, cx: &mut Context<Self>) {
+        self.runtime_state.select_agent(agent_id);
+        self.refresh_runtime_panel_async(cx);
+        cx.notify();
+    }
+
     pub fn refresh_runtime_panel_async(&mut self, cx: &mut Context<Self>) {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
         self.runtime_state.is_loading = true;
         let epoch = self.workspace_epoch;
-        let preferred_reader = self.runtime_state.selected_inspect_agent_id.clone();
+        let rseq = self.runtime_state.next_refresh_seq();
+        let selected_reader = self.runtime_state.selected_inspect_agent_id.clone();
         let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -29,10 +34,9 @@ impl ContextPanelView {
                     let (agents, convs, conflicts) = host
                         .run_on_workspace(&ws_id, &path, 1024, move |store| {
                             let agents = store.list_agent_instances()?;
-                            let reader = preferred_reader
-                                .filter(|id| agents.iter().any(|a| &a.instance_id == id))
-                                .or_else(|| agents.first().map(|a| a.instance_id.clone()));
-                            let convs = if let Some(reader_id) = reader {
+                            let valid_reader = selected_reader
+                                .filter(|id| agents.iter().any(|a| &a.instance_id == id));
+                            let convs = if let Some(reader_id) = valid_reader {
                                 store.list_authorized_conversations(ConversationListFilter {
                                     requesting_instance_id: reader_id,
                                     provider_id: None,
@@ -55,12 +59,18 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || !v.runtime_state.should_apply_refresh(rseq) {
                     return;
                 }
                 v.runtime_state.is_loading = false;
                 match res {
                     Ok((health, agents, convs, conflicts)) => {
+                        if let Some(ref sel) = v.runtime_state.selected_inspect_agent_id
+                            && !agents.iter().any(|a| &a.instance_id == sel)
+                        {
+                            v.runtime_state.selected_inspect_agent_id = None;
+                            v.runtime_state.invalidate_async_views();
+                        }
                         v.runtime_state.health = Some(health);
                         v.runtime_state.agents = agents;
                         v.runtime_state.conversations = convs;
@@ -79,21 +89,20 @@ impl ContextPanelView {
     pub fn load_conversation_messages_async(
         &mut self,
         conv_id: ConversationId,
-        owner_id: AgentInstanceId,
         cx: &mut Context<Self>,
     ) {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
-        self.runtime_state.conversation_seq = self.runtime_state.conversation_seq.wrapping_add(1);
-        let cseq = self.runtime_state.conversation_seq;
+        let Some(reader_id) = self.runtime_state.selected_inspect_agent_id.clone() else {
+            self.error_notice =
+                Some("Select an agent instance above before reading a conversation.".into());
+            cx.notify();
+            return;
+        };
+        let cseq = self.runtime_state.next_conversation_seq();
         self.runtime_state.selected_conversation_id = Some(conv_id.clone());
         self.runtime_state.selected_messages.clear();
-        let reader_id = self
-            .runtime_state
-            .selected_inspect_agent_id
-            .clone()
-            .unwrap_or(owner_id);
         let expected_conv = conv_id.clone();
         let epoch = self.workspace_epoch;
         let host = Arc::clone(&self.shared_runtime);
@@ -114,8 +123,9 @@ impl ContextPanelView {
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
                 if v.workspace_epoch != epoch
-                    || v.runtime_state.conversation_seq != cseq
-                    || v.runtime_state.selected_conversation_id.as_ref() != Some(&expected_conv)
+                    || !v
+                        .runtime_state
+                        .should_apply_conversation(cseq, &expected_conv)
                 {
                     return;
                 }
@@ -156,8 +166,7 @@ impl ContextPanelView {
                 }
                 match res {
                     Ok(_) => {
-                        v.runtime_state.selected_conversation_id = None;
-                        v.runtime_state.selected_messages.clear();
+                        v.runtime_state.invalidate_async_views();
                         v.status_notice = Some("Conversation deleted and purged from FTS.".into());
                         v.refresh_runtime_panel_async(cx);
                     }
@@ -172,51 +181,26 @@ impl ContextPanelView {
     }
 
     pub fn toggle_mcp_adapter_mode(&mut self, cx: &mut Context<Self>) {
-        let next = !self.runtime_state.mcp_enabled;
-        let res = match (&self.workspace_id, &self.db_path) {
-            (Some(ws_id), Some(db_path)) => {
-                self.shared_runtime
-                    .set_workspace_mcp_enabled(ws_id, Some(db_path), next)
-            }
-            _ => self.shared_runtime.set_mcp_enabled(next),
-        };
-        match res {
-            Ok(()) => {
-                self.runtime_state.mcp_enabled = next;
-                if !next {
-                    self.pending_pairs.clear();
-                    self.live_connections.clear();
-                    self.pairing_window_open = false;
-                }
-                self.notify_saved_state(cx);
-                self.status_notice = Some(if next {
-                    "MCP adapter enabled for this workspace.".into()
-                } else {
-                    "MCP adapter disabled and workspace grants revoked (Runtime stays active)."
-                        .into()
-                });
-                self.refresh_runtime_panel_async(cx);
-            }
-            Err(err) => self.error_notice = Some(err.to_string()),
-        }
-        cx.notify();
-    }
-
-    pub fn generate_projections_async(&mut self, cx: &mut Context<Self>) {
-        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+        if self.runtime_state.is_mcp_toggling {
             return;
-        };
-        let root = PathBuf::from(self.workspace_root.clone());
+        }
+        let next = !self.runtime_state.mcp_enabled;
+        self.runtime_state.is_mcp_toggling = true;
         let epoch = self.workspace_epoch;
+        let ws_id = self.workspace_id.clone();
+        let db_path = self.db_path.clone();
         let host = Arc::clone(&self.shared_runtime);
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let cfg = ProjectionConfig::for_workspace_root(&root);
-                    host.run_on_workspace(&ws_id, &path, 1024, move |store| {
-                        generate_shared_context_projections(store, &cfg)
-                    })
+                    match (ws_id.as_ref(), db_path.as_ref()) {
+                        (Some(ws), Some(path)) => {
+                            host.set_workspace_mcp_enabled(ws, Some(path), next)
+                        }
+                        _ => host.set_mcp_enabled(next),
+                    }
                     .map_err(|e| e.to_string())
                 })
                 .await;
@@ -224,21 +208,29 @@ impl ContextPanelView {
                 if v.workspace_epoch != epoch {
                     return;
                 }
+                v.runtime_state.is_mcp_toggling = false;
                 match res {
-                    Ok(rep) => {
-                        v.status_notice = Some(format!(
-                            "Generated .ct-context/: {} written, {} unchanged, {} cleaned (rev {}).",
-                            rep.files_written,
-                            rep.files_skipped_unchanged,
-                            rep.files_removed,
-                            rep.workspace_revision
-                        ));
+                    Ok(()) => {
+                        v.runtime_state.mcp_enabled = next;
+                        if !next {
+                            v.pending_pairs.clear();
+                            v.live_connections.clear();
+                            v.pairing_window_open = false;
+                        }
+                        v.notify_saved_state(cx);
+                        v.status_notice = Some(if next {
+                            "MCP adapter enabled for this workspace.".into()
+                        } else {
+                            "MCP adapter disabled and workspace grants revoked (Runtime stays active)."
+                                .into()
+                        });
+                        v.refresh_runtime_panel_async(cx);
                     }
-                    Err(msg) => v.error_notice = Some(msg),
+                    Err(err_msg) => v.error_notice = Some(err_msg),
                 }
                 cx.notify();
             }) {
-                tracing::debug!(error = %err, "projection callback dropped");
+                tracing::debug!(error = %err, "mcp toggle callback dropped");
             }
         })
         .detach();
@@ -264,6 +256,7 @@ impl ContextPanelView {
             }
         };
         let epoch = self.workspace_epoch;
+        let iseq = self.runtime_state.next_inspector_seq();
         let host = Arc::clone(&self.shared_runtime);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -282,7 +275,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || !v.runtime_state.should_apply_inspector(iseq) {
                     return;
                 }
                 match res {

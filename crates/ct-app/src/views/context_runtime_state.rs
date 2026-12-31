@@ -18,8 +18,11 @@ pub struct RuntimePanelState {
     pub last_sync_ms: Option<i64>,
     pub last_sync_error: Option<String>,
     pub last_synced_count: usize,
+    pub runtime_refresh_seq: u64,
     pub conversation_seq: u64,
+    pub inspector_seq: u64,
     pub mcp_enabled: bool,
+    pub is_mcp_toggling: bool,
     pub is_loading: bool,
 }
 
@@ -38,10 +41,56 @@ impl Default for RuntimePanelState {
             last_sync_ms: None,
             last_sync_error: None,
             last_synced_count: 0,
+            runtime_refresh_seq: 0,
             conversation_seq: 0,
+            inspector_seq: 0,
             mcp_enabled: false,
+            is_mcp_toggling: false,
             is_loading: false,
         }
+    }
+}
+
+impl RuntimePanelState {
+    pub fn select_agent(&mut self, agent_id: AgentInstanceId) {
+        self.selected_inspect_agent_id = Some(agent_id);
+        self.invalidate_async_views();
+    }
+
+    pub fn invalidate_async_views(&mut self) {
+        self.runtime_refresh_seq = self.runtime_refresh_seq.wrapping_add(1);
+        self.conversation_seq = self.conversation_seq.wrapping_add(1);
+        self.inspector_seq = self.inspector_seq.wrapping_add(1);
+        self.selected_conversation_id = None;
+        self.selected_messages.clear();
+        self.compiled_preview = None;
+    }
+
+    pub fn next_refresh_seq(&mut self) -> u64 {
+        self.runtime_refresh_seq = self.runtime_refresh_seq.wrapping_add(1);
+        self.runtime_refresh_seq
+    }
+
+    pub fn next_conversation_seq(&mut self) -> u64 {
+        self.conversation_seq = self.conversation_seq.wrapping_add(1);
+        self.conversation_seq
+    }
+
+    pub fn next_inspector_seq(&mut self) -> u64 {
+        self.inspector_seq = self.inspector_seq.wrapping_add(1);
+        self.inspector_seq
+    }
+
+    pub fn should_apply_refresh(&self, seq: u64) -> bool {
+        self.runtime_refresh_seq == seq
+    }
+
+    pub fn should_apply_conversation(&self, seq: u64, conv_id: &ConversationId) -> bool {
+        self.conversation_seq == seq && self.selected_conversation_id.as_ref() == Some(conv_id)
+    }
+
+    pub fn should_apply_inspector(&self, seq: u64) -> bool {
+        self.inspector_seq == seq
     }
 }
 
@@ -109,5 +158,31 @@ mod tests {
         assert!(line.contains("MCP OFF"));
         assert!(line.contains("25 FTS msgs"));
         assert_eq!(format_storage_kb(2048), "2 KiB");
+    }
+
+    #[test]
+    fn switching_agent_invalidates_inflight_async_seqs_and_clears_selection() {
+        let mut st = RuntimePanelState::default();
+        let ag1 = AgentInstanceId::parse("ag_one").unwrap_or_else(|_| unreachable!());
+        let ag2 = AgentInstanceId::parse("ag_two").unwrap_or_else(|_| unreachable!());
+        let conv = ConversationId::parse("conv_one").unwrap_or_else(|_| unreachable!());
+
+        st.select_agent(ag1.clone());
+        let r1 = st.next_refresh_seq();
+        let c1 = st.next_conversation_seq();
+        let i1 = st.next_inspector_seq();
+        st.selected_conversation_id = Some(conv.clone());
+        assert!(st.should_apply_refresh(r1));
+        assert!(st.should_apply_conversation(c1, &conv));
+        assert!(st.should_apply_inspector(i1));
+
+        st.select_agent(ag2.clone());
+        assert_eq!(st.selected_inspect_agent_id.as_ref(), Some(&ag2));
+        assert!(st.selected_conversation_id.is_none());
+        assert!(st.selected_messages.is_empty());
+        assert!(st.compiled_preview.is_none());
+        assert!(!st.should_apply_refresh(r1));
+        assert!(!st.should_apply_conversation(c1, &conv));
+        assert!(!st.should_apply_inspector(i1));
     }
 }
