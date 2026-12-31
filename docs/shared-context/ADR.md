@@ -50,3 +50,15 @@ Bảng nêu vấn đề thực tế, hậu quả nếu bỏ, đường đơn gi�
 |Batch thay đổi nhiều entity|Revision cấp workspace theo commit, notice có ordinal. Không ép unique entry revision|Nếu tỷ lệ stale cursor vượt ngân sách UX|
 |Head đã cũ|Giữ lịch sử, chỉ dùng head valid và có quyền. Không resurrect v1|Nếu cần workflow draft và promotion riêng|
 |Scope đã vào model|Tách UI selection và quyền, yêu cầu conversation sạch khi đổi phạm vi nhạy cảm|Host chứng minh reset context hoàn toàn|
+
+
+---
+
+## ADR-R10.1 — Production `SharedContextHost`, Single-Claim Managed Ancestry Bind & Scoped Collab Tools (2026-12-31)
+
+- **Context:** Sau review độc lập baseline `3ad0645`, `ct-context-mcp` mặc định bị `UNBOUND` do `ct-app` chưa chạy `BootstrapIpcServer` và `launch_agent_pane` chưa đăng ký pane; đồng thời handoff tasks (R8.2) và advisory file claims (R8.1) chưa có đường gọi production từ MCP agent.
+- **Decision:**
+  1. Tách coordinator production `SharedContextHost` vào `ct-core` (dùng chung trực tiếp giữa `ct-app` và production-path E2E tests — không tạo runtime giả song song). IPC socket khởi chạy lazy chỉ khi bật Shared Context hoặc mở Pairing Window và tự dọn khi tắt/thoát.
+  2. `TryManagedBind` chỉ chấp nhận descendant đã được user ủy quyền trước trên pane với xác minh `SO_PEERCRED` + Linux `/proc/<pid>/stat` start time (fail-closed nếu thiếu start time, single-claim per pane, fail-closed với shared-server `agy`), và thu hồi SQLite grant ngay khi đóng pane (`HomeView::on_pane_closed`).
+  3. Bổ sung đúng 3 MCP tools tối thiểu (`context_task_list`, `context_task_update`, `context_claim`) gắn kiểm tra `verify_actor_thread_scope_tx` (chặn single-doc & read-only writes) trong `BEGIN IMMEDIATE`.
+- **Consequences:** Không cần daemon độc lập; zero-flag `ct-context-mcp` hoạt động end-to-end cho cả Managed Launch và Manual Pairing (kể cả khi CLI khởi động trước khi bật Shared Context) mà vẫn fail-closed tuyệt đối.

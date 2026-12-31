@@ -1,34 +1,26 @@
-# CT-Terminal Shared Context — Final Independent Review
+# CT-Terminal Shared Context — Final Architecture & Delivery Review (R7.0 → R10.1)
 
 **Date:** 2026-12-31  
-**Roadmap Scope Reviewed:** `R7.0 → R10`  
-**Final Verdict:** **`CONDITIONAL GO`** (Production Core, UI, Local SQLite Multi-Process MCP Adapter, Git Evidence, Task Handoff, Guarded Ingest Framework, FTS5 Vietnamese Search & Template Summaries are **PASS** with **0 P0 / 0 P1** open defects; Live Native Interactive AI CLI Pilots & macOS/Windows Runtime Packaging remain honestly **`NOT VERIFIED`**).
+**Final Code Commit:** `496c594`  
+**Verdict:** **`CONDITIONAL GO`** — Release Gates 1–4 **PASS**; Release Gate 5 (Native Interactive AI CLI Pilots with external accounts/quota) **`NOT VERIFIED`** pending explicit owner authorization.
 
----
+## Summary of R10.1 Closure
 
-## 1. Multi-Role Review Summary
+R10.1 closed every confirmed production integration gap from the independent audit of baseline `3ad0645`:
+- **`P0-01` (Bare `ct-context-mcp` `UNBOUND`):** Production `SharedContextHost` + lazy `BootstrapIpcServer` wired into `CtTerminalApp`, workspace-unique Managed Launch (`agy --no-server`) with single-claim `TryManagedBind`, and zero-flag default `bootstrap.sock` discovery + Manual Pairing fallback.
+- **`P0-02` (Unlinked Grant UI):** `9 · Agents → Shared Context → Access` now binds real live `ConnectionId`s (via Pending Connections fingerprint approval) and real managed pane `shell_pid`s, and revokes grants in both SQLite and live IPC (including automatically on pane close).
+- **`P1-01` (`--ingest-hook` didn't persist):** `hook_cli.rs` now persists atomically to SQLite via `commit_hook_candidate` with DB-side conversation-key enforcement, `Busy` retries, and exact exit codes (`0/1/2/3/4/5`).
+- **`P1-02` (Incomplete Handoff Lifecycle):** Added `resume_task`, `block_task_as`, `reject_task`, `result_entry_id` existence validation, and scoped MCP tools `context_task_list` / `context_task_update`.
+- **`P1-03` (Optimistic Enable/Disable):** Serialized Enable/Disable through `SharedContextHost`, never mutating `is_enabled` or reporting revoked before SQLite commit, with split `workspace_epoch`/`refresh_seq`/`preview_seq`.
+- **`P1-04` (Cross-Workspace Draft Leakage):** Full `clear_all_workspace_drafts_and_state()` across all 7 input fields & state, plus workspace-tagged `on_context_changed` and synchronous `SavedContextState` snapshot on switch.
+- **`P1-05` (Unwired File Claims):** Exposed scoped `context_claim` MCP tool (`advisory_only: true`) and UI Claims section in `Access` with aligned `worktree_key = workspace_id`.
+- **`P1-06` (Missing Manual Pairing UI):** Built full Pairing Window, Pending Connections fingerprint confirmation (`Approve Thread` / `Approve 1-Doc` / `Reject`), and Provider Setup copyable commands (dynamically resolving sibling `ct-context-mcp`).
+- **`P2-01` (Timeline Pagination & Scroll):** Added keyset `Load More...` (double-click safe via `next_cursor.take()` + `applied_search_query`), `Clear`, `Show Archived`, `.overflow_y_scroll()`, single-snapshot `export_thread_markdown`, and 2s revision-based live sync.
 
-| Role | Scope Audited | P0 Open | P1 Open | Key Verification Result |
-| --- | --- | --- | --- | --- |
-| **Rust Correctness & `unsafe`** | `ct-core`, `platform_ipc.rs`, `worker.rs`, `ct-context-mcp` | **0** | **0** | All `unsafe` isolated in `pty/platform*.rs` with `// SAFETY:`; `read_inherited_pipe_fd` is `unsafe fn` + `fstat(S_ISFIFO)`; `ContextWorker::shutdown` deadlock eliminated; zero warnings under `-D warnings`. |
-| **Architecture** | Workspace crates, dependency surface, file size (`<= 300` lines) | **0** | **0** | Zero Tokio/rmcp/daemon/HTTP/vector DB bloat; SQLite is Single Source of Truth; `ct-context-mcp` is `4.3 MiB` pure Rust; 100% of `.rs` files strictly `<= 300` lines. |
-| **Security & Privacy** | Auth, ACLs, secret scanner, paths, FFI, Git diff, PTY isolation | **0** | **0** | All 14 audit findings (2 P0 + 12 P1 + P2 UUID key fix) resolved and covered by `context_audit_regressions.rs`; zero PTY injection; DB unopened when disabled; Agy Level 3 fail-closed `UNSUPPORTED`. |
-| **SQLite Concurrency & Durability** | Schema v1→v4, triggers, WAL, backup/restore, CAS, FTS5 | **0** | **0** | Bundled SQLite `>= 3.51.3` (WAL-reset fix); atomic backup/restore with epoch rotation & schema version check; 20 concurrent writers (`327 ms`, 0 failures); tombstone delete immediately purges body, metadata, FTS5 row, and summary cache. |
-| **MCP Protocol Compliance** | `crates/ct-context-mcp` vs `docs/shared-context/MCP-CONTRACT.md` | **0** | **0** | Exact 3 data tools + conditional `context_pair_info`; `inputSchema` + `outputSchema`; compact 63-char MAC cursors (`<= 256` limit) bound to filters/epochs; `single_doc` multi-page pagination; `-32002` pre-init & 64 KiB frame cap. |
-| **GPUI Performance & UX** | `crates/ct-app/src/views/context*.rs`, `pane_tile.rs` | **0** | **0** | Zero SQLite I/O on `render()` thread; generation-guarded off-UI tasks; Enable/Disable race fixed; disabled by default; IME & terminal shortcuts preserved. |
+## Evidence Artifacts
 
----
-
-## 2. Why `CONDITIONAL GO` (Instead of Unconditional `GO`)
-
-1. **Native Interactive AI CLI Pilots (`NOT VERIFIED`):** Live end-to-end runs against external paid provider accounts (`codex 0.179.0`, `agy 1.6.6`, `claude 2.1.348`, `gemini 0.66.0`) were intentionally not executed without explicit per-account quota authorization. Level 3 Auto Publish therefore stays **disabled by default** (and **`UNSUPPORTED`** for `agy`).
-2. **Non-Linux Platforms (`NOT VERIFIED`):** Linux tarball and Fedora RPM were built and verified at runtime; macOS and Windows packaging scripts were updated and source-reviewed only.
-3. **Interactive Wayland Visual/UX Checks (`NEEDS HUMAN VERIFICATION`):** Live desktop rendering, scroll feel, and Vietnamese `ibus-unikey` Telex interaction in `9 · Agents → Shared Context` should be visually inspected by the owner.
-
----
-
-## 3. Recommended Next Steps for Owner Review
-
-1. Launch `ct-terminal` on Wayland/X11, open `9 · Agents → Shared Context`, enable a disposable workspace, and verify Manual Share, Threads, Timeline, Vietnamese FTS5 search, Git Snapshot, Agent Inbox, and L1 Summary interactively.
-2. When ready to authorize native CLI pilot testing, configure one CLI at a time using [`PROVIDER-SETUP.md`](PROVIDER-SETUP.md) and run the disposable harness `spikes/context/harness/native_pilot_dryrun.sh`.
-3. Address the non-blocking P2 polish items tracked in [`SECURITY-REVIEW.md`](SECURITY-REVIEW.md#L39-L44) (in-app `BootstrapIpcServer` host wiring, scrollable GPUI lists, multi-page Markdown export) in the next maintenance release.
+- Audit & Corrective Backlog: [`R10.1-AUDIT.md`](R10.1-AUDIT.md), [`R10.1-TASKS.md`](R10.1-TASKS.md)
+- Production-Path E2E Report (Scenarios A–L): [`R10.1-E2E-REPORT.md`](R10.1-E2E-REPORT.md)
+- Release Gates & 7-Role Review Remediation: [`R10.1-RELEASE-GATE.md`](R10.1-RELEASE-GATE.md)
+- User & Provider Guides: [`USER-GUIDE.md`](USER-GUIDE.md), [`PROVIDER-SETUP.md`](PROVIDER-SETUP.md)
+- Test & Security Reports: [`TEST-REPORT.md`](TEST-REPORT.md), [`SECURITY-REVIEW.md`](SECURITY-REVIEW.md)

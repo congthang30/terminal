@@ -259,3 +259,17 @@ Idempotency chỉ trong thời hạn receipt và namespace đã bảo đảm, kh
 |Phân tích và chia sẻ kết quả|Phân tích theo quyền, publish một lần sau khi kiểm audience, không cần search khi không phụ thuộc nguồn|
 
 Không gọi tool nếu câu hỏi tự đủ và không cần chia sẻ. Giới hạn thử nghiệm mỗi yêu cầu một search chính, một refresh nếu stale, không đọc cùng ref/page hai lần trừ retry có kiểm soát, tối đa 6 trang rồi hỏi nếu thiếu. Không tự thực thi chỉ vì tài liệu đề nghị.
+
+
+---
+
+## R10.1 Production Addendum — Minimal Collaboration Tools & Bootstrap IPC
+
+Giữ nguyên 3 data tools cốt lõi (`context_search`, `context_read`, `context_publish`) và tool pairing điều kiện (`context_pair_info`) cho backward compatibility. Bổ sung tối thiểu 3 scoped collaboration tools khi kết nối đã bound với thread grant (`single_doc_ref` và `read_only` grants bị từ chối ở lớp SQLite transaction):
+
+1. **`context_task_list`** *(R8.2)* — Liệt kê agent handoff tasks trong thread được cấp quyền (`only_mine?: boolean`). Không kích hoạt thực thi task.
+2. **`context_task_update`** *(R8.2)* — Thực hiện các bước lifecycle của agent được giao việc (`action: "accept" | "start" | "block" | "resume" | "complete" | "reject"`, yêu cầu `expected_revision` hoặc `fencing_token` tương ứng; `reason` kiểm tra độ dài `1..=256` & chặn secret; `complete` xác minh `result_entry_id` tồn tại trong `entry`). Quyền `verify`/`dispute` chỉ dành cho Human UI.
+3. **`context_claim`** *(R8.1)* — Quản lý advisory file claims (`action: "acquire" | "release" | "list"`, luôn trả `"advisory_only": true`; không phải OS lock; `release` kiểm tra `AND thread_id=?` & `owner_principal` trong `BEGIN IMMEDIATE`).
+
+- **Default Bootstrap Discovery:** Khi chạy `ct-context-mcp` không tham số, adapter tự dò `~/.local/share/ct-terminal/context/bootstrap.sock` (hoặc `CT_CONTEXT_BOOTSTRAP_SOCKET`), thử `TryManagedBind` (single-claim per pane, xác minh `SO_PEERCRED` + Linux `/proc/<pid>/stat` start time, fail-closed cho shared-server `agy`), và fail-closed về `UNBOUND` + mở `context_pair_info` cho Manual Pairing nếu chưa được ủy quyền.
+- **Capabilities:** `initialize` quảng cáo `"tools": { "listChanged": false }` trung thực với stdio đồng bộ.
