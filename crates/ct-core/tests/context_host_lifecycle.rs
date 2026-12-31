@@ -1,9 +1,10 @@
 #![allow(clippy::expect_used, reason = "integration test assertions")]
 
 use ct_core::context::{
-    Actor, ContextStore, EntryKind, OperationIdentity, ProviderId, PublishInput,
-    SharedStateRuntime, StoreConfig, WorkspaceId,
+    Actor, ContextStore, EntryKind, OperationIdentity, ProviderId, PublishInput, StoreConfig,
+    WorkspaceId,
 };
+use ct_core::shared_runtime::SharedStateRuntime;
 
 #[test]
 fn host_ipc_starts_lazily_recovers_stale_socket_and_stops_on_disable() {
