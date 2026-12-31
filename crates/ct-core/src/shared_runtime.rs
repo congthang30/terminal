@@ -65,8 +65,9 @@ pub use resolver::{
 };
 pub use session_ops::{ForkSessionInput, SessionVerificationEvidence};
 pub use session_sync::{
-    NativeSyncReport, sync_workspace_native_sessions, sync_workspace_native_sessions_in,
-    sync_workspace_native_sessions_report, sync_workspace_native_sessions_report_in,
+    NativeSyncReport, NativeSyncStatus, sync_workspace_native_sessions,
+    sync_workspace_native_sessions_in, sync_workspace_native_sessions_report,
+    sync_workspace_native_sessions_report_in,
 };
 pub use sessions::{
     NativeIdentityStatus, ResumeSessionInput, RuntimeSessionRecord, StartSessionInput,

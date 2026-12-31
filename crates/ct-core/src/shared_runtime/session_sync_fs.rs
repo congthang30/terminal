@@ -32,14 +32,14 @@ pub(crate) fn file_mtime_ms(path: &Path, fallback_ms: i64) -> i64 {
         .min(fallback_ms)
 }
 
-pub(crate) fn read_tail_utf8(path: &Path, max_bytes: u64) -> Option<String> {
-    let mut file = File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
+pub(crate) fn read_tail_utf8(path: &Path, max_bytes: u64) -> Result<String, std::io::Error> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
     let start = len.saturating_sub(max_bytes);
-    file.seek(SeekFrom::Start(start)).ok()?;
+    file.seek(SeekFrom::Start(start))?;
     let mut buf = Vec::new();
-    file.read_to_end(&mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf).into_owned())
+    file.read_to_end(&mut buf)?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
 pub(crate) fn collect_jsonl(
@@ -108,4 +108,86 @@ pub(crate) fn codex_file_has_cwd(path: &Path, norm_root: &str, raw_root: &str) -
         }
     }
     false
+}
+
+pub(crate) fn find_latest_jsonl(dir: &Path) -> Result<Option<PathBuf>, std::io::Error> {
+    let mut latest: Option<(PathBuf, SystemTime)> = None;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        if latest.as_ref().is_none_or(|(_, cur)| mtime > *cur) {
+            latest = Some((p, mtime));
+        }
+    }
+    Ok(latest.map(|(p, _)| p))
+}
+
+pub(crate) fn query_agy_matched_conversations(
+    db_path: &Path,
+    uri_norm: &str,
+    uri_raw: &str,
+    max_convs: usize,
+) -> (Vec<String>, Vec<String>) {
+    use rusqlite::{Connection, OpenFlags};
+    let mut matched = Vec::new();
+    let mut errors = Vec::new();
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = match Connection::open_with_flags(db_path, flags) {
+        Ok(c) => c,
+        Err(err) => {
+            errors.push(format!("agy summaries db open failed: {err}"));
+            return (matched, errors);
+        }
+    };
+    let mut stmt = match conn.prepare(
+        "SELECT conversation_id,workspace_uris FROM conversation_summaries
+         ORDER BY last_modified_time DESC LIMIT 40",
+    ) {
+        Ok(s) => s,
+        Err(err) => {
+            errors.push(format!("agy summaries db prepare failed: {err}"));
+            return (matched, errors);
+        }
+    };
+    let rows = match stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+        Ok(r) => r,
+        Err(err) => {
+            errors.push(format!("agy summaries db query failed: {err}"));
+            return (matched, errors);
+        }
+    };
+    for row in rows {
+        let (conv_id, uris_json) = match row {
+            Ok(pair) => pair,
+            Err(err) => {
+                errors.push(format!("agy summaries row read failed: {err}"));
+                continue;
+            }
+        };
+        let uris: Vec<String> = match serde_json::from_str(&uris_json) {
+            Ok(list) => list,
+            Err(_) => {
+                errors.push("agy summaries malformed workspace_uris json".into());
+                continue;
+            }
+        };
+        if uris
+            .iter()
+            .any(|u| normalize_dir_str(u) == uri_norm || normalize_dir_str(u) == uri_raw)
+        {
+            matched.push(conv_id);
+            if matched.len() >= max_convs {
+                break;
+            }
+        }
+    }
+    (matched, errors)
 }
