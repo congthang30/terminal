@@ -50,6 +50,7 @@ impl HomeView {
                 watermark: item.watermark,
                 cwd: item.cwd,
                 startup_cmd: item.startup_cmd,
+                pinned_thread_label: None,
                 terminal: term,
             });
             ratios.push(item.ratio);
@@ -80,6 +81,7 @@ impl HomeView {
             watermark: spec.watermark,
             cwd,
             startup_cmd: spec.startup_cmd,
+            pinned_thread_label: None,
             terminal: term,
         });
         self.pane_ratios = append_pane_ratio(&self.pane_ratios);

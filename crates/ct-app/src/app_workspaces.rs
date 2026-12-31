@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use ct_core::config::{
     load_workspace_session, save_workspace_session_only, workspace_session_slug,
 };
-use ct_core::config_types::{AppConfig, SessionState, WorkspaceProfileConfig};
+use ct_core::config_types::{AppConfig, SavedContextState, SessionState, WorkspaceProfileConfig};
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Window, prelude::*};
 
@@ -31,6 +31,7 @@ pub struct WorkspaceRuntime {
     pub git_view: Entity<GitView>,
     pub tasks_view: Entity<TasksView>,
     pub review_view: Entity<ReviewView>,
+    pub shared_context: Option<SavedContextState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,20 +42,20 @@ pub(crate) enum WorkspaceSwitchDecision {
 }
 
 pub(crate) fn plan_workspace_switch(
-    current_name: &str,
-    current_root: &str,
-    target_name: &str,
-    target_root: &str,
+    cur: (&str, &str),
+    target: (&str, &str),
     has_cached: impl FnOnce(&str) -> bool,
 ) -> WorkspaceSwitchDecision {
-    let outgoing_key = workspace_session_slug(current_name, current_root);
-    let incoming_key = workspace_session_slug(target_name, target_root);
-    if outgoing_key == incoming_key {
+    let (out_k, in_k) = (
+        workspace_session_slug(cur.0, cur.1),
+        workspace_session_slug(target.0, target.1),
+    );
+    if out_k == in_k {
         WorkspaceSwitchDecision::AlreadyActive
-    } else if has_cached(&incoming_key) {
-        WorkspaceSwitchDecision::RestoreCached(outgoing_key, incoming_key)
+    } else if has_cached(&in_k) {
+        WorkspaceSwitchDecision::RestoreCached(out_k, in_k)
     } else {
-        WorkspaceSwitchDecision::LoadFresh(outgoing_key)
+        WorkspaceSwitchDecision::LoadFresh(out_k)
     }
 }
 
@@ -72,17 +73,13 @@ pub(crate) fn build_workspace_runtime(
         .unwrap_or(config.font_size)
         .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
     let (profile_name, workspace_root) = (session.active_workspace, session.workspace_root);
-    let (preset, split_ratio, focused) = (
-        LayoutPreset::parse(&session.layout_preset),
-        session.main_split_ratio,
-        session.focused_pane_id,
-    );
+    let preset = LayoutPreset::parse(&session.layout_preset);
     let home_view = cx.new(|cx| {
         HomeView::new(
             session.panes,
             preset,
-            split_ratio,
-            Some(focused),
+            session.main_split_ratio,
+            Some(session.focused_pane_id),
             font_size,
             workspace_root.clone(),
             config.shortcuts.clone(),
@@ -116,19 +113,22 @@ pub(crate) fn build_workspace_runtime(
         Arc::clone(session_dirty),
         cx,
     );
-    let runtime = WorkspaceRuntime {
-        profile_name,
-        workspace_root,
-        theme_id,
-        font_size,
-        home_view,
-        terminal_view,
-        files_view,
-        git_view,
-        tasks_view,
-        review_view,
-    };
-    (runtime, theme)
+    (
+        WorkspaceRuntime {
+            profile_name,
+            workspace_root,
+            theme_id,
+            font_size,
+            home_view,
+            terminal_view,
+            files_view,
+            git_view,
+            tasks_view,
+            review_view,
+            shared_context: session.shared_context,
+        },
+        theme,
+    )
 }
 
 impl CtTerminalApp {
@@ -140,10 +140,8 @@ impl CtTerminalApp {
     ) {
         self.active_popover = ActivePopover::None;
         let decision = plan_workspace_switch(
-            &self.profile_name,
-            &self.workspace_root,
-            &workspace.name,
-            &workspace.root_path,
+            (&self.profile_name, &self.workspace_root),
+            (&workspace.name, &workspace.root_path),
             |key| self.cached_workspaces.contains_key(key),
         );
         let (outgoing_key, incoming) = match decision {
@@ -189,13 +187,21 @@ impl CtTerminalApp {
         let outgoing = self.swap_active_workspace(incoming);
         self.cached_workspaces.insert(outgoing_key, outgoing);
         self.sync_shared_views_theme(cx);
+        self.agents_view.update(cx, |v, cx| {
+            v.sync_workspace(
+                self.profile_name.clone(),
+                self.workspace_root.clone(),
+                self.shared_context_state.clone(),
+                cx,
+            );
+        });
         let focus = match self.active_tab {
             NavTabId::Home => self.home_view.read(cx).active_focus_handle(cx),
             NavTabId::Terminal => self.terminal_view.read(cx).active_focus_handle(cx),
             _ => None,
         };
-        if let Some(handle) = focus {
-            handle.focus(window, cx);
+        if let Some(h) = focus {
+            h.focus(window, cx);
         }
         self.save_session_now(cx);
         cx.notify();
@@ -213,60 +219,44 @@ impl CtTerminalApp {
             git_view: mem::replace(&mut self.git_view, incoming.git_view),
             tasks_view: mem::replace(&mut self.tasks_view, incoming.tasks_view),
             review_view: mem::replace(&mut self.review_view, incoming.review_view),
+            shared_context: mem::replace(&mut self.shared_context_state, incoming.shared_context),
         }
-    }
-
-    fn sync_shared_views_theme(&mut self, cx: &mut Context<Self>) {
-        let preset = find_theme_preset(&self.theme_id);
-        let next = ThemeTokens::from_preset(preset);
-        self.theme_id = preset.id.to_string();
-        self.theme = next.clone();
-        self.config.theme = self.theme_id.clone();
-        self.docker_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.ports_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.agents_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.menu_view
-            .update(cx, |v, cx| v.set_theme(self.theme_id.clone(), next, cx));
     }
 
     pub(crate) fn cached_busy_panes(&self, cx: &gpui::App) -> usize {
         self.cached_workspaces
             .values()
-            .map(|ws| {
-                ws.home_view.read(cx).busy_pane_count(cx)
-                    + ws.terminal_view.read(cx).busy_pane_count(cx)
+            .map(|w| {
+                w.home_view.read(cx).busy_pane_count(cx)
+                    + w.terminal_view.read(cx).busy_pane_count(cx)
             })
             .sum()
     }
 
     pub(crate) fn save_all_sessions_now(&self, cx: &gpui::App) {
-        for ws in self.cached_workspaces.values() {
-            let session = build_session_state(
-                &ws.profile_name,
-                &ws.workspace_root,
-                ws.font_size,
-                &ws.theme_id,
-                &ws.home_view,
-                &ws.terminal_view,
-                &ws.review_view,
+        for w in self.cached_workspaces.values() {
+            let s = build_session_state(
+                &w.profile_name,
+                &w.workspace_root,
+                w.font_size,
+                &w.theme_id,
+                &w.home_view,
+                &w.terminal_view,
+                &w.review_view,
+                w.shared_context.clone(),
                 cx,
             );
-            if let Err(err) = save_workspace_session_only(&session) {
-                tracing::warn!(error = %err, "failed to save cached workspace session");
+            if let Err(e) = save_workspace_session_only(&s) {
+                tracing::warn!(error = %e, "save cached failed");
             }
         }
-        // WHY: save active workspace last so session.toml points to it on next launch.
         self.save_session_now(cx);
     }
 
     pub(crate) fn terminate_cached_workspaces(&mut self, cx: &mut Context<Self>) {
         for ws in self.cached_workspaces.values() {
-            ws.home_view.update(cx, |home, cx| home.terminate_all(cx));
-            ws.terminal_view
-                .update(cx, |term, cx| term.terminate_all(cx));
+            ws.home_view.update(cx, |h, cx| h.terminate_all(cx));
+            ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
         }
         self.cached_workspaces.clear();
     }
@@ -278,18 +268,17 @@ mod tests {
 
     #[test]
     fn workspace_switch_skips_reload_for_same_and_cached_workspaces() {
+        let slug = workspace_session_slug("A", "/a");
         assert_eq!(
-            plan_workspace_switch("Miniapps", "/mn", "Miniapps", "/mn", |_| false),
+            plan_workspace_switch(("A", "/a"), ("A", "/a"), |_| false),
             WorkspaceSwitchDecision::AlreadyActive
         );
         assert!(matches!(
-            plan_workspace_switch("Miniapps", "/mn", "Clawzy", "/cz", |_| false),
+            plan_workspace_switch(("A", "/a"), ("B", "/b"), |_| false),
             WorkspaceSwitchDecision::LoadFresh(_)
         ));
         assert!(matches!(
-            plan_workspace_switch("Clawzy", "/cz", "Miniapps", "/mn", |k| {
-                k == workspace_session_slug("Miniapps", "/mn")
-            }),
+            plan_workspace_switch(("B", "/b"), ("A", "/a"), |k| k == slug),
             WorkspaceSwitchDecision::RestoreCached(_, _)
         ));
     }

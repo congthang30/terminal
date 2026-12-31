@@ -1,15 +1,25 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ct_core::config_types::SavedContextState;
 use ct_core::views::agents::{AgentCliPreset, list_agent_presets};
 use ct_core::views::agents_monitor::{
     AgentPaneSnapshot, AgentStatus, PaneSurface, send_local_desktop_notification,
 };
-use gpui::{Context, Window, prelude::*};
+use gpui::{Context, Entity, Window, prelude::*};
 
 use crate::nav::NavTabId;
 use crate::theme::ThemeTokens;
 use crate::views::agents_render::render_agents_view;
+use crate::views::context_view::{
+    ContextPanelView, ContextStateDirtyCallback, PaneBadgeCallback, PullSelectionCallback,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentsMode {
+    Monitor,
+    SharedContext,
+}
 
 pub type JumpToPaneCallback =
     Arc<dyn Fn(PaneSurface, String, Option<String>, &mut Window, &mut gpui::App) + Send + Sync>;
@@ -18,6 +28,8 @@ pub type LaunchAgentCallback =
 pub type RefreshAgentsCallback = Arc<dyn Fn(&mut gpui::App) + Send + Sync>;
 
 pub struct AgentsView {
+    pub(crate) mode: AgentsMode,
+    pub(crate) context_panel: Entity<ContextPanelView>,
     pub(crate) catalog: Vec<AgentCliPreset>,
     pub(crate) panes: Vec<AgentPaneSnapshot>,
     pub(crate) notify_enabled: bool,
@@ -31,14 +43,39 @@ pub struct AgentsView {
 }
 
 impl AgentsView {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wires monitor and shared-context callbacks from CtTerminalApp"
+    )]
     pub fn new(
+        workspace_name: String,
+        workspace_root: String,
+        saved_context: Option<SavedContextState>,
         theme: ThemeTokens,
         on_jump: JumpToPaneCallback,
         on_launch: LaunchAgentCallback,
         on_refresh: RefreshAgentsCallback,
+        on_pull_selection: PullSelectionCallback,
+        on_context_changed: ContextStateDirtyCallback,
+        on_pane_badge: PaneBadgeCallback,
         cx: &mut Context<Self>,
     ) -> Self {
+        let panel_theme = theme.clone();
+        let context_panel = cx.new(|cx| {
+            ContextPanelView::new(
+                workspace_name,
+                workspace_root,
+                saved_context,
+                panel_theme,
+                on_pull_selection,
+                on_context_changed,
+                on_pane_badge,
+                cx,
+            )
+        });
         let view = Self {
+            mode: AgentsMode::Monitor,
+            context_panel,
             catalog: Vec::new(),
             panes: Vec::new(),
             notify_enabled: true,
@@ -55,8 +92,27 @@ impl AgentsView {
     }
 
     pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
-        self.theme = theme;
+        self.theme = theme.clone();
+        self.context_panel
+            .update(cx, |panel, cx| panel.set_theme(theme, cx));
         cx.notify();
+    }
+
+    pub fn sync_workspace(
+        &mut self,
+        workspace_name: String,
+        workspace_root: String,
+        saved: Option<SavedContextState>,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_panel.update(cx, |panel, cx| {
+            panel.sync_workspace(workspace_name, workspace_root, saved, cx);
+        });
+        cx.notify();
+    }
+
+    pub fn export_context_state(&self, cx: &gpui::App) -> SavedContextState {
+        self.context_panel.read(cx).saved_state()
     }
 
     pub fn refresh_catalog_async(&self, cx: &mut Context<Self>) {
@@ -103,6 +159,8 @@ impl AgentsView {
             }
         }
         self.prev_states = next.iter().map(|p| (p.pane_id.clone(), p.status)).collect();
+        self.context_panel
+            .update(cx, |panel, cx| panel.set_active_panes(next.clone(), cx));
         self.panes = next;
 
         if !notifications.is_empty() {

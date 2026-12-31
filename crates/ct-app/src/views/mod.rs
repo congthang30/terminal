@@ -1,6 +1,14 @@
 pub mod agents_render;
 pub mod agents_rows;
 pub mod agents_view;
+pub mod context_access_panel;
+pub mod context_actions;
+pub mod context_actions_extra;
+pub mod context_actions_grants;
+pub mod context_panels;
+pub mod context_render;
+pub mod context_timeline;
+pub mod context_view;
 pub mod docker_render;
 pub mod docker_view;
 pub mod files_preview;

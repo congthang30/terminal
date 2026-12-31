@@ -17,6 +17,7 @@ pub struct HomePaneRecord {
     pub watermark: String,
     pub cwd: String,
     pub startup_cmd: Option<String>,
+    pub pinned_thread_label: Option<String>,
     pub terminal: Entity<TerminalPaneView>,
 }
 
@@ -169,7 +170,7 @@ fn render_pane_header(
         })
         .child(label);
 
-    let header = div()
+    let mut header = div()
         .id(SharedString::from(format!("pane-hdr-{}", pane_id.as_str())))
         .flex()
         .items_center()
@@ -187,6 +188,21 @@ fn render_pane_header(
         })
         .child(icon_el)
         .child(title_el);
+
+    if let Some(ref badge) = rec.pinned_thread_label {
+        header = header.child(
+            div()
+                .px(px(6.0))
+                .py(px(1.0))
+                .rounded(px(RADIUS_CONTROL))
+                .border_1()
+                .border_color(theme.border_subtle)
+                .bg(theme.bg_overlay)
+                .text_size(px(10.0))
+                .text_color(theme.text_muted)
+                .child(format!("Thread: {badge}")),
+        );
+    }
 
     header.child(
         div()

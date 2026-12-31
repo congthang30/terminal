@@ -9,15 +9,15 @@
 | Metric | Value |
 | --- | --- |
 | Total tasks | 122 |
-| Completed (`DONE`) | 41 |
-| Remaining (`TODO` / `IN PROGRESS`) | 78 |
+| Completed (`DONE`) | 56 |
+| Remaining (`TODO` / `IN PROGRESS`) | 63 |
 | Blocked (`BLOCKED`) | 0 |
 | Not verified (`NOT VERIFIED`) | 2 |
 | Deferred / Unsupported (`DEFERRED` / `NOT APPLICABLE`) | 1 |
-| Progress (`DONE / Total`) | 33.6% |
-| Current milestone | R7.2 |
-| Current task | R7.2-001 |
-| Next executable task | R7.2-001 (Persist per-workspace Shared Context settings & pane pin metadata) |
+| Progress (`DONE / Total`) | 45.9% |
+| Current milestone | R7.3 |
+| Current task | R7.3-001 |
+| Next executable task | R7.3-001 (Create production ct-context-mcp crate and bootstrap pairing) |
 
 ## Milestone Breakdown
 
@@ -25,8 +25,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | **R7.0** | Technical Spike Verification | 22 | 20 | 2 (`NOT VERIFIED` native pilot / `NO-GO` Agy L3) | 0 | CONDITIONAL GO |
 | **R7.1** | Shared Context Core + SQLite | 21 | 21 | 0 | 0 | DONE |
-| **R7.2** | Shared Context UI (`9 · Agents` + Pane Header) | 15 | 0 | 0 | 15 | IN PROGRESS |
-| **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 0 | 0 | 18 | TODO |
+| **R7.2** | Shared Context UI (`9 · Agents` + Pane Header) | 15 | 15 | 0 | 0 | DONE |
+| **R7.3** | Production MCP Adapter & Pairing + Packaging | 18 | 0 | 0 | 18 | IN PROGRESS |
 | **R8.1** | Git Evidence & Advisory File Claims | 11 | 0 | 0 | 11 | TODO |
 | **R8.2** | Task Management & Agent Handoff | 13 | 0 | 0 | 13 | TODO |
 | **R9.x** | Provider Auto Publish (R9.1–R9.4) | 14 | 0 | 0 | 14 | TODO |
@@ -95,21 +95,21 @@
 
 | ID | Title | Prio | Deps | Files | Requirements & Acceptance | Tests / Evidence | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R7.2-001 | Persist per-workspace Shared Context settings & pane pin metadata | P0 | R7.1-010 | `crates/ct-core/src/config_types.rs`, `config.rs`, `config_tests.rs` | Opt-in `shared_context_enabled` flag, default thread pin & per-pane pinned thread ID in session TOML (never storing grants/cursors/context bodies in TOML) | Config roundtrip tests | TODO | - |
-| R7.2-002 | App-level Shared Context coordinator & workspace lifecycle (`app_context.rs`) | P0 | R7.1-019, R7.2-001 | `crates/ct-app/src/app_context.rs`, `app.rs`, `app_workspaces.rs` | Lazy worker lifecycle per workspace (never opens DB when disabled), workspace switch suspends background grants, unload revokes, stale callback rejection via generation | Unit tests for generation/epoch callback rejection | TODO | - |
-| R7.2-003 | Expose on-demand user terminal selection getter | P0 | - | `crates/ct-terminal-view/src/view.rs` | Allow explicit user-triggered Manual Share to read current selection only when user clicks action (zero continuous PTY mirroring) | Unit/build verification | TODO | - |
-| R7.2-004 | Extend `9 · Agents` header with Monitor / Shared Context mode switcher | P0 | R7.2-002 | `crates/ct-app/src/views/agents_view.rs`, `agents_render.rs` | Two clean sections (`Monitor`, `Shared Context` — plus `Inbox` in R8.2) matching CT-Terminal native theme tokens; zero new tabs | Build + `scripts/check.sh` | TODO | - |
-| R7.2-005 | Enable/Disable Shared Context & Sharing Settings panel | P0 | R7.2-004 | `crates/ct-app/src/views/agents_context.rs` | Toggle Shared Context per workspace (disable bumps `policy_epoch`, revokes grants, clears caches), show DB path/quota/status, export Markdown button | Functional action wiring verified | TODO | - |
-| R7.2-006 | Threads sidebar: list, create, rename, archive, restore & default pin | P0 | R7.2-005 | `crates/ct-app/src/views/agents_context.rs`, `context_threads.rs` | Create thread via inline `TextField`, rename, archive/restore, set workspace default thread; UI selection strictly separated from grant scope | State transition tests | TODO | - |
-| R7.2-007 | Agent-to-thread assignment, permission grant & revoke UI | P0 | R7.2-006 | `crates/ct-app/src/views/context_grants.rs` | Show active agents, connection/permission status (`Bound`/`Pending`/`Limited`), explicit "Assign & Allow Thread" preview+confirm, Revoke access button, thread switch revokes old grants & warns about conversation memory | State & revocation tests | TODO | - |
-| R7.2-008 | Context Timeline with search, agent/kind filters & pagination | P0 | R7.2-006 | `crates/ct-app/src/views/context_timeline.rs` | Metadata search (debounced), filter by provider/agent and kind, keyset pagination, empty/loading/error/retry states, revision watermark | Timeline filter & pagination wiring | TODO | - |
-| R7.2-009 | Context Preview pane: plain text, provenance, refs, history & indicators | P0 | R7.2-008 | `crates/ct-app/src/views/context_preview.rs` | Safe plain-text body (sanitized control chars), author/provider/source provenance, `parent_refs` click-to-navigate, version history list, Freshness & Verification badges | Preview formatting & sanitization tests | TODO | - |
-| R7.2-010 | Manual Share (Level 1) composer & share-selected-text modal | P0 | R7.2-003, R7.2-006 | `crates/ct-app/src/views/context_share.rs` | Create entry (kind, title, body, parent ref) or pull focused pane selection into editable preview with secret check before user clicks Confirm; never sends to PTY | Manual share validation & secret check tests | TODO | - |
-| R7.2-011 | Explicit single-document approval, delete & ambiguity resolution actions | P0 | R7.2-009 | `crates/ct-app/src/views/context_actions.rs` | Approve single doc for unverified client (60s TTL), tombstone delete entry with confirm, resolve duplicate/ambiguous conflicts, retry failed worker op | Action handler tests | TODO | - |
-| R7.2-012 | Minimal pane header Active Thread badge & connection indicator | P0 | R7.2-002 | `crates/ct-app/src/pane_tile.rs`, `home_view.rs` | Minimal badge showing pinned thread + status (`Bound`/`Pending`/`Limited`) + quick action menu (Share Selection / Open Context); zero clutter when disabled | Build + visual layout verification | TODO | - |
-| R7.2-013 | Revision polling & off-UI refresh integration | P0 | R7.2-002 | `crates/ct-app/src/app_context.rs` | Poll `change_notice` off-UI when Shared Context active, coalesce `cx.notify()`, drop stale generation callbacks, zero DB calls in `render()` | Poll epoch cancellation test | TODO | - |
-| R7.2-014 | Keyboard-first navigation, responsive small-screen layout & shortcut conflict check | P1 | R7.2-008 | `crates/ct-app/src/views/agents_context.rs` | Preserve `Ctrl+Shift+A`, Vietnamese IME, terminal shortcuts, scrollback, pane resize; clean flex/min_w_0 layout on `1100x650` | `scripts/check.sh` + shortcut tests | TODO | - |
-| R7.2-015 | R7.2 verification: zero PTY injection, works with MCP disabled, no UI block | P0 | R7.2-014 | `crates/ct-app/` | Verify all buttons wired to real store operations, Manual Share works completely without MCP, zero mock actions | `scripts/check.sh` green | TODO | - |
+| R7.2-001 | Persist per-workspace Shared Context settings & pane pin metadata | P0 | R7.1-010 | `crates/ct-core/src/config_types.rs`, `config.rs`, `config_tests.rs` | Opt-in `shared_context_enabled` flag, default thread pin & per-pane pinned thread ID in session TOML (never storing grants/cursors/context bodies in TOML) | Config roundtrip tests | DONE | r7.2 |
+| R7.2-002 | App-level Shared Context coordinator & workspace lifecycle (`app_context.rs`) | P0 | R7.1-019, R7.2-001 | `crates/ct-app/src/app_context.rs`, `app.rs`, `app_workspaces.rs` | Lazy worker lifecycle per workspace (never opens DB when disabled), workspace switch suspends background grants, unload revokes, stale callback rejection via generation | Unit tests for generation/epoch callback rejection | DONE | r7.2 |
+| R7.2-003 | Expose on-demand user terminal selection getter | P0 | - | `crates/ct-terminal-view/src/view.rs` | Allow explicit user-triggered Manual Share to read current selection only when user clicks action (zero continuous PTY mirroring) | Unit/build verification | DONE | r7.2 |
+| R7.2-004 | Extend `9 · Agents` header with Monitor / Shared Context mode switcher | P0 | R7.2-002 | `crates/ct-app/src/views/agents_view.rs`, `agents_render.rs` | Two clean sections (`Monitor`, `Shared Context` — plus `Inbox` in R8.2) matching CT-Terminal native theme tokens; zero new tabs | Build + `scripts/check.sh` | DONE | r7.2 |
+| R7.2-005 | Enable/Disable Shared Context & Sharing Settings panel | P0 | R7.2-004 | `crates/ct-app/src/views/agents_context.rs` | Toggle Shared Context per workspace (disable bumps `policy_epoch`, revokes grants, clears caches), show DB path/quota/status, export Markdown button | Functional action wiring verified | DONE | r7.2 |
+| R7.2-006 | Threads sidebar: list, create, rename, archive, restore & default pin | P0 | R7.2-005 | `crates/ct-app/src/views/agents_context.rs`, `context_threads.rs` | Create thread via inline `TextField`, rename, archive/restore, set workspace default thread; UI selection strictly separated from grant scope | State transition tests | DONE | r7.2 |
+| R7.2-007 | Agent-to-thread assignment, permission grant & revoke UI | P0 | R7.2-006 | `crates/ct-app/src/views/context_grants.rs` | Show active agents, connection/permission status (`Bound`/`Pending`/`Limited`), explicit "Assign & Allow Thread" preview+confirm, Revoke access button, thread switch revokes old grants & warns about conversation memory | State & revocation tests | DONE | r7.2 |
+| R7.2-008 | Context Timeline with search, agent/kind filters & pagination | P0 | R7.2-006 | `crates/ct-app/src/views/context_timeline.rs` | Metadata search (debounced), filter by provider/agent and kind, keyset pagination, empty/loading/error/retry states, revision watermark | Timeline filter & pagination wiring | DONE | r7.2 |
+| R7.2-009 | Context Preview pane: plain text, provenance, refs, history & indicators | P0 | R7.2-008 | `crates/ct-app/src/views/context_preview.rs` | Safe plain-text body (sanitized control chars), author/provider/source provenance, `parent_refs` click-to-navigate, version history list, Freshness & Verification badges | Preview formatting & sanitization tests | DONE | r7.2 |
+| R7.2-010 | Manual Share (Level 1) composer & share-selected-text modal | P0 | R7.2-003, R7.2-006 | `crates/ct-app/src/views/context_share.rs` | Create entry (kind, title, body, parent ref) or pull focused pane selection into editable preview with secret check before user clicks Confirm; never sends to PTY | Manual share validation & secret check tests | DONE | r7.2 |
+| R7.2-011 | Explicit single-document approval, delete & ambiguity resolution actions | P0 | R7.2-009 | `crates/ct-app/src/views/context_actions.rs` | Approve single doc for unverified client (60s TTL), tombstone delete entry with confirm, resolve duplicate/ambiguous conflicts, retry failed worker op | Action handler tests | DONE | r7.2 |
+| R7.2-012 | Minimal pane header Active Thread badge & connection indicator | P0 | R7.2-002 | `crates/ct-app/src/pane_tile.rs`, `home_view.rs` | Minimal badge showing pinned thread + status (`Bound`/`Pending`/`Limited`) + quick action menu (Share Selection / Open Context); zero clutter when disabled | Build + visual layout verification | DONE | r7.2 |
+| R7.2-013 | Revision polling & off-UI refresh integration | P0 | R7.2-002 | `crates/ct-app/src/app_context.rs` | Poll `change_notice` off-UI when Shared Context active, coalesce `cx.notify()`, drop stale generation callbacks, zero DB calls in `render()` | Poll epoch cancellation test | DONE | r7.2 |
+| R7.2-014 | Keyboard-first navigation, responsive small-screen layout & shortcut conflict check | P1 | R7.2-008 | `crates/ct-app/src/views/agents_context.rs` | Preserve `Ctrl+Shift+A`, Vietnamese IME, terminal shortcuts, scrollback, pane resize; clean flex/min_w_0 layout on `1100x650` | `scripts/check.sh` + shortcut tests | DONE | r7.2 |
+| R7.2-015 | R7.2 verification: zero PTY injection, works with MCP disabled, no UI block | P0 | R7.2-014 | `crates/ct-app/` | Verify all buttons wired to real store operations, Manual Share works completely without MCP, zero mock actions | `scripts/check.sh` green | DONE | r7.2 |
 
 ---
 

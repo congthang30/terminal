@@ -104,6 +104,24 @@ pub struct SavedReviewState {
     pub files: Vec<SavedReviewFileMark>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPaneThreadPin {
+    pub pane_id: String,
+    pub thread_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedContextState {
+    #[serde(default)]
+    pub is_enabled: bool,
+    #[serde(default)]
+    pub default_thread_id: Option<String>,
+    #[serde(default)]
+    pub pane_pins: Vec<SavedPaneThreadPin>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionState {
@@ -122,6 +140,8 @@ pub struct SessionState {
     pub terminal: Option<SavedTerminalViewState>,
     #[serde(default)]
     pub review: Option<SavedReviewState>,
+    #[serde(default)]
+    pub shared_context: Option<SavedContextState>,
 }
 
 impl Default for ShortcutsConfig {
@@ -198,6 +218,7 @@ impl SessionState {
             panes: Vec::new(),
             terminal: None,
             review: None,
+            shared_context: None,
         }
     }
 }

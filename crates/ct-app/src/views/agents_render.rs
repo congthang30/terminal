@@ -8,7 +8,7 @@ use crate::theme::{
     SPACE_XS, ThemeTokens,
 };
 use crate::views::agents_rows::{count_pill, render_grouped_panes, tool_btn};
-use crate::views::agents_view::AgentsView;
+use crate::views::agents_view::{AgentsMode, AgentsView};
 
 pub(crate) fn render_agents_view(
     view: &AgentsView,
@@ -53,7 +53,10 @@ pub(crate) fn render_agents_view(
         root = root.child(render_alert_banner(alert, theme, cx));
     }
 
-    root.child(catalog_bar).child(list_body)
+    match view.mode {
+        AgentsMode::Monitor => root.child(catalog_bar).child(list_body),
+        AgentsMode::SharedContext => root.child(view.context_panel.clone()),
+    }
 }
 
 fn render_alert_banner(
@@ -127,6 +130,26 @@ fn render_header(
                         .text_color(theme.text_primary)
                         .child("Agents"),
                 )
+                .child(tool_btn(
+                    "agents-mode-monitor",
+                    "Monitor",
+                    view.mode == AgentsMode::Monitor,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.mode = AgentsMode::Monitor;
+                        cx.notify();
+                    }),
+                ))
+                .child(tool_btn(
+                    "agents-mode-context",
+                    "Shared Context",
+                    view.mode == AgentsMode::SharedContext,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.mode = AgentsMode::SharedContext;
+                        cx.notify();
+                    }),
+                ))
                 .child(count_pill(
                     format!("{waiting} waiting"),
                     theme.status_busy,

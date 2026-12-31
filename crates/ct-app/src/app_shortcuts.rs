@@ -99,6 +99,7 @@ impl CtTerminalApp {
             &ws.home_view,
             &ws.terminal_view,
             &ws.review_view,
+            ws.shared_context.clone(),
             cx,
         );
         if let Err(err) = save_workspace_session_only(&session) {
@@ -172,6 +173,7 @@ impl CtTerminalApp {
             &self.home_view,
             &self.terminal_view,
             &self.review_view,
+            Some(self.agents_view.read(cx).export_context_state(cx)),
             cx,
         );
         if let Err(err) = save_session(&session) {
@@ -272,6 +274,7 @@ pub(crate) fn build_session_state(
     home_view: &gpui::Entity<crate::home_view::HomeView>,
     terminal_view: &gpui::Entity<crate::views::terminal_view::TerminalView>,
     review_view: &gpui::Entity<crate::views::review_view::ReviewView>,
+    shared_context: Option<ct_core::config_types::SavedContextState>,
     cx: &gpui::App,
 ) -> SessionState {
     let home = home_view.read(cx);
@@ -290,5 +293,6 @@ pub(crate) fn build_session_state(
         panes: home.saved_panes(cx),
         terminal: Some(terminal_view.read(cx).export_saved(cx)),
         review: Some(review_view.read(cx).export_marks()),
+        shared_context,
     }
 }

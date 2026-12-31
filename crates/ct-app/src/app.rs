@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ct_core::config_types::{AppConfig, SessionState};
+use ct_core::config_types::{AppConfig, SavedContextState, SessionState};
 use ct_core::pty::platform::local_clock_hhmm;
 use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
@@ -57,6 +57,7 @@ pub struct CtTerminalApp {
     pub(crate) close_confirm_busy: Option<usize>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
+    pub(crate) shared_context_state: Option<SavedContextState>,
     pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
 }
 
@@ -74,7 +75,13 @@ impl CtTerminalApp {
             build_workspace_runtime(&config, session, &session_dirty, &pending_font_delta, cx);
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
-        let agents_view = build_agents_view(&theme, cx);
+        let agents_view = build_agents_view(
+            ws.profile_name.clone(),
+            ws.workspace_root.clone(),
+            ws.shared_context.clone(),
+            &theme,
+            cx,
+        );
         let menu_view = build_menu_view(&config, &ws.theme_id, &theme, cx);
 
         if let Some(handle) = ws.home_view.read(cx).active_focus_handle(cx) {
@@ -149,8 +156,25 @@ impl CtTerminalApp {
             close_confirm_busy: None,
             pending_font_delta,
             session_dirty,
+            shared_context_state: ws.shared_context,
             cached_workspaces: HashMap::new(),
         }
+    }
+
+    pub(crate) fn sync_shared_views_theme(&mut self, cx: &mut Context<Self>) {
+        let preset = crate::theme_presets::find_theme_preset(&self.theme_id);
+        let next = ThemeTokens::from_preset(preset);
+        self.theme_id = preset.id.to_string();
+        self.theme = next.clone();
+        self.config.theme = self.theme_id.clone();
+        let id = self.theme_id.clone();
+        self.docker_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.ports_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.agents_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.menu_view.update(cx, |v, cx| v.set_theme(id, next, cx));
     }
 }
 

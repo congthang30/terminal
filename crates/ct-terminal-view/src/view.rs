@@ -119,6 +119,10 @@ impl TerminalPaneView {
         self.session.runtime_info()
     }
 
+    pub fn selected_text(&self) -> Option<String> {
+        self.session.selected_text()
+    }
+
     pub fn write_text_without_enter(&mut self, text: &str) {
         self.paste_text(text);
     }

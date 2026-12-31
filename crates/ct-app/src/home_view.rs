@@ -174,6 +174,27 @@ impl HomeView {
         self.panes.iter().any(|p| p.terminal.read(cx).has_error())
     }
 
+    pub fn focused_selected_text(&self, cx: &gpui::App) -> Option<String> {
+        let target = self
+            .focused_pane_id
+            .as_ref()
+            .and_then(|id| self.panes.iter().find(|p| &p.id == id))
+            .or_else(|| self.panes.first())?;
+        target.terminal.read(cx).selected_text()
+    }
+
+    pub fn set_pane_thread_badge(
+        &mut self,
+        pane_id: &str,
+        label: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(rec) = self.panes.iter_mut().find(|p| p.id.as_str() == pane_id) {
+            rec.pinned_thread_label = label;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn render_tile_at(&self, idx: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(rec) = self.panes.get(idx) else {
             return div().into_any_element();

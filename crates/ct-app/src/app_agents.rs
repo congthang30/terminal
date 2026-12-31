@@ -83,15 +83,24 @@ pub(crate) fn build_review_view(
 }
 
 pub(crate) fn build_agents_view(
+    workspace_name: String,
+    workspace_root: String,
+    saved_context: Option<ct_core::config_types::SavedContextState>,
     theme: &ThemeTokens,
     cx: &mut Context<CtTerminalApp>,
 ) -> Entity<AgentsView> {
     let weak_jump = cx.weak_entity();
     let weak_launch = cx.weak_entity();
     let weak_refresh = cx.weak_entity();
+    let weak_sel = cx.weak_entity();
+    let weak_ctx = cx.weak_entity();
+    let weak_badge = cx.weak_entity();
     let t = theme.clone();
     cx.new(|cx| {
         AgentsView::new(
+            workspace_name,
+            workspace_root,
+            saved_context,
             t,
             Arc::new(move |surface, pane_id, group_id, window, cx| {
                 let weak = weak_jump.clone();
@@ -114,6 +123,33 @@ pub(crate) fn build_agents_view(
                 cx.defer(move |cx| {
                     if let Err(err) = weak.update(cx, |app, cx| app.poll_agents_now(cx)) {
                         tracing::debug!(error = %err, "agent refresh dropped");
+                    }
+                });
+            }),
+            Arc::new(move |cx| {
+                weak_sel
+                    .upgrade()
+                    .and_then(|app| app.read(cx).home_view.read(cx).focused_selected_text(cx))
+            }),
+            Arc::new(move |saved, cx| {
+                let weak = weak_ctx.clone();
+                cx.defer(move |cx| {
+                    if let Err(err) = weak.update(cx, |app, _| {
+                        app.shared_context_state = Some(saved);
+                        app.mark_session_dirty();
+                    }) {
+                        tracing::debug!(error = %err, "context state dirty dropped");
+                    }
+                });
+            }),
+            Arc::new(move |pane_id, label, cx| {
+                let weak = weak_badge.clone();
+                cx.defer(move |cx| {
+                    if let Err(err) = weak.update(cx, |app, cx| {
+                        app.home_view
+                            .update(cx, |h, cx| h.set_pane_thread_badge(&pane_id, label, cx));
+                    }) {
+                        tracing::debug!(error = %err, "pane badge update dropped");
                     }
                 });
             }),
