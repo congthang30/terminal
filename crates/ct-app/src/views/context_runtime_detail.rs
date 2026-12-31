@@ -1,11 +1,14 @@
-use ct_core::shared_runtime::TokenBudgetPreset;
+use ct_core::shared_runtime::{
+    ConversationRole, ConversationSharingScope, MessageCompletionState, TokenBudgetPreset,
+};
 use gpui::{Context, FontWeight, div, prelude::*, px};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
+    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,
+    SPACE_SM, ThemeTokens,
 };
 use crate::views::context_render::{ctx_btn, render_notice_bar};
-use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
+use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
 
 pub(crate) fn render_agent_selector_row(
     view: &ContextPanelView,
@@ -15,38 +18,84 @@ pub(crate) fn render_agent_selector_row(
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
     let rs = &view.runtime_state;
-    let mut row = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(px(SPACE_SM))
-        .child(
+    let selected = rs
+        .agents
+        .iter()
+        .find(|agent| Some(&agent.instance_id) == rs.selected_inspect_agent_id.as_ref());
+    let mut row = div().flex().flex_wrap().items_center().gap(px(SPACE_SM));
+    if let Some(agent) = selected {
+        row = row.child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_dim)
-                .child(label),
+                .text_color(theme.text_primary)
+                .child(format!(
+                    "{label} {} ({})",
+                    agent.display_name,
+                    agent.provider_id.as_str()
+                )),
         );
-    if rs.agents.is_empty() {
+        if rs.agents.len() > 1 {
+            row = row.child(ctx_btn(
+                "rt-change-agent",
+                if view.show_agent_choices {
+                    "Cancel"
+                } else {
+                    "Change agent"
+                },
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| {
+                    this.show_agent_choices = !this.show_agent_choices;
+                    cx.notify();
+                }),
+            ));
+        }
+    } else {
+        let hint = if rs.agents.is_empty() {
+            "Launch an agent in Home to get started."
+        } else {
+            label
+        };
         row = row.child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_muted)
-                .child("No registered agent instances yet."),
+                .child(hint),
         );
-    } else {
-        for agent in &rs.agents {
-            let is_sel = rs.selected_inspect_agent_id.as_ref() == Some(&agent.instance_id);
-            let iid = agent.instance_id.clone();
-            row = row.child(ctx_btn(
-                format!("{id_prefix}-{}", agent.instance_id.as_str()),
-                format!("{} ({})", agent.display_name, agent.provider_id.as_str()),
-                is_sel,
-                theme,
-                cx.listener(move |this, _, _, cx| {
-                    this.select_runtime_agent(iid.clone(), cx);
-                }),
-            ));
+    }
+    if selected.is_none() || view.show_agent_choices {
+        row = add_agent_choices(row, view, id_prefix, theme, cx);
+    }
+    div()
+        .id("rt-reader-list")
+        .max_h(px(CONTROL_HEIGHT * 3.0))
+        .overflow_y_scroll()
+        .child(row)
+}
+
+fn add_agent_choices(
+    mut row: gpui::Div,
+    view: &ContextPanelView,
+    id_prefix: &str,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> gpui::Div {
+    let rs = &view.runtime_state;
+    for agent in &rs.agents {
+        if rs.selected_inspect_agent_id.as_ref() == Some(&agent.instance_id) {
+            continue;
         }
+        let iid = agent.instance_id.clone();
+        row = row.child(ctx_btn(
+            format!("{id_prefix}-{}", agent.instance_id.as_str()),
+            format!("{} ({})", agent.display_name, agent.provider_id.as_str()),
+            false,
+            theme,
+            cx.listener(move |this, _, _, cx| {
+                this.show_agent_choices = false;
+                this.select_runtime_agent(iid.clone(), cx);
+            }),
+        ));
     }
     row
 }
@@ -66,7 +115,7 @@ pub(crate) fn render_budget_selector(
         div()
             .text_size(px(FONT_SIZE_SMALL))
             .text_color(theme.text_dim)
-            .child("Delivery Budget:"),
+            .child("Context size (tokens)"),
     );
     for (label, preset) in presets {
         row = row.child(ctx_btn(
@@ -90,7 +139,7 @@ pub(crate) fn render_disabled_state(
     let btn_label = match view.toggle_phase {
         ContextTogglePhase::Enabling => "Enabling...",
         ContextTogglePhase::Failed => "Retry Enable Shared Context",
-        _ => "Enable Shared Context for This Workspace",
+        _ => "Enable Shared Context",
     };
     let title = div()
         .text_size(px(FONT_SIZE_STATUS))
@@ -103,7 +152,7 @@ pub(crate) fn render_disabled_state(
     let sub = div()
         .text_size(px(FONT_SIZE_SMALL))
         .text_color(theme.text_muted)
-        .child("SQLite stays unopened until enabled. No PTY injection or auto-capture.");
+        .child("Enable sharing to sync local conversations and let agents see messages they have permission to read.");
     let mut box_el = div()
         .flex()
         .flex_col()
@@ -152,13 +201,13 @@ pub(crate) fn render_inspector_col(
         );
     }
 
-    if !rs.selected_messages.is_empty() {
+    if view.sub_panel == ContextSubPanel::Conversations && !rs.selected_messages.is_empty() {
         scroll = scroll.child(
             div()
                 .text_size(px(FONT_SIZE_STATUS))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_primary)
-                .child(format!("Exact Messages ({})", rs.selected_messages.len())),
+                .child(format!("Messages ({})", rs.selected_messages.len())),
         );
         for m in &rs.selected_messages {
             scroll = scroll.child(
@@ -172,10 +221,7 @@ pub(crate) fn render_inspector_col(
                         div()
                             .text_size(px(FONT_SIZE_SMALL))
                             .text_color(theme.text_dim)
-                            .child(format!(
-                                "#{} {:?} · rev {} · {:?}",
-                                m.sequence, m.role, m.revision, m.completion
-                            )),
+                            .child(message_label(m.role, m.completion)),
                     )
                     .child(
                         div()
@@ -187,7 +233,9 @@ pub(crate) fn render_inspector_col(
         }
     }
 
-    if let Some(ref pkg) = rs.compiled_preview {
+    if view.sub_panel == ContextSubPanel::Inspector
+        && let Some(ref pkg) = rs.compiled_preview
+    {
         scroll = scroll.child(
             div()
                 .p(px(SPACE_SM))
@@ -201,11 +249,10 @@ pub(crate) fn render_inspector_col(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.text_primary)
                         .child(format!(
-                            "Context Inspector · {}/{} tokens · rev {} · truncated={}",
+                            "Preview · {} of {} tokens{}",
                             pkg.estimated_tokens,
                             pkg.budget_tokens,
-                            pkg.workspace_revision,
-                            pkg.truncated
+                            if pkg.truncated { " · shortened" } else { "" }
                         )),
                 )
                 .child(
@@ -224,4 +271,29 @@ pub(crate) fn render_inspector_col(
         .min_w_0()
         .min_h_0()
         .child(scroll)
+}
+
+pub(crate) fn scope_label(scope: ConversationSharingScope) -> &'static str {
+    match scope {
+        ConversationSharingScope::Private => "Private",
+        ConversationSharingScope::TaskShared => "Task",
+        ConversationSharingScope::ThreadShared => "Thread",
+        ConversationSharingScope::WorkspaceShared => "Workspace",
+        ConversationSharingScope::FullConversationShared => "Full conversation",
+    }
+}
+
+fn message_label(role: ConversationRole, state: MessageCompletionState) -> String {
+    let speaker = match role {
+        ConversationRole::User => "User",
+        ConversationRole::Assistant => "Assistant",
+        ConversationRole::ToolSummary => "Tool summary",
+    };
+    match state {
+        MessageCompletionState::Final => speaker.into(),
+        MessageCompletionState::Partial => format!("{speaker} · partial"),
+        MessageCompletionState::Interrupted => format!("{speaker} · interrupted"),
+        MessageCompletionState::Edited => format!("{speaker} · edited"),
+        MessageCompletionState::Superseded => format!("{speaker} · replaced"),
+    }
 }

@@ -29,7 +29,7 @@ pub(crate) fn render_preview_pane(
                         .text_size(px(FONT_SIZE_STATUS))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.text_primary)
-                        .child("L1 Thread Summary (Template · Source-Attributed)"),
+                        .child("Thread summary"),
                 )
                 .child(
                     div()
@@ -51,9 +51,7 @@ pub(crate) fn render_preview_pane(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child(
-                    "Select a timeline item or click 'L1 Summary' to inspect plain-text context.",
-                ),
+                .child("Select a document to read it here."),
         );
     };
     let meta = &read.meta;

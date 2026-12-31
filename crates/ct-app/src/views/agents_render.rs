@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
-use ct_core::views::agents_monitor::AgentStatus;
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
 
 use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_SMALL, RADIUS_CONTROL, RADIUS_PANEL, SPACE_LG, SPACE_MD, SPACE_SM,
     SPACE_XS, ThemeTokens,
 };
-use crate::views::agents_rows::{count_pill, render_grouped_panes, tool_btn};
+use crate::views::agents_rows::{render_grouped_panes, tool_btn};
 use crate::views::agents_view::{AgentsMode, AgentsView};
 
 pub(crate) fn render_agents_view(
@@ -15,25 +14,7 @@ pub(crate) fn render_agents_view(
     cx: &mut Context<AgentsView>,
 ) -> impl IntoElement {
     let theme = &view.theme;
-    let waiting = view
-        .panes
-        .iter()
-        .filter(|p| p.status == AgentStatus::WaitingForYou)
-        .count();
-    let running = view
-        .panes
-        .iter()
-        .filter(|p| p.status == AgentStatus::Running || p.status == AgentStatus::Starting)
-        .count();
-    let failed = view
-        .panes
-        .iter()
-        .filter(|p| p.status == AgentStatus::Failed)
-        .count();
-
-    let header = render_header(view, waiting, running, failed, theme, cx);
-    let catalog_bar = render_catalog_strip(view, theme, cx);
-    let list_body = render_grouped_panes(view, theme, cx);
+    let header = render_header(view, theme, cx);
 
     let mut root = div()
         .flex()
@@ -54,7 +35,12 @@ pub(crate) fn render_agents_view(
     }
 
     match view.mode {
-        AgentsMode::Monitor => root.child(catalog_bar).child(list_body),
+        AgentsMode::Monitor => root
+            .when(view.show_details, |el| {
+                el.child(render_options(view, theme, cx))
+            })
+            .child(render_catalog_strip(view, theme, cx))
+            .child(render_grouped_panes(view, theme, cx)),
         AgentsMode::SharedContext => root.child(view.context_panel.clone()),
     }
 }
@@ -98,21 +84,14 @@ fn render_alert_banner(
 
 fn render_header(
     view: &AgentsView,
-    waiting: usize,
-    running: usize,
-    failed: usize,
     theme: &ThemeTokens,
     cx: &mut Context<AgentsView>,
 ) -> impl IntoElement + use<> {
-    let notify_label = if view.notify_enabled {
-        "Notify Hidden: ON"
-    } else {
-        "Notify Hidden: OFF"
-    };
-    div()
+    let mut header = div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .justify_between()
+        .gap(px(SPACE_SM))
         .px(px(SPACE_LG))
         .py(px(SPACE_MD))
         .border_b_1()
@@ -120,86 +99,116 @@ fn render_header(
         .bg(theme.bg_pane_header)
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(SPACE_MD))
-                .child(
-                    div()
-                        .text_size(px(FONT_SIZE_PROFILE))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text_primary)
-                        .child("Agents"),
-                )
-                .child(tool_btn(
-                    "agents-mode-monitor",
-                    "Monitor",
-                    view.mode == AgentsMode::Monitor,
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.mode = AgentsMode::Monitor;
-                        cx.notify();
-                    }),
-                ))
-                .child(tool_btn(
-                    "agents-mode-context",
-                    "Shared Context",
-                    view.mode == AgentsMode::SharedContext,
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.mode = AgentsMode::SharedContext;
-                        cx.notify();
-                    }),
-                ))
-                .child(count_pill(
-                    format!("{waiting} waiting"),
-                    theme.status_busy,
-                    theme,
-                ))
-                .child(count_pill(
-                    format!("{running} running"),
-                    theme.status_ready,
-                    theme,
-                ))
-                .child(count_pill(
-                    format!("{failed} failed"),
-                    theme.status_error,
-                    theme,
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(SPACE_SM))
-                .child(tool_btn(
-                    "agents-next-waiting",
-                    "Next Waiting",
-                    waiting + failed > 0,
-                    theme,
-                    cx.listener(|this, _, window, cx| this.trigger_next_waiting(window, cx)),
-                ))
-                .child(tool_btn(
-                    "agents-toggle-notify",
-                    notify_label,
-                    view.notify_enabled,
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.notify_enabled = !this.notify_enabled;
-                        cx.notify();
-                    }),
-                ))
-                .child(tool_btn(
-                    "agents-refresh",
-                    "Refresh",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.refresh_catalog_async(cx);
-                        let cb = Arc::clone(&this.on_refresh);
-                        cb(cx);
-                    }),
-                )),
-        )
+                .text_size(px(FONT_SIZE_PROFILE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_primary)
+                .child("Agents"),
+        );
+    for (mode, id, label) in [
+        (AgentsMode::Monitor, "agents-mode-monitor", "Activity"),
+        (
+            AgentsMode::SharedContext,
+            "agents-mode-context",
+            "Shared Context",
+        ),
+    ] {
+        header = header.child(tool_btn(
+            id,
+            label,
+            view.mode == mode,
+            theme,
+            cx.listener(move |this, _, _, cx| {
+                this.mode = mode;
+                cx.notify();
+            }),
+        ));
+    }
+    if view.mode == AgentsMode::Monitor {
+        header = header
+            .child(div().flex_1())
+            .child(render_monitor_actions(view, theme, cx));
+    }
+    header
+}
+
+fn render_monitor_actions(
+    view: &AgentsView,
+    theme: &ThemeTokens,
+    cx: &mut Context<AgentsView>,
+) -> impl IntoElement + use<> {
+    let attention = view
+        .panes
+        .iter()
+        .filter(|p| p.status.needs_attention())
+        .count();
+    let mut actions = div().flex().items_center().gap(px(SPACE_SM));
+    if attention > 0 {
+        actions = actions.child(tool_btn(
+            "agents-next-waiting",
+            if attention == 1 {
+                "Needs attention"
+            } else {
+                "Next issue"
+            },
+            true,
+            theme,
+            cx.listener(|this, _, window, cx| this.trigger_next_waiting(window, cx)),
+        ));
+    }
+    actions.child(tool_btn(
+        "agents-details",
+        if view.show_details {
+            "Hide details"
+        } else {
+            "Details"
+        },
+        view.show_details,
+        theme,
+        cx.listener(|this, _, _, cx| {
+            this.show_details = !this.show_details;
+            cx.notify();
+        }),
+    ))
+}
+
+fn render_options(
+    view: &AgentsView,
+    theme: &ThemeTokens,
+    cx: &mut Context<AgentsView>,
+) -> impl IntoElement + use<> {
+    let notify_label = if view.notify_enabled {
+        "Desktop alerts on"
+    } else {
+        "Desktop alerts off"
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(SPACE_SM))
+        .px(px(SPACE_LG))
+        .pt(px(SPACE_SM))
+        .child(tool_btn(
+            "agents-toggle-notify",
+            notify_label,
+            view.notify_enabled,
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.notify_enabled = !this.notify_enabled;
+                cx.notify();
+            }),
+        ))
+        .child(tool_btn(
+            "agents-refresh",
+            "Rescan agents",
+            false,
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.refresh_catalog_async(cx);
+                let cb = Arc::clone(&this.on_refresh);
+                cb(cx);
+            }),
+        ))
 }
 
 fn render_catalog_strip(
@@ -208,54 +217,15 @@ fn render_catalog_strip(
     cx: &mut Context<AgentsView>,
 ) -> impl IntoElement + use<> {
     let mut row = div().flex().flex_wrap().items_center().gap(px(SPACE_SM));
-    for preset in &view.catalog {
-        if preset.id == "shell" {
-            continue;
-        }
-        let item = preset.clone();
-        let installed = preset.is_installed;
-        row = row.child(
-            div()
-                .id(SharedString::from(format!("agent-cat-{}", preset.id)))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(SPACE_SM))
-                .py(px(4.0))
-                .rounded(px(RADIUS_CONTROL))
-                .border_1()
-                .border_color(if installed {
-                    theme.border_subtle
-                } else {
-                    theme.border_unfocused
-                })
-                .bg(theme.bg_overlay)
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(if installed {
-                    theme.text_primary
-                } else {
-                    theme.text_dim
-                })
-                .cursor_pointer()
-                .hover(|s| s.bg(theme.bg_hover))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        if item.is_installed {
-                            let cb = Arc::clone(&this.on_launch);
-                            cb(item.clone(), window, cx);
-                        }
-                    }),
-                )
-                .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(if installed {
-                    theme.status_ready
-                } else {
-                    theme.text_dim
-                }))
-                .child(preset.name.clone()),
-        );
+    let mut has_agents = false;
+    for preset in view
+        .catalog
+        .iter()
+        .filter(|item| item.id != "shell" && item.is_installed)
+    {
+        has_agents = true;
+        row = row.child(launch_button(preset.clone(), theme, cx));
     }
-
     div()
         .flex()
         .flex_col()
@@ -268,7 +238,40 @@ fn render_catalog_strip(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_muted)
-                .child("Installed AI CLIs on PATH (click green item to launch in 1 · Home)"),
+                .child(if has_agents {
+                    "Launch in Home"
+                } else if view.catalog.is_empty() {
+                    "Looking for agents…"
+                } else {
+                    "No agents found. After installation, open Details and select Rescan agents."
+                }),
         )
         .child(row)
+}
+
+fn launch_button(
+    item: ct_core::views::agents::AgentCliPreset,
+    theme: &ThemeTokens,
+    cx: &mut Context<AgentsView>,
+) -> impl IntoElement + use<> {
+    div()
+        .id(format!("agent-cat-{}", item.id))
+        .px(px(SPACE_MD))
+        .py(px(SPACE_SM))
+        .rounded(px(RADIUS_CONTROL))
+        .border_1()
+        .border_color(theme.border_subtle)
+        .bg(theme.bg_overlay)
+        .text_size(px(FONT_SIZE_SMALL))
+        .text_color(theme.text_primary)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme.bg_hover))
+        .child(item.name.clone())
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                let cb = Arc::clone(&this.on_launch);
+                cb(item.clone(), window, cx);
+            }),
+        )
 }

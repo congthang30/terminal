@@ -5,10 +5,10 @@ use crate::theme::{
 };
 use crate::views::context_render::ctx_btn;
 use crate::views::context_runtime_detail::{
-    render_agent_selector_row, render_budget_selector, render_inspector_col,
+    render_agent_selector_row, render_budget_selector, render_inspector_col, scope_label,
 };
 use crate::views::context_runtime_state::{format_health_summary, format_storage_kb};
-use crate::views::context_view::ContextPanelView;
+use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 pub(crate) fn render_conversations_panel(
     view: &ContextPanelView,
@@ -27,7 +27,7 @@ pub(crate) fn render_conversations_panel(
         .child(render_agent_selector_row(
             view,
             "rt-conv-agent",
-            "View as agent:",
+            "View as",
             theme,
             cx,
         ))
@@ -57,13 +57,15 @@ pub(crate) fn render_inspector_panel(
         .gap(px(SPACE_SM))
         .child(div().w(px(280.0)).child(view.search_input.clone()))
         .child(render_budget_selector(rs.budget_preset, theme, cx))
-        .child(ctx_btn(
-            "rt-inspect",
-            "Inspect Context",
-            true,
-            theme,
-            cx.listener(|this, _, _, cx| this.inspect_compiled_context_async(cx)),
-        ));
+        .when(rs.selected_inspect_agent_id.is_some(), |el| {
+            el.child(ctx_btn(
+                "rt-inspect",
+                "Show preview",
+                true,
+                theme,
+                cx.listener(|this, _, _, cx| this.inspect_compiled_context_async(cx)),
+            ))
+        });
 
     div()
         .flex()
@@ -77,7 +79,7 @@ pub(crate) fn render_inspector_panel(
         .child(render_agent_selector_row(
             view,
             "rt-agent",
-            "Inspect as agent:",
+            "Preview for",
             theme,
             cx,
         ))
@@ -92,7 +94,7 @@ pub(crate) fn render_sync_health_panel(
 ) -> impl IntoElement + use<> {
     let rs = &view.runtime_state;
     let health_line = rs.health.as_ref().map_or_else(
-        || "Click 'Refresh' to load SQLite health, sessions, and storage metrics.".to_string(),
+        || "Select Refresh to check sync and storage.".to_string(),
         |h| {
             format!(
                 "{} · {}",
@@ -109,6 +111,7 @@ pub(crate) fn render_sync_health_panel(
         .flex_1()
         .min_w_0()
         .min_h_0()
+        .items_start()
         .p(px(SPACE_LG))
         .gap(px(SPACE_MD))
         .child(
@@ -116,7 +119,7 @@ pub(crate) fn render_sync_health_panel(
                 .text_size(px(FONT_SIZE_STATUS))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_primary)
-                .child("Native Session Sync & Storage Health"),
+                .child("Conversation sync"),
         )
         .child(
             div()
@@ -140,15 +143,32 @@ pub(crate) fn render_sync_health_panel(
                 .flex_wrap()
                 .items_center()
                 .gap(px(SPACE_SM))
-                .child(render_budget_selector(rs.budget_preset, theme, cx))
+                .child(ctx_btn(
+                    "ctx-rebuild-fts",
+                    "Rebuild document index",
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.rebuild_search_index_async(cx)),
+                ))
                 .child(ctx_btn(
                     "rt-rebuild-conv-fts",
-                    "Rebuild Conversation Index",
+                    "Rebuild conversation index",
                     false,
                     theme,
                     cx.listener(|this, _, _, cx| this.rebuild_conversation_index_async(cx)),
                 )),
         )
+        .child(ctx_btn(
+            "ctx-disable",
+            match view.toggle_phase {
+                ContextTogglePhase::Disabling => "Disabling...",
+                ContextTogglePhase::Failed => "Retry turning off sharing",
+                _ => "Turn off Shared Context",
+            },
+            false,
+            theme,
+            cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
+        ))
 }
 
 fn render_conversations_col(
@@ -168,9 +188,9 @@ fn render_conversations_col(
 
     if rs.selected_inspect_agent_id.is_none() {
         let msg = if rs.agents.is_empty() {
-            "No registered agent instances yet. Open Agy, Codex, or Claude to sync."
+            "Conversations will appear here after your first sync."
         } else {
-            "Select an agent instance above to view its authorized conversations."
+            "Choose an agent above to see the conversations it can access."
         };
         list = list.child(
             div()
@@ -183,7 +203,7 @@ fn render_conversations_col(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child("No authorized conversations for this agent instance yet."),
+                .child("This agent has no conversations to show yet."),
         );
     } else {
         for c in &rs.conversations {
@@ -227,7 +247,11 @@ fn render_conversations_col(
                         div()
                             .text_size(px(FONT_SIZE_SMALL))
                             .text_color(theme.text_muted)
-                            .child(format!("{} msgs · {:?}", c.message_count, c.sharing_scope)),
+                            .child(format!(
+                                "{} messages · {}",
+                                c.message_count,
+                                scope_label(c.sharing_scope)
+                            )),
                     ),
             );
         }

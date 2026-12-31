@@ -188,7 +188,22 @@ pub(crate) fn render_entries_column(
                     }),
                 )),
         )
-        .child(kinds)
-        .child(providers)
+        .child(ctx_btn(
+            "ctx-toggle-filters",
+            if view.show_filters {
+                "Hide filters"
+            } else if view.kind_filter.is_some() || view.provider_filter.is_some() {
+                "Filters applied"
+            } else {
+                "Filters"
+            },
+            view.show_filters || view.kind_filter.is_some() || view.provider_filter.is_some(),
+            theme,
+            cx.listener(|this, _, _, cx| {
+                this.show_filters = !this.show_filters;
+                cx.notify();
+            }),
+        ))
+        .when(view.show_filters, |el| el.child(kinds).child(providers))
         .child(rows)
 }

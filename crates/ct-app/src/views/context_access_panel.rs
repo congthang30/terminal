@@ -15,6 +15,7 @@ pub(crate) fn render_access_panel(
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
+    let mcp_enabled = view.runtime_state.mcp_enabled;
     let pair_open = view.pairing_window_open;
     let ipc_live = view.shared_runtime.is_ipc_running();
     let sock_display = view
@@ -105,7 +106,7 @@ pub(crate) fn render_access_panel(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child("No active scoped grants in SQLite."),
+                .child("No active permissions."),
         );
     } else {
         for g in &view.grants {
@@ -168,54 +169,56 @@ pub(crate) fn render_access_panel(
         .overflow_y_scroll()
         .gap(px(SPACE_MD))
         .p(px(SPACE_LG))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .text_size(px(FONT_SIZE_STATUS))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text_primary)
-                        .child(format!(
-                            "MCP Bootstrap & Manual Pairing (IPC: {})",
-                            if ipc_live { "Running" } else { "Stopped" }
-                        )),
-                )
-                .child(ctx_btn(
-                    "ctx-pair-window",
-                    if pair_open {
-                        "Close Pairing Window"
-                    } else {
-                        "Open Pairing Window (120s)"
-                    },
-                    pair_open,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.toggle_pairing_window(cx)),
-                )),
-        )
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_dim)
-                .child(format!("Bootstrap socket: {sock_display}")),
-        )
-        .child(pending_box)
+        .when(mcp_enabled, |el| {
+            el.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(FONT_SIZE_STATUS))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text_primary)
+                            .child(format!(
+                                "MCP Bootstrap & Manual Pairing (IPC: {})",
+                                if ipc_live { "Running" } else { "Stopped" }
+                            )),
+                    )
+                    .child(ctx_btn(
+                        "ctx-pair-window",
+                        if pair_open {
+                            "Close Pairing Window"
+                        } else {
+                            "Open Pairing Window (120s)"
+                        },
+                        pair_open,
+                        theme,
+                        cx.listener(|this, _, _, cx| this.toggle_pairing_window(cx)),
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(FONT_SIZE_SMALL))
+                    .text_color(theme.text_dim)
+                    .child(format!("Bootstrap socket: {sock_display}")),
+            )
+            .child(pending_box)
+            .child(
+                div()
+                    .text_size(px(FONT_SIZE_SMALL))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text_muted)
+                    .child("Give a pane access to the selected thread"),
+            )
+            .child(panes_box)
+        })
         .child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_muted)
-                .child("Managed Terminal Panes (PID Ancestry Verified · Default Read-Only)"),
-        )
-        .child(panes_box)
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_muted)
-                .child("Active Scoped Grants & Live Connections"),
+                .child("Active permissions"),
         )
         .child(grants_box)
         .child(render_claims_and_providers_section(view, theme, cx))

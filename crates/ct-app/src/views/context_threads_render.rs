@@ -165,7 +165,7 @@ pub(crate) fn render_manual_share_panel(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_primary)
                 .child(format!(
-                    "Manual Share (Level 1) → Thread: {}",
+                    "Share with thread · {}",
                     view.selected_thread_title()
                         .unwrap_or_else(|| "None selected".into())
                 )),
@@ -180,14 +180,14 @@ pub(crate) fn render_manual_share_panel(
                 .gap(px(SPACE_SM))
                 .child(ctx_btn(
                     "ctx-share-pull",
-                    "Pull Focused Pane Selection",
+                    "Use selected terminal text",
                     false,
                     theme,
                     cx.listener(|this, _, _, cx| this.pull_selection_into_share(cx)),
                 ))
                 .child(ctx_btn(
                     "ctx-share-confirm",
-                    "Confirm & Share to Thread",
+                    "Share with thread",
                     true,
                     theme,
                     cx.listener(|this, _, _, cx| this.submit_manual_share(cx)),

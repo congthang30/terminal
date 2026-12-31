@@ -26,18 +26,25 @@ pub(crate) fn render_grouped_panes(
         .collect();
 
     let mut content = div().flex().flex_col().gap(px(SPACE_LG)).p(px(SPACE_LG));
-    content = content.child(render_surface_group(
-        "1 · Home Panes",
-        &home_panes,
-        theme,
-        cx,
-    ));
-    content = content.child(render_surface_group(
-        "4 · Terminal Tabs",
-        &term_panes,
-        theme,
-        cx,
-    ));
+    if view.panes.is_empty() {
+        content = content.child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_muted)
+                .child("Open an agent in Home or Terminal to see its activity here."),
+        );
+    }
+    for (title, items) in [("Home", home_panes), ("Terminal", term_panes)] {
+        if !items.is_empty() {
+            content = content.child(render_surface_group(
+                title,
+                &items,
+                view.show_details,
+                theme,
+                cx,
+            ));
+        }
+    }
 
     div()
         .id("agents-panes-scroll")
@@ -50,6 +57,7 @@ pub(crate) fn render_grouped_panes(
 fn render_surface_group(
     title: &'static str,
     items: &[&AgentPaneSnapshot],
+    show_details: bool,
     theme: &ThemeTokens,
     cx: &mut Context<AgentsView>,
 ) -> impl IntoElement + use<> {
@@ -60,22 +68,15 @@ fn render_surface_group(
             .text_color(theme.accent_cyan)
             .child(format!("{title} ({})", items.len())),
     );
-    if items.is_empty() {
-        col = col.child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_dim)
-                .child("No open panes."),
-        );
-    }
     for snap in items {
-        col = col.child(render_pane_row(snap, theme, cx));
+        col = col.child(render_pane_row(snap, show_details, theme, cx));
     }
     col
 }
 
 fn render_pane_row(
     snap: &AgentPaneSnapshot,
+    show_details: bool,
     theme: &ThemeTokens,
     cx: &mut Context<AgentsView>,
 ) -> impl IntoElement + use<> {
@@ -148,27 +149,33 @@ fn render_pane_row(
                                 .child(format!("{title} · {}", snap.agent_label)),
                         )
                         .child(count_pill(status_label.to_string(), status_color, theme))
-                        .child(count_pill(
-                            snap.fidelity.label().to_string(),
-                            fidelity_color,
-                            theme,
-                        )),
+                        .when(show_details, |el| {
+                            el.child(count_pill(
+                                snap.fidelity.label().to_string(),
+                                fidelity_color,
+                                theme,
+                            ))
+                        }),
                 )
                 .child(
                     div()
                         .text_size(px(FONT_SIZE_SMALL))
                         .text_color(theme.text_muted)
-                        .child(format!(
-                            "{}  ·  pid {}  ·  {}",
-                            snap.workspace_name, snap.pid, snap.cwd
-                        )),
+                        .child(if show_details {
+                            format!(
+                                "{}  ·  pid {}  ·  {}",
+                                snap.workspace_name, snap.pid, snap.cwd
+                            )
+                        } else {
+                            snap.workspace_name.clone()
+                        }),
                 ),
         )
         .child(
             div()
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.accent_cyan)
-                .child("Jump →"),
+                .child("Open →"),
         )
 }
 

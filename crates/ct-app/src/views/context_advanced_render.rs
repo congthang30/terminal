@@ -37,9 +37,9 @@ pub(crate) fn render_advanced_panel(
 ) -> impl IntoElement + use<> {
     let mcp_on = view.runtime_state.mcp_enabled;
     let mcp_label = if mcp_on {
-        "MCP Adapter & Pairing (ON)".to_string()
+        "Access · MCP on".to_string()
     } else {
-        "MCP Adapter & Pairing (OFF)".to_string()
+        "Access · MCP off".to_string()
     };
     let sub_bar = div()
         .flex()
@@ -61,7 +61,7 @@ pub(crate) fn render_advanced_panel(
         ))
         .child(adv_tab_btn(
             "adv-docs",
-            "Shared Documents".into(),
+            "Documents".into(),
             AdvancedSubPanel::Documents,
             view,
             theme,
@@ -69,7 +69,7 @@ pub(crate) fn render_advanced_panel(
         ))
         .child(adv_tab_btn(
             "adv-share",
-            "Manual Share".into(),
+            "Share text".into(),
             AdvancedSubPanel::ManualShare,
             view,
             theme,
@@ -77,7 +77,7 @@ pub(crate) fn render_advanced_panel(
         ))
         .child(adv_tab_btn(
             "adv-handoff",
-            format!("Agent Handoff ({})", view.tasks.len()),
+            format!("Handoffs ({})", view.tasks.len()),
             AdvancedSubPanel::Handoff,
             view,
             theme,
@@ -85,7 +85,7 @@ pub(crate) fn render_advanced_panel(
         ))
         .child(adv_tab_btn(
             "adv-export",
-            "Export & Projections".into(),
+            "Export".into(),
             AdvancedSubPanel::ExportProjections,
             view,
             theme,
@@ -128,22 +128,13 @@ pub(crate) fn render_advanced_panel(
                             .child(if mcp_on {
                                 "MCP stdio & local Bootstrap IPC are active."
                             } else {
-                                "MCP is OFF (default). Native Shared State Runtime remains active."
+                                "Conversations sync automatically. Enable MCP only for clients that need it."
                             }),
                     ),
             )
             .child(render_access_panel(view, theme, cx))
             .into_any_element(),
-        AdvancedSubPanel::Documents => div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(render_threads_sidebar(view, theme, cx))
-            .child(render_entries_column(view, theme, cx))
-            .child(render_preview_pane(view, theme, cx))
-            .into_any_element(),
+        AdvancedSubPanel::Documents => render_documents(view, theme, cx).into_any_element(),
         AdvancedSubPanel::ManualShare => {
             render_manual_share_panel(view, theme, cx).into_any_element()
         }
@@ -161,14 +152,14 @@ pub(crate) fn render_advanced_panel(
                     .gap(px(SPACE_SM))
                     .child(ctx_btn(
                         "adv-gen-proj",
-                        "Generate .ct-context/ Projections",
+                        "Export workspace files",
                         true,
                         theme,
                         cx.listener(|this, _, _, cx| this.generate_projections_async(cx)),
                     ))
                     .child(ctx_btn(
                         "adv-git-snap",
-                        "Capture Git Evidence Snapshot",
+                        "Save Git snapshot",
                         false,
                         theme,
                         cx.listener(|this, _, _, cx| this.capture_git_evidence_snapshot(cx)),
@@ -178,7 +169,7 @@ pub(crate) fn render_advanced_panel(
                 div()
                     .text_size(px(FONT_SIZE_SMALL))
                     .text_color(theme.text_muted)
-                    .child("SQLite remains canonical. Generated .ct-context/ files are optional one-way projections."),
+                    .child("Export writes a copy to .ct-context/. Editing the copy does not change shared data."),
             )
             .into_any_element(),
     };
@@ -192,4 +183,44 @@ pub(crate) fn render_advanced_panel(
         .overflow_hidden()
         .child(sub_bar)
         .child(content)
+}
+
+fn render_documents(
+    view: &ContextPanelView,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> impl IntoElement + use<> {
+    let columns = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .overflow_hidden()
+        .child(render_threads_sidebar(view, theme, cx))
+        .child(render_entries_column(view, theme, cx))
+        .child(render_preview_pane(view, theme, cx));
+    let mut panel = div().flex().flex_col().flex_1().min_h_0().min_w_0();
+    if view.selected_thread_id.is_some() {
+        let actions = div()
+            .flex()
+            .gap(px(SPACE_SM))
+            .px(px(SPACE_LG))
+            .py(px(SPACE_SM))
+            .child(ctx_btn(
+                "ctx-l1-summary",
+                "Thread summary",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.load_thread_summary_async(cx)),
+            ))
+            .child(ctx_btn(
+                "ctx-export-md",
+                "Export Markdown",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.export_selected_thread_markdown(cx)),
+            ));
+        panel = panel.child(actions);
+    }
+    panel.child(columns)
 }

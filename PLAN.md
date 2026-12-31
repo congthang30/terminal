@@ -270,7 +270,14 @@ Authoritative design specifications live in `docs/shared-context/` (`README.md`,
 2. **Live verification of R3–R6:** Interactive Wayland settings editing, live `claude`/`codex` JSONL status transitions, `notify-send` desktop alerts, and multi-pane task execution require human verification on a live desktop session.
 3. **Shared Context R7.0 Native CLI Pilot Authorization:** Live interactive tests against external providers (`codex`, `agy`, `claude`, `gemini`) require user approval for disposable account/quota usage and optional session-only MCP configuration before native E2E capabilities can move from `NOT VERIFIED` to `GO`/`CONDITIONAL GO`.
 
+## Agents UI simplification (complete)
+
+- [x] Keep launch and open actions visible in Activity. Move desktop alerts, rescan and process details under Details.
+- [x] Show context tools where they apply, preserve explicit reader selection and keep existing permissions revocable.
+
 ## Changelog
+
+- 2027-01-01 — Simplified Agents navigation and workspace sharing controls. Activity lists installed launchers. Shared Context groups maintenance in Sync & settings and keeps optional tools in Advanced.
 
 - 2026-12-31: **M14 Same-Pane Cross-Workspace Retry (`d6908fe`)** — Khắc phục finding P2 cuối cùng từ Codex M13 Review: đổi `host_managed.rs` sang `revoke_pane_grants(&pane_id, ...)` để giữ `pane_id` trên pending revocation khi cross-workspace prior grant revoke lỗi, đảm bảo các lần retry tiếp theo (cả `Some(cur_gen)` lẫn `None`) của cùng pane đều giữ rollback cho tới khi workspace cũ phục hồi, không ảnh hưởng pane độc lập trên workspace khác. Mở rộng `runtime_m13_cross_workspace_revoke.rs`; toàn bộ verification gate PASS (`183 passed, 0 failed, 3 ignored`).
 - 2026-12-31: **M13 Cross-Workspace Revocation Isolation (`418ead2`)** — Khắc phục lỗi P1 từ Codex M12 Review: tách `revoke_owned_grants` (operation-specific), `revoke_pane_grants` (pane-scoped), `revoke_workspace_prefix_grants` (workspace-scoped) khỏi `reconcile_pending_revocations` (global background) trong `host.rs`/`host_cleanup.rs`/`host_pairing.rs`; lỗi DB tạm thời của workspace A không còn làm thất bại hay rollback đăng ký/thay thế/unregister pane của workspace B, trong khi vẫn giữ rollback khi cùng một pane chuyển workspace và giữ nguyên CAS fencing. Bổ sung `runtime_m13_cross_workspace_revoke.rs`; toàn bộ verification gate PASS (`183 passed, 0 failed, 3 ignored`).
