@@ -55,10 +55,12 @@ fn setup_fake_agy(agy_root: &Path, ws_root: &Path, other_root: &Path) -> TestRes
 fn setup_fake_codex_modern(codex_root: &Path, ws_root: &Path) -> TestResult {
     let codex_sess_dir = codex_root.join("sessions/2026/12/31");
     fs::create_dir_all(&codex_sess_dir)?;
+    // Simulate Codex 0.179.0's ~20 KB base_instructions inside line 1 session_meta.
+    let large_base_instr = "x".repeat(22_000);
     fs::write(
         codex_sess_dir.join("rollout-2026-12-31-modern.jsonl"),
         format!(
-            "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n\
+            "{{\"type\":\"session_meta\",\"payload\":{{\"base_instructions\":\"{large_base_instr}\",\"cwd\":\"{}\"}}}}\n\
              {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"dev-1\",\"role\":\"developer\",\"content\":[{{\"type\":\"input_text\",\"text\":\"SYSTEM_PROMPT_HIDDEN\"}}]}}}}\n\
              {{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"id\":\"env-1\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"<environment_context>cwd</environment_context>\"}}]}}}}\n\
              {{\"type\":\"response_item\",\"payload\":{{\"type\":\"reasoning\",\"id\":\"rsn-1\",\"summary\":[]}}}}\n\

@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -237,15 +237,23 @@ pub(crate) fn collect_jsonl(
 }
 
 pub(crate) fn codex_file_has_cwd(path: &Path, norm_root: &str, raw_root: &str) -> bool {
-    let Ok(mut file) = File::open(path) else {
+    let Ok(file) = File::open(path) else {
         return false;
     };
-    let mut buf = vec![0u8; 8 * 1024];
-    let Ok(n) = file.read(&mut buf) else {
-        return false;
-    };
-    for line in String::from_utf8_lossy(&buf[..n]).lines().take(12) {
-        let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    for _ in 0..12 {
+        line.clear();
+        let Ok(n) = reader.read_line(&mut line) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        if line.len() > 512 * 1024 {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&line) else {
             continue;
         };
         let found = val
