@@ -7,7 +7,9 @@ use crate::context::schema_ddl::{
 use crate::context::schema_ddl_conversation::SCHEMA_V7_SQL;
 use crate::context::schema_ddl_event::SCHEMA_V8_SQL;
 use crate::context::schema_ddl_runtime::SCHEMA_V6_SQL;
+use crate::context::schema_ddl_v9::SCHEMA_V9_SQL;
 use crate::context::search_fts::backfill_fts_tx;
+use crate::shared_runtime::conversations::backfill_conversation_fts_tx;
 
 pub const MIN_SQLITE_VERSION_NUMBER: i32 = 3_051_003;
 pub const SCHEMA_VERSION_V1: i32 = 1;
@@ -18,7 +20,8 @@ pub const SCHEMA_VERSION_V5: i32 = 5;
 pub const SCHEMA_VERSION_V6: i32 = 6;
 pub const SCHEMA_VERSION_V7: i32 = 7;
 pub const SCHEMA_VERSION_V8: i32 = 8;
-pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V8;
+pub const SCHEMA_VERSION_V9: i32 = 9;
+pub const CURRENT_SCHEMA_VERSION: i32 = SCHEMA_VERSION_V9;
 
 pub fn sqlite_version_number() -> i32 {
     rusqlite::version_number()
@@ -104,6 +107,12 @@ fn apply_migrations_tx(
     }
     if current < SCHEMA_VERSION_V8 {
         tx.execute_batch(SCHEMA_V8_SQL).map_err(map_sqlite_error)?;
+    }
+    if current < SCHEMA_VERSION_V9 {
+        tx.execute_batch(SCHEMA_V9_SQL).map_err(map_sqlite_error)?;
+        if current > 0 {
+            let _ = backfill_conversation_fts_tx(tx)?;
+        }
     }
     Ok(())
 }

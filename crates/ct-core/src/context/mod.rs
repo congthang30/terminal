@@ -16,6 +16,7 @@ pub mod git_evidence;
 pub mod handoff;
 pub mod host;
 pub mod host_cleanup;
+pub mod host_health;
 pub mod host_managed;
 pub mod host_pairing;
 pub mod host_sessions;
@@ -34,6 +35,7 @@ pub mod schema_ddl;
 pub mod schema_ddl_conversation;
 pub mod schema_ddl_event;
 pub mod schema_ddl_runtime;
+pub mod schema_ddl_v9;
 pub mod search_fts;
 pub mod search_norm;
 pub mod snapshot;
@@ -96,6 +98,7 @@ pub use handoff::{
     MAX_HANDOFF_DEPTH, TaskEvent, TaskPriority, TaskStatus,
 };
 pub use host::SharedStateRuntime;
+pub use host_health::{RuntimeConfig, RuntimeHealthReport};
 pub use identity::{
     AgentId, AgentInstanceId, AppRunId, ConnectionId, ConversationId, ConversationIdentity,
     ConversationKey, EntryId, EventId, EvidenceLevel, GrantId, MessageId, OperationKey,

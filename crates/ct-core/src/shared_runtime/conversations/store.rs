@@ -1,6 +1,7 @@
 use rusqlite::OptionalExtension;
 
 use super::decode::{parse_completion, parse_confidence, parse_method, parse_role};
+use super::fts::upsert_conversation_fts_tx;
 use super::types::*;
 use crate::context::{
     AgentInstanceId, ContextError, ContextStore, ConversationId, MessageId, SessionId, WorkspaceId,
@@ -128,6 +129,14 @@ impl ContextStore {
             "INSERT INTO capture_receipt(provider_id,session_id,source_event_id,message_id,revision_no,received_ms) VALUES(?1,?2,?3,?4,?5,?6)",
             rusqlite::params![provider_id, session_id, input.source_event_id, input.message_id.as_str(), revision, input.captured_at],
         ).map_err(crate::context::error::map_sqlite_error)?;
+        upsert_conversation_fts_tx(
+            &tx,
+            workspace_id.as_str(),
+            input.conversation_id.as_str(),
+            input.message_id.as_str(),
+            input.role.as_str(),
+            &input.body,
+        )?;
         tx.execute("UPDATE conversation SET last_activity_ms=MAX(last_activity_ms,?1) WHERE conversation_id=?2", rusqlite::params![input.captured_at, input.conversation_id.as_str()])
             .map_err(crate::context::error::map_sqlite_error)?;
         let event_payload = serde_json::json!({

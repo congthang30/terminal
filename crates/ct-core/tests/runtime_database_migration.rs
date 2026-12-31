@@ -52,7 +52,11 @@ fn v5_to_v8_migration_preserves_history_and_separates_same_provider_instances() 
     let legacy = Connection::open(&path).expect("open synthetic v5 database");
     legacy
         .execute_batch(
-            "DROP TABLE runtime_event; DROP TABLE capture_receipt; DROP TABLE message_revision;
+            "DROP TABLE test_evidence; DROP TABLE context_acknowledgement;
+             DROP TABLE context_delivery; DROP TABLE context_edge; DROP TABLE context_node;
+             DROP TABLE failed_runtime_event; DROP TABLE runtime_checkpoint;
+             DROP TABLE conversation_message_fts;
+             DROP TABLE runtime_event; DROP TABLE capture_receipt; DROP TABLE message_revision;
              DROP TABLE conversation_message; DROP TABLE conversation;
              DROP TABLE runtime_session; DROP TABLE agent_instance; DROP TABLE agent_registry;
              PRAGMA user_version=5;",

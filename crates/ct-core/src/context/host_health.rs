@@ -1,0 +1,132 @@
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::context::error::{ContextError, map_sqlite_error};
+use crate::context::host::SharedStateRuntime;
+use crate::context::identity::WorkspaceId;
+use crate::context::schema::read_user_version;
+use crate::context::store::ContextStore;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeConfig {
+    pub mcp_enabled: bool,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self { mcp_enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeHealthReport {
+    pub workspace_id: WorkspaceId,
+    pub workspace_enabled: bool,
+    pub workspace_revision: i64,
+    pub schema_version: i32,
+    pub mcp_enabled: bool,
+    pub ipc_running: bool,
+    pub active_workers: usize,
+    pub registered_agents: usize,
+    pub active_sessions: usize,
+    pub conversation_count: usize,
+    pub indexed_message_count: usize,
+    pub latest_event_sequence: i64,
+    pub unresolved_failed_events: usize,
+    pub storage_bytes: u64,
+    pub is_sqlite_integrity_ok: bool,
+}
+
+impl ContextStore {
+    pub fn collect_health_metrics(
+        &self,
+        mcp_enabled: bool,
+        ipc_running: bool,
+        active_workers: usize,
+    ) -> Result<RuntimeHealthReport, ContextError> {
+        let ws = self.workspace_state()?;
+        let schema_version = read_user_version(&self.conn)?;
+        let ws_id = self.workspace_id().as_str();
+        let registered_agents = count_query(
+            &self.conn,
+            "SELECT COUNT(*) FROM agent_instance WHERE workspace_id=?1",
+            ws_id,
+        )?;
+        let active_sessions = count_query(
+            &self.conn,
+            "SELECT COUNT(*) FROM runtime_session WHERE workspace_id=?1 AND ended_at IS NULL",
+            ws_id,
+        )?;
+        let conversation_count = count_query(
+            &self.conn,
+            "SELECT COUNT(*) FROM conversation WHERE workspace_id=?1 AND deleted_ms IS NULL",
+            ws_id,
+        )?;
+        let indexed_message_count = count_query(
+            &self.conn,
+            "SELECT COUNT(*) FROM conversation_message_fts WHERE workspace_id=?1",
+            ws_id,
+        )?;
+        let latest_event_sequence: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(sequence_no),0) FROM runtime_event WHERE workspace_id=?1",
+                [ws_id],
+                |row| row.get(0),
+            )
+            .map_err(map_sqlite_error)?;
+        let unresolved_failed_events = count_query(
+            &self.conn,
+            "SELECT COUNT(*) FROM failed_runtime_event WHERE workspace_id=?1 AND resolved_ms IS NULL",
+            ws_id,
+        )?;
+        let integrity: String = self
+            .conn
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))
+            .map_err(map_sqlite_error)?;
+        Ok(RuntimeHealthReport {
+            workspace_id: ws.id,
+            workspace_enabled: ws.enabled,
+            workspace_revision: ws.current_revision,
+            schema_version,
+            mcp_enabled,
+            ipc_running,
+            active_workers,
+            registered_agents,
+            active_sessions,
+            conversation_count,
+            indexed_message_count,
+            latest_event_sequence,
+            unresolved_failed_events,
+            storage_bytes: self.storage_usage().total_bytes,
+            is_sqlite_integrity_ok: integrity == "ok",
+        })
+    }
+}
+
+impl SharedStateRuntime {
+    pub fn health_report(
+        &self,
+        workspace_id: &WorkspaceId,
+        db_path: &Path,
+    ) -> Result<RuntimeHealthReport, ContextError> {
+        let mcp_enabled = self.is_mcp_enabled();
+        let ipc_running = self.is_ipc_running();
+        let active_workers = self.active_worker_count();
+        self.run_on_workspace(workspace_id, db_path, 256, move |store| {
+            store.collect_health_metrics(mcp_enabled, ipc_running, active_workers)
+        })
+    }
+}
+
+fn count_query(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    workspace_id: &str,
+) -> Result<usize, ContextError> {
+    let n: i64 = conn
+        .query_row(sql, [workspace_id], |row| row.get(0))
+        .map_err(map_sqlite_error)?;
+    Ok(usize::try_from(n.max(0)).unwrap_or(0))
+}

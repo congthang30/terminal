@@ -25,6 +25,7 @@ pub struct SharedStateRuntime {
     #[cfg(unix)]
     ipc_server: Mutex<Option<BootstrapIpcServer>>,
     ipc_running: Arc<AtomicBool>,
+    mcp_enabled: AtomicBool,
     lifecycle_lock: Mutex<()>,
     pub(crate) binding_lock: Mutex<()>,
     workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
@@ -54,6 +55,7 @@ impl SharedStateRuntime {
             #[cfg(unix)]
             ipc_server: Mutex::new(None),
             ipc_running: Arc::new(AtomicBool::new(false)),
+            mcp_enabled: AtomicBool::new(true),
             lifecycle_lock: Mutex::new(()),
             binding_lock: Mutex::new(()),
             workers: Mutex::new(HashMap::new()),
@@ -123,6 +125,40 @@ impl SharedStateRuntime {
         Ok(())
     }
 
+    pub fn new_with_config(
+        base_socket_path: PathBuf,
+        config: crate::context::host_health::RuntimeConfig,
+    ) -> Result<Self, ContextError> {
+        let rt = Self::new(base_socket_path)?;
+        rt.mcp_enabled.store(config.mcp_enabled, Ordering::Release);
+        Ok(rt)
+    }
+
+    pub fn is_mcp_enabled(&self) -> bool {
+        self.mcp_enabled.load(Ordering::Acquire)
+    }
+
+    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
+        self.mcp_enabled.store(enabled, Ordering::Release);
+        if !enabled {
+            self.stop_ipc();
+        } else {
+            let has_enabled = self.enabled_workspaces.lock().is_ok_and(|m| !m.is_empty());
+            if has_enabled {
+                self.ensure_ipc_started()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn active_worker_count(&self) -> usize {
+        self.workers.lock().map_or(0, |w| w.len())
+    }
+
     pub fn is_ipc_running(&self) -> bool {
         self.ipc_running.load(Ordering::Acquire)
     }
@@ -173,7 +209,9 @@ impl SharedStateRuntime {
             .lifecycle_lock
             .lock()
             .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
-        self.ensure_ipc_started()?;
+        if self.is_mcp_enabled() {
+            self.ensure_ipc_started()?;
+        }
         let ws = self.run_on_workspace(workspace_id, db_path, 256, |store| {
             store.set_workspace_enabled(true)
         })?;
@@ -236,6 +274,7 @@ impl SharedStateRuntime {
     pub fn stop_ipc(&self) {}
 
     pub fn shutdown(&self) {
+        self.end_managed_sessions_by_prefix(None);
         if let Ok(mut map) = self.enabled_workspaces.lock() {
             map.clear();
         }

@@ -98,30 +98,48 @@ fn load_conversation_access(
     })
 }
 
-fn authorize_conversation_access(access: &ConversationAccess) -> Result<(), ContextError> {
-    if access.owner_instance == access.reader_instance {
-        return Ok(());
+pub(crate) fn can_read_conversation_scope(
+    owner_instance: &str,
+    reader_instance: &str,
+    conversation_scope: ConversationSharingScope,
+    conversation_thread: Option<&str>,
+    reader_scope: &str,
+    reader_thread: Option<&str>,
+) -> bool {
+    if owner_instance == reader_instance {
+        return true;
     }
-    let allowed = match access.conversation_scope {
+    match conversation_scope {
         ConversationSharingScope::Private | ConversationSharingScope::TaskShared => false,
         ConversationSharingScope::ThreadShared => {
-            access.conversation_thread == access.reader_thread
+            conversation_thread.is_some()
+                && conversation_thread == reader_thread
                 && matches!(
-                    access.reader_scope.as_str(),
+                    reader_scope,
                     "thread_shared" | "workspace_shared" | "full_conversation_shared"
                 )
         }
         ConversationSharingScope::WorkspaceShared => {
             matches!(
-                access.reader_scope.as_str(),
+                reader_scope,
                 "workspace_shared" | "full_conversation_shared"
             )
         }
         ConversationSharingScope::FullConversationShared => {
-            access.reader_scope == "full_conversation_shared"
+            reader_scope == "full_conversation_shared"
         }
-    };
-    if allowed {
+    }
+}
+
+fn authorize_conversation_access(access: &ConversationAccess) -> Result<(), ContextError> {
+    if can_read_conversation_scope(
+        access.owner_instance.as_str(),
+        access.reader_instance.as_str(),
+        access.conversation_scope,
+        access.conversation_thread.as_deref(),
+        access.reader_scope.as_str(),
+        access.reader_thread.as_deref(),
+    ) {
         Ok(())
     } else {
         Err(ContextError::denied(
