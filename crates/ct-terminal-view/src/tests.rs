@@ -4,7 +4,8 @@ use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 
-use crate::{PaneId, TerminalLaunchConfig, TerminalPalette, TerminalSession};
+use crate::session::TerminalSession;
+use crate::{PaneId, TerminalLaunchConfig, TerminalPalette};
 
 #[test]
 fn enqueue_write_respects_fifo_and_ignores_exited_state() {

@@ -3,11 +3,13 @@ pub mod platform_ipc;
 pub mod session;
 mod workers;
 
+#[cfg(test)]
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
+#[cfg(test)]
 use crate::pty::session::PtySession;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -53,11 +55,13 @@ pub trait PtyEventSink: Send + Sync + 'static {
     fn send_exit(&self, pane_id: &PaneId, exit_code: Option<u32>);
 }
 
+#[cfg(test)]
 #[derive(Default)]
 pub struct PtyManager {
     sessions: HashMap<PaneId, PtySession>,
 }
 
+#[cfg(test)]
 impl PtyManager {
     pub fn new() -> Self {
         Self::default()

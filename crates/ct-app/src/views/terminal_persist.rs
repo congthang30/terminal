@@ -54,7 +54,6 @@ impl TerminalView {
                 }
             })),
             on_font_delta: self.on_font_delta.clone(),
-            ..Default::default()
         };
         let (palette, font_size, shortcuts) = (
             self.theme.to_terminal_palette(),

@@ -149,9 +149,6 @@ impl TerminalPaneView {
         cx: &mut Context<Self>,
     ) {
         self.focus_handle.focus(window, cx);
-        if let Some(cb) = &self.callbacks.on_focus {
-            cb(self.session.pane_id());
-        }
         let formatted = format_dropped_paths(paths.paths());
         if !formatted.is_empty() {
             self.session.clear_selection();

@@ -18,15 +18,12 @@ use crate::snapshot::RenderSnapshot;
 
 const DRAIN_TICK: Duration = Duration::from_millis(8);
 
-pub type PaneEventCallback = Arc<dyn Fn(&PaneId) + Send + Sync>;
 pub type PaneTitleCallback = Arc<dyn Fn(&PaneId, String) + Send + Sync>;
 pub type FontDeltaCallback = Arc<dyn Fn(i8) + Send + Sync>;
 
 #[derive(Default)]
 pub struct TerminalPaneCallbacks {
-    pub on_focus: Option<PaneEventCallback>,
     pub on_title: Option<PaneTitleCallback>,
-    pub on_status_changed: Option<PaneEventCallback>,
     pub on_font_delta: Option<FontDeltaCallback>,
 }
 
@@ -69,11 +66,6 @@ impl TerminalPaneView {
                     {
                         cb(view.session.pane_id(), title);
                     }
-                    if drain.exited.is_some()
-                        && let Some(cb) = &view.callbacks.on_status_changed
-                    {
-                        cb(view.session.pane_id());
-                    }
                     if drain.bytes_drained > 0 || drain.exited.is_some() {
                         cx.notify();
                     }
@@ -101,10 +93,6 @@ impl TerminalPaneView {
             scroll_pixel_remainder: 0.0,
             mouse_drag_button: None,
         }
-    }
-
-    pub fn pane_id(&self) -> &PaneId {
-        self.session.pane_id()
     }
 
     pub fn has_foreground_job(&self) -> bool {
@@ -148,18 +136,11 @@ impl TerminalPaneView {
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.preedit.clear();
         self.session.restart();
-        if let Some(cb) = &self.callbacks.on_status_changed {
-            cb(self.session.pane_id());
-        }
         cx.notify();
     }
 
     pub fn terminate_now(&mut self) {
         self.session.terminate_sync();
-    }
-
-    pub fn focus_terminal(&self, window: &mut Window, cx: &mut App) {
-        self.focus_handle.focus(window, cx);
     }
 
     pub(crate) fn font_size_px(&self) -> f32 {
@@ -199,7 +180,7 @@ impl TerminalPaneView {
         self.cell_width = cw;
         self.cell_height = ch;
         self.session.request_resize(cols, rows);
-        self.session.apply_pending_resize(false);
+        self.session.apply_pending_resize();
     }
 
     pub(crate) fn write_fifo(&mut self, bytes: Vec<u8>) {
