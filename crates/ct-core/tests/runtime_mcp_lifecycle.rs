@@ -215,3 +215,82 @@ fn m8_p1_05_per_workspace_mcp_disable_preserves_other_workspace_ipc_and_grants()
         .expect("count b");
     assert_eq!(b_count, 0, "workspace B must still have 0 active grants");
 }
+
+#[test]
+fn m10_03_concurrent_grant_issuance_vs_workspace_disable_never_leaves_active_grant() {
+    use std::sync::{Arc, Barrier};
+    let dir = tempdir().expect("tmp");
+    let sock = dir.path().join("bootstrap.sock");
+    let (db_a, db_b) = (dir.path().join("a.sqlite"), dir.path().join("b.sqlite"));
+    let (ws_a, ws_b) = (
+        WorkspaceId::generate().expect("a"),
+        WorkspaceId::generate().expect("b"),
+    );
+    let init_ws = |db: &std::path::Path, ws: &WorkspaceId, title: &str| {
+        let mut s = ContextStore::open(db, StoreConfig::for_app(ws.clone())).expect("s");
+        s.set_workspace_enabled(true).expect("en");
+        s.create_thread(title).expect("thr").id
+    };
+    let (thr_a, thr_b) = (init_ws(&db_a, &ws_a, "A"), init_ws(&db_b, &ws_b, "B"));
+
+    let rt = Arc::new(
+        SharedStateRuntime::new_with_config(sock, RuntimeConfig { mcp_enabled: false })
+            .expect("rt"),
+    );
+    rt.enable_workspace(&ws_a, &db_a).expect("ea");
+    rt.enable_workspace(&ws_b, &db_b).expect("eb");
+    rt.set_workspace_mcp_enabled(&ws_a, Some(&db_a), true)
+        .expect("a on");
+    let (_, gid_a) = rt
+        .register_managed_pane_cas(
+            "a:p1".into(),
+            std::process::id(),
+            ProviderId::parse("codex").ok(),
+            true,
+            Some((&ws_a, &db_a, &thr_a, "Codex A".into())),
+            None,
+        )
+        .expect("bind a");
+    let gid_a = gid_a.expect("ga");
+
+    for round in 0..12 {
+        rt.set_workspace_mcp_enabled(&ws_b, Some(&db_b), true)
+            .expect("b on");
+        let barrier = Arc::new(Barrier::new(2));
+        let (rt1, rt2) = (Arc::clone(&rt), Arc::clone(&rt));
+        let (b1, b2) = (Arc::clone(&barrier), Arc::clone(&barrier));
+        let (ws1, db1, tid1) = (ws_b.clone(), db_b.clone(), thr_b.clone());
+        let (ws2, db2) = (ws_b.clone(), db_b.clone());
+
+        let t_issue = std::thread::spawn(move || {
+            b1.wait();
+            let res = rt1.register_managed_pane_cas(
+                format!("b:race-{round}"),
+                std::process::id(),
+                ProviderId::parse("codex").ok(),
+                true,
+                Some((&ws1, &db1, &tid1, "Codex B".into())),
+                None,
+            );
+            drop(res);
+        });
+        let t_disable = std::thread::spawn(move || {
+            b2.wait();
+            rt2.set_workspace_mcp_enabled(&ws2, Some(&db2), false)
+                .expect("off");
+        });
+        t_issue.join().expect("join");
+        t_disable.join().expect("join");
+        assert!(!rt.is_workspace_mcp_enabled(&ws_b));
+        let b_active = rt
+            .run_on_workspace(&ws_b, &db_b, 256, |s| Ok(s.list_active_grants()?.len()))
+            .expect("count b");
+        assert_eq!(b_active, 0, "round {round}: workspace B leaked grant");
+    }
+    let a_still = rt
+        .run_on_workspace(&ws_a, &db_a, 256, move |s| {
+            Ok(s.list_active_grants()?.iter().any(|g| g.id == gid_a))
+        })
+        .expect("check a");
+    assert!(a_still, "workspace A grant must remain intact");
+}

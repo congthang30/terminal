@@ -81,6 +81,15 @@ impl SharedStateRuntime {
         mode: AuthorizationMode,
         expected_generation: Option<u64>,
     ) -> Result<(PaneGeneration, Option<GrantId>), ContextError> {
+        let _lc_guard = if workspace_auth.is_some() {
+            Some(
+                self.lifecycle_lock
+                    .lock()
+                    .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?,
+            )
+        } else {
+            None
+        };
         let _bind_guard = self
             .binding_lock
             .lock()

@@ -16,6 +16,10 @@ use crate::context::store_grants::CreateGrantInput;
 
 impl SharedStateRuntime {
     pub fn open_pairing_window(&self) -> Result<i64, ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
         if !self.is_mcp_enabled() {
             return Err(ContextError::denied("MCP adapter is disabled"));
         }
@@ -34,15 +38,13 @@ impl SharedStateRuntime {
     }
 
     pub fn is_pairing_window_open(&self) -> bool {
-        self.registry
-            .lock()
-            .is_ok_and(|reg| reg.is_pair_window_open())
+        self.registry.lock().is_ok_and(|r| r.is_pair_window_open())
     }
 
     pub fn list_pending_pairs(&self) -> Vec<PendingPairSummary> {
         self.registry
             .lock()
-            .map(|mut reg| reg.list_pending_pairs())
+            .map(|mut r| r.list_pending_pairs())
             .unwrap_or_default()
     }
 
@@ -52,14 +54,14 @@ impl SharedStateRuntime {
     ) -> Vec<LiveConnectionRecord> {
         self.registry
             .lock()
-            .map(|mut reg| reg.list_live_connections(workspace_id))
+            .map(|mut r| r.list_live_connections(workspace_id))
             .unwrap_or_default()
     }
 
     pub fn reject_pending_pair(&self, pair_id: &str) -> bool {
         self.registry
             .lock()
-            .is_ok_and(|mut reg| reg.reject_manual_pair(pair_id))
+            .is_ok_and(|mut r| r.reject_manual_pair(pair_id))
     }
 
     pub fn approve_pending_pair(
@@ -100,6 +102,10 @@ impl SharedStateRuntime {
         confirmed_provider: Option<ProviderId>,
         author_label: String,
     ) -> Result<LiveConnectionRecord, ContextError> {
+        let _lc = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
         if !self.is_workspace_mcp_enabled(workspace_id) {
             return Err(ContextError::denied("MCP disabled for workspace"));
         }
@@ -127,8 +133,8 @@ impl SharedStateRuntime {
             provider.as_ref().map_or("agent", |p| p.as_str()),
             pending.connection_id.as_str()
         );
-        let (conn_id, tid_c, principal_c, conv_c, prov_c, label_c) = (
-            pending.connection_id.clone(),
+        let conn_id = pending.connection_id.clone();
+        let (tid_c, principal_c, conv_c, prov_c, label_c) = (
             thread_id.clone(),
             principal.clone(),
             conv_key.clone(),
@@ -203,13 +209,12 @@ impl SharedStateRuntime {
             .lock()
             .map_err(|_| ContextError::busy("binding lock poisoned"))?;
         let gid = grant_id.clone();
-        let revoked = self.run_on_workspace(workspace_id, db_path, 256, move |store| {
-            store.revoke_grant(&gid)
-        })?;
+        let revoked =
+            self.run_on_workspace(workspace_id, db_path, 256, move |s| s.revoke_grant(&gid))?;
         let panes = self
             .registry
             .lock()
-            .map(|mut reg| reg.mark_grant_revoked(grant_id))
+            .map(|mut r| r.mark_grant_revoked(grant_id))
             .unwrap_or_default();
         Ok((revoked, panes))
     }
@@ -238,21 +243,15 @@ impl SharedStateRuntime {
                 None => reg.revoke_managed_pane(pane_id),
             }
         };
-        if let Err(err) = self.revoke_owned_grants(&drained) {
-            tracing::debug!(error = %err, "managed pane SQLite grant revoke failed");
-        }
+        drop(self.revoke_owned_grants(&drained));
         self.end_managed_session(pane_id);
         true
     }
 
-    pub fn revoke_thread_connections(
-        &self,
-        workspace_id: &WorkspaceId,
-        thread_id: &ThreadId,
-    ) -> Vec<String> {
+    pub fn revoke_thread_connections(&self, ws: &WorkspaceId, tid: &ThreadId) -> Vec<String> {
         self.registry
             .lock()
-            .map(|mut reg| reg.revoke_thread_connections(workspace_id, thread_id))
+            .map(|mut r| r.revoke_thread_connections(ws, tid))
             .unwrap_or_default()
     }
 
@@ -263,11 +262,9 @@ impl SharedStateRuntime {
         let drained = self
             .registry
             .lock()
-            .map(|mut reg| reg.revoke_workspace_panes_by_prefix(workspace_prefix))
+            .map(|mut r| r.revoke_workspace_panes_by_prefix(workspace_prefix))
             .unwrap_or_default();
-        if let Err(err) = self.revoke_owned_grants(&drained) {
-            tracing::debug!(error = %err, "unregister workspace panes SQLite revoke failed");
-        }
+        drop(self.revoke_owned_grants(&drained));
         self.end_managed_sessions_by_prefix(Some(workspace_prefix));
     }
 
@@ -291,9 +288,6 @@ impl SharedStateRuntime {
                 first_err = Some(err);
             }
         }
-        match first_err {
-            Some(err) => Err(err),
-            None => Ok(()),
-        }
+        first_err.map_or(Ok(()), Err)
     }
 }

@@ -177,3 +177,109 @@ fn m10_01_corrupted_provider_db_reports_failure_while_missing_providers_report_u
     assert!(r_bad_json.failed_sessions >= 1);
     assert_eq!(r_bad_json.status(), NativeSyncStatus::Failed);
 }
+
+#[test]
+#[ignore = "M10-06 incremental batch replay benchmark run explicitly"]
+fn m10_06_benchmark_incremental_batch_replay_duplicate_ratios() {
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    let dir = tempdir().expect("tmp");
+    let ws_root = dir.path().join("repo");
+    let agy_root = dir.path().join("agy");
+    let codex_root = dir.path().join("codex");
+    let claude_root = dir.path().join("claude");
+    fs::create_dir_all(&ws_root).expect("ws");
+    fs::create_dir_all(codex_root.join("sessions/2026/12/31")).expect("codex");
+    let db = dir.path().join("context.sqlite");
+    let ws_id = WorkspaceId::generate().expect("ws");
+    let mut store = ContextStore::open(&db, StoreConfig::for_app(ws_id)).expect("store");
+    store.set_workspace_enabled(true).expect("enable");
+
+    let rollout = codex_root.join("sessions/2026/12/31/rollout-bench.jsonl");
+    let root_str = ws_root.to_string_lossy().to_string();
+    let make_doc = |count: usize| {
+        let mut buf = format!(
+            "{}\n",
+            serde_json::json!({ "type": "session_meta", "payload": { "cwd": root_str } })
+        );
+        for i in 0..count {
+            let line = serde_json::json!({
+                "type": "response_item",
+                "payload": { "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": format!("Reply message number {i} with realistic payload text for replay benchmarking.") }] }
+            });
+            writeln!(buf, "{line}").expect("write");
+        }
+        buf
+    };
+
+    // 0% duplicate (initial 200 messages)
+    fs::write(&rollout, make_doc(200)).expect("w200");
+    let t0 = Instant::now();
+    let r0 = sync_workspace_native_sessions_report_in(
+        &mut store,
+        &ws_root,
+        &agy_root,
+        &codex_root,
+        &claude_root,
+        10_000,
+    )
+    .expect("0%");
+    let d0 = t0.elapsed();
+    assert_eq!(r0.inserted_messages, 200);
+
+    // 100% duplicate (200/200 existing)
+    let t100 = Instant::now();
+    let r100 = sync_workspace_native_sessions_report_in(
+        &mut store,
+        &ws_root,
+        &agy_root,
+        &codex_root,
+        &claude_root,
+        20_000,
+    )
+    .expect("100%");
+    let d100 = t100.elapsed();
+    assert_eq!(r100.inserted_messages, 0);
+    assert_eq!(r100.duplicate_messages, 200);
+
+    // 99% duplicate (200 existing + 2 new = 202)
+    fs::write(&rollout, make_doc(202)).expect("w202");
+    let t99 = Instant::now();
+    let r99 = sync_workspace_native_sessions_report_in(
+        &mut store,
+        &ws_root,
+        &agy_root,
+        &codex_root,
+        &claude_root,
+        30_000,
+    )
+    .expect("99%");
+    let d99 = t99.elapsed();
+    assert_eq!(r99.inserted_messages, 2);
+    assert_eq!(r99.duplicate_messages, 200);
+
+    // 90% duplicate (202 existing + 22 new = 224)
+    fs::write(&rollout, make_doc(224)).expect("w224");
+    let t90 = Instant::now();
+    let r90 = sync_workspace_native_sessions_report_in(
+        &mut store,
+        &ws_root,
+        &agy_root,
+        &codex_root,
+        &claude_root,
+        40_000,
+    )
+    .expect("90%");
+    let d90 = t90.elapsed();
+    assert_eq!(r90.inserted_messages, 22);
+    assert_eq!(r90.duplicate_messages, 202);
+
+    eprintln!(
+        "M10-06 BENCH: 0%_dup(200)={:.2}ms | 90%_dup(224,22new)={:.2}ms | 99%_dup(202,2new)={:.2}ms | 100%_dup(200,0new)={:.2}ms",
+        d0.as_secs_f64() * 1000.0,
+        d90.as_secs_f64() * 1000.0,
+        d99.as_secs_f64() * 1000.0,
+        d100.as_secs_f64() * 1000.0,
+    );
+}
