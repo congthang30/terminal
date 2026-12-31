@@ -11,11 +11,13 @@ pub(crate) fn render_threads_sidebar(
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
     let mut list = div()
+        .id("ctx-threads-scroll")
         .flex()
         .flex_col()
         .gap(px(SPACE_XS))
         .flex_1()
-        .overflow_hidden();
+        .min_h_0()
+        .overflow_y_scroll();
     for thr in &view.threads {
         let tid = thr.id.clone();
         let is_selected = view.selected_thread_id.as_ref() == Some(&thr.id);
@@ -52,6 +54,7 @@ pub(crate) fn render_threads_sidebar(
                     cx.listener(move |this, _, _, cx| {
                         this.selected_thread_id = Some(tid.clone());
                         this.selected_entry = None;
+                        this.next_cursor = None;
                         this.refresh_workspace_async(cx);
                     }),
                 )
@@ -62,8 +65,9 @@ pub(crate) fn render_threads_sidebar(
     div()
         .flex()
         .flex_col()
-        .w(px(230.0))
+        .w(px(235.0))
         .min_w(px(190.0))
+        .min_h_0()
         .gap(px(SPACE_SM))
         .p(px(SPACE_SM))
         .border_r_1()
@@ -79,6 +83,7 @@ pub(crate) fn render_threads_sidebar(
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(SPACE_XS))
                 .child(ctx_btn(
@@ -94,6 +99,20 @@ pub(crate) fn render_threads_sidebar(
                     false,
                     theme,
                     cx.listener(|this, _, _, cx| this.toggle_archive_selected_thread(cx)),
+                ))
+                .child(ctx_btn(
+                    "ctx-show-archived",
+                    if view.show_archived {
+                        "Hide Archived"
+                    } else {
+                        "Show Archived"
+                    },
+                    view.show_archived,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.show_archived = !this.show_archived;
+                        this.refresh_workspace_async(cx);
+                    }),
                 )),
         )
         .child(list)
@@ -112,6 +131,7 @@ pub(crate) fn render_entries_column(
         theme,
         cx.listener(|this, _, _, cx| {
             this.kind_filter = None;
+            this.next_cursor = None;
             this.refresh_workspace_async(cx);
         }),
     ));
@@ -124,17 +144,20 @@ pub(crate) fn render_entries_column(
             theme,
             cx.listener(move |this, _, _, cx| {
                 this.kind_filter = Some(k);
+                this.next_cursor = None;
                 this.refresh_workspace_async(cx);
             }),
         ));
     }
 
     let mut rows = div()
+        .id("ctx-entries-scroll")
         .flex()
         .flex_col()
         .gap(px(SPACE_XS))
         .flex_1()
-        .overflow_hidden();
+        .min_h_0()
+        .overflow_y_scroll();
     if view.entries.is_empty() {
         rows = rows.child(
             div()
@@ -203,6 +226,15 @@ pub(crate) fn render_entries_column(
                     ),
             );
         }
+        if view.next_cursor.is_some() {
+            rows = rows.child(ctx_btn(
+                "ctx-load-more",
+                "Load More...",
+                false,
+                theme,
+                cx.listener(|this, _, _, cx| this.load_more_entries_async(cx)),
+            ));
+        }
     }
 
     div()
@@ -210,6 +242,7 @@ pub(crate) fn render_entries_column(
         .flex_col()
         .flex_1()
         .min_w(px(260.0))
+        .min_h_0()
         .gap(px(SPACE_SM))
         .p(px(SPACE_SM))
         .border_r_1()
@@ -226,6 +259,18 @@ pub(crate) fn render_entries_column(
                     false,
                     theme,
                     cx.listener(|this, _, _, cx| this.refresh_workspace_async(cx)),
+                ))
+                .child(ctx_btn(
+                    "ctx-search-clear",
+                    "Clear",
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.search_input.update(cx, |f, cx| f.clear(cx));
+                        this.kind_filter = None;
+                        this.next_cursor = None;
+                        this.refresh_workspace_async(cx);
+                    }),
                 )),
         )
         .child(kinds)

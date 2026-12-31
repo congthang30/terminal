@@ -18,6 +18,7 @@ pub(crate) fn render_preview_pane(
         .flex_col()
         .flex_1()
         .min_w(px(280.0))
+        .min_h_0()
         .gap(px(SPACE_SM))
         .p(px(SPACE_MD))
         .overflow_hidden();
@@ -34,7 +35,9 @@ pub(crate) fn render_preview_pane(
                 )
                 .child(
                     div()
+                        .id("ctx-summary-scroll")
                         .flex_1()
+                        .min_h_0()
                         .p(px(SPACE_SM))
                         .rounded(px(RADIUS_CONTROL))
                         .border_1()
@@ -42,7 +45,7 @@ pub(crate) fn render_preview_pane(
                         .bg(theme.bg_overlay)
                         .text_size(px(FONT_SIZE_SMALL))
                         .text_color(theme.text_primary)
-                        .overflow_hidden()
+                        .overflow_y_scroll()
                         .child(summary.clone()),
                 );
         }
@@ -83,15 +86,6 @@ pub(crate) fn render_preview_pane(
                         .items_center()
                         .gap(px(SPACE_XS))
                         .child(ctx_btn(
-                            "ctx-approve-doc",
-                            "Approve 1-Doc (60s)",
-                            false,
-                            theme,
-                            cx.listener(|this, _, _, cx| {
-                                this.approve_single_doc_for_selected_entry(cx)
-                            }),
-                        ))
-                        .child(ctx_btn(
                             "ctx-delete-entry",
                             if is_confirming_del {
                                 "Confirm Delete"
@@ -128,7 +122,9 @@ pub(crate) fn render_preview_pane(
         )
         .child(
             div()
+                .id("ctx-preview-body-scroll")
                 .flex_1()
+                .min_h_0()
                 .p(px(SPACE_SM))
                 .rounded(px(RADIUS_CONTROL))
                 .border_1()
@@ -136,7 +132,7 @@ pub(crate) fn render_preview_pane(
                 .bg(theme.bg_overlay)
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_primary)
-                .overflow_hidden()
+                .overflow_y_scroll()
                 .child(read.body.clone()),
         );
 

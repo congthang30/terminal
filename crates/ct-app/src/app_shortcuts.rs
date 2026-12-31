@@ -2,11 +2,9 @@ use ct_core::config::{save_session, save_workspace_session_only, workspace_sessi
 use ct_core::config_types::{SessionState, WorkspaceProfileConfig};
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
-use ct_core::views::agents::AgentCliPreset;
 use gpui::{Context, KeyDownEvent, Window};
 
 use crate::app::CtTerminalApp;
-use crate::home_view::NewPaneSpec;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE};
 
@@ -29,30 +27,6 @@ impl CtTerminalApp {
         cx.notify();
     }
 
-    pub fn launch_agent_pane(
-        &mut self,
-        preset: &AgentCliPreset,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.active_popover = ActivePopover::None;
-        self.active_tab = NavTabId::Home;
-        let spec = NewPaneSpec {
-            title: if preset.command.is_empty() {
-                String::new()
-            } else {
-                preset.name.clone()
-            },
-            icon: preset.icon.clone(),
-            watermark: preset.watermark.clone(),
-            cwd: Some(self.workspace_root.clone()),
-            startup_cmd: (!preset.command.is_empty()).then(|| preset.command.clone()),
-        };
-        self.home_view
-            .update(cx, |home, cx| home.add_pane(spec, window, cx));
-        cx.notify();
-    }
-
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let busy = self.total_busy_panes(cx);
         if busy > 0 {
@@ -66,6 +40,7 @@ impl CtTerminalApp {
     pub fn force_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_confirm_busy = None;
         self.save_all_sessions_now(cx);
+        self.context_host.shutdown();
         self.sysstats_handle.stop();
         self.home_view.update(cx, |home, cx| home.terminate_all(cx));
         self.terminal_view

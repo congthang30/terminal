@@ -1,0 +1,119 @@
+use std::sync::Arc;
+
+use ct_core::context::AcquireClaimInput;
+use gpui::{ClipboardItem, Context};
+
+use crate::views::context_view::ContextPanelView;
+
+impl ContextPanelView {
+    pub fn acquire_claim_from_input(&mut self, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let Some(tid) = self.selected_thread_id.clone() else {
+            self.error_notice = Some("Select a thread before adding an advisory claim.".into());
+            cx.notify();
+            return;
+        };
+        let rel_path = self.claim_path_input.read(cx).value().trim().to_string();
+        if rel_path.is_empty() {
+            return;
+        }
+        let actor = self.human_actor();
+        let wt_key = self.workspace_root.clone();
+        let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 512, move |store| {
+                        store.acquire_file_claim_as(
+                            &actor,
+                            AcquireClaimInput {
+                                thread_id: tid,
+                                worktree_key: wt_key,
+                                rel_path,
+                                owner_principal: "user".into(),
+                                task_id: None,
+                                ttl_ms: 15 * 60 * 1000,
+                            },
+                        )
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.generation != gen_id {
+                    return;
+                }
+                match res {
+                    Ok(Ok(claim)) => {
+                        v.claim_path_input.update(cx, |f, cx| f.clear(cx));
+                        v.status_notice = Some(format!(
+                            "Advisory claim set on '{}' (not an OS lock).",
+                            claim.display_path
+                        ));
+                        v.refresh_workspace_async(cx);
+                    }
+                    Ok(Err(conflict)) => {
+                        v.error_notice = Some(format!(
+                            "Conflict: '{}' already claimed by {}",
+                            conflict.requested_path, conflict.conflicting_owner
+                        ));
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "claim callback dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn release_claim_async(&mut self, claim_id: String, cx: &mut Context<Self>) {
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let Some(tid) = self.selected_thread_id.clone() else {
+            return;
+        };
+        let actor = self.human_actor();
+        let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 256, move |store| {
+                        store.release_file_claim_as(&actor, &tid, &claim_id)
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.generation != gen_id {
+                    return;
+                }
+                match res {
+                    Ok(_) => {
+                        v.status_notice = Some("Released advisory file claim.".into());
+                        v.refresh_workspace_async(cx);
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "release claim dropped");
+            }
+        })
+        .detach();
+    }
+
+    pub fn copy_provider_setup_cmd(&mut self, cmd: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(cmd));
+        self.status_notice = Some("Copied provider MCP setup command to clipboard.".into());
+        cx.notify();
+    }
+}

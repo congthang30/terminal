@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ct_core::config_types::SavedContextState;
+use ct_core::context::{SharedContextHost, ThreadId, WorkspaceId};
 use ct_core::views::agents::{AgentCliPreset, list_agent_presets};
 use ct_core::views::agents_monitor::{
     AgentPaneSnapshot, AgentStatus, PaneSurface, send_local_desktop_notification,
@@ -51,6 +52,7 @@ impl AgentsView {
         workspace_name: String,
         workspace_root: String,
         saved_context: Option<SavedContextState>,
+        context_host: Arc<SharedContextHost>,
         theme: ThemeTokens,
         on_jump: JumpToPaneCallback,
         on_launch: LaunchAgentCallback,
@@ -66,6 +68,7 @@ impl AgentsView {
                 workspace_name,
                 workspace_root,
                 saved_context,
+                context_host,
                 panel_theme,
                 on_pull_selection,
                 on_context_changed,
@@ -113,6 +116,18 @@ impl AgentsView {
 
     pub fn export_context_state(&self, cx: &gpui::App) -> SavedContextState {
         self.context_panel.read(cx).saved_state()
+    }
+
+    pub fn active_context_launch_target(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<(WorkspaceId, std::path::PathBuf, ThreadId, String)> {
+        self.context_panel.read(cx).active_launch_target()
+    }
+
+    pub fn poll_context_sync_async(&mut self, cx: &mut Context<Self>) {
+        self.context_panel
+            .update(cx, |panel, cx| panel.poll_live_sync_async(cx));
     }
 
     pub fn refresh_catalog_async(&self, cx: &mut Context<Self>) {

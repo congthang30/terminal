@@ -68,11 +68,17 @@ impl HomeView {
         cx.notify();
     }
 
-    pub fn add_pane(&mut self, spec: NewPaneSpec, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn add_pane(
+        &mut self,
+        spec: NewPaneSpec,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (PaneId, u32) {
         let pid = self.allocate_pane_id();
         let cwd = spec.cwd.unwrap_or_else(|| self.workspace_root.clone());
         let term =
             self.spawn_terminal(pid.clone(), Some(cwd.clone()), spec.startup_cmd.clone(), cx);
+        let shell_pid = term.read(cx).runtime_info().shell_pid;
         let focus_handle = term.read(cx).focus_handle(cx);
         self.panes.push(HomePaneRecord {
             id: pid.clone(),
@@ -86,10 +92,11 @@ impl HomeView {
         });
         self.pane_ratios = append_pane_ratio(&self.pane_ratios);
         self.is_zoomed = false;
-        self.focused_pane_id = Some(pid);
+        self.focused_pane_id = Some(pid.clone());
         focus_handle.focus(window, cx);
         self.notify_state_changed();
         cx.notify();
+        (pid, shell_pid)
     }
 
     pub fn close_focused_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {

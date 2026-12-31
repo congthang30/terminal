@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ct_core::context::{
     AgentTask, CreateTaskInput, DEFAULT_TASK_OFFER_TTL_MS, TaskPriority, TaskStatus,
 };
@@ -33,13 +35,13 @@ impl ContextPanelView {
             .map(|e| vec![e.meta.entry_ref.clone()])
             .unwrap_or_default();
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    store
-                        .create_task_draft(CreateTaskInput {
+                    host.run_on_workspace(&ws_id, &path, 512, move |store| {
+                        store.create_task_draft(CreateTaskInput {
                             thread_id: tid,
                             parent_task_id: None,
                             dedupe_key: None,
@@ -54,7 +56,8 @@ impl ContextPanelView {
                             acceptance_criteria: None,
                             offer_ttl_ms: DEFAULT_TASK_OFFER_TTL_MS,
                         })
-                        .map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -79,38 +82,9 @@ impl ContextPanelView {
     }
 
     pub fn dispatch_handoff_task(&mut self, task_id: String, rev: i64, cx: &mut Context<Self>) {
-        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
-            return;
-        };
-        let actor = self.human_actor();
-        let gen_id = self.generation;
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    store
-                        .dispatch_task(&actor, &task_id, rev)
-                        .map_err(|e| e.to_string())
-                })
-                .await;
-            if let Err(err) = this.update(cx, |v, cx| {
-                if v.generation != gen_id {
-                    return;
-                }
-                match res {
-                    Ok(t) => {
-                        v.status_notice = Some(format!("Dispatched {} → Pending", t.id));
-                        v.refresh_workspace_async(cx);
-                    }
-                    Err(msg) => v.error_notice = Some(msg),
-                }
-                cx.notify();
-            }) {
-                tracing::debug!(error = %err, "dispatch task callback dropped");
-            }
-        })
-        .detach();
+        self.run_task_mutation(cx, move |store, actor| {
+            store.dispatch_task(&actor, &task_id, rev)
+        });
     }
 
     pub fn verify_handoff_task(
@@ -120,18 +94,37 @@ impl ContextPanelView {
         approved: bool,
         cx: &mut Context<Self>,
     ) {
+        self.run_task_mutation(cx, move |store, actor| {
+            store.verify_task(&actor, &task_id, rev, approved, None)
+        });
+    }
+
+    pub fn cancel_handoff_task(&mut self, task_id: String, rev: i64, cx: &mut Context<Self>) {
+        self.run_task_mutation(cx, move |store, actor| {
+            store.confirm_cancel_task(&actor, &task_id, rev)
+        });
+    }
+
+    fn run_task_mutation<F>(&mut self, cx: &mut Context<Self>, f: F)
+    where
+        F: FnOnce(
+                &mut ct_core::context::ContextStore,
+                ct_core::context::Actor,
+            ) -> Result<AgentTask, ct_core::context::ContextError>
+            + Send
+            + 'static,
+    {
         let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
             return;
         };
         let actor = self.human_actor();
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    store
-                        .verify_task(&actor, &task_id, rev, approved, None)
+                    host.run_on_workspace(&ws_id, &path, 512, move |store| f(store, actor))
                         .map_err(|e| e.to_string())
                 })
                 .await;
@@ -148,7 +141,7 @@ impl ContextPanelView {
                 }
                 cx.notify();
             }) {
-                tracing::debug!(error = %err, "verify task callback dropped");
+                tracing::debug!(error = %err, "task mutation callback dropped");
             }
         })
         .detach();
@@ -161,11 +154,13 @@ pub(crate) fn render_inbox_panel(
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
     let mut rows = div()
+        .id("ctx-inbox-scroll")
         .flex()
         .flex_col()
         .gap(px(SPACE_XS))
         .flex_1()
-        .overflow_hidden();
+        .min_h_0()
+        .overflow_y_scroll();
     if view.tasks.is_empty() {
         rows = rows.child(
             div()
@@ -178,35 +173,33 @@ pub(crate) fn render_inbox_panel(
             rows = rows.child(render_task_row(task, theme, cx));
         }
     }
-
+    let header = div()
+        .text_size(px(FONT_SIZE_STATUS))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_primary)
+        .child("Agent Handoff Inbox (Assisted — Agents accept/complete via MCP)");
+    let form = div()
+        .flex()
+        .items_center()
+        .gap(px(SPACE_SM))
+        .child(div().w(px(200.0)).child(view.inbox_target_input.clone()))
+        .child(div().flex_1().child(view.inbox_desc_input.clone()))
+        .child(ctx_btn(
+            "ctx-inbox-create",
+            "+ Create Draft",
+            true,
+            theme,
+            cx.listener(|this, _, _, cx| this.submit_new_handoff_task(cx)),
+        ));
     div()
         .flex()
         .flex_col()
         .flex_1()
+        .min_h_0()
         .gap(px(SPACE_MD))
         .p(px(SPACE_LG))
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_STATUS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
-                .child("Agent Handoff Inbox (Assisted — Never Auto-Executes PTY Commands)"),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(SPACE_SM))
-                .child(div().w(px(200.0)).child(view.inbox_target_input.clone()))
-                .child(div().flex_1().child(view.inbox_desc_input.clone()))
-                .child(ctx_btn(
-                    "ctx-inbox-create",
-                    "+ Create Draft",
-                    true,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.submit_new_handoff_task(cx)),
-                )),
-        )
+        .child(header)
+        .child(form)
         .child(rows)
 }
 
@@ -229,7 +222,7 @@ fn render_task_row(
         ));
     } else if task.status == TaskStatus::Completed {
         let id_v = tid.clone();
-        let id_d = tid;
+        let id_d = tid.clone();
         actions = actions
             .child(ctx_btn(
                 format!("tsk-ver-{}", task.id),
@@ -249,6 +242,16 @@ fn render_task_row(
                     this.verify_handoff_task(id_d.clone(), rev, false, cx)
                 }),
             ));
+    }
+    if task.status.can_transition_to(TaskStatus::Cancelled) {
+        let id_x = tid;
+        actions = actions.child(ctx_btn(
+            format!("tsk-can-{}", task.id),
+            "Cancel",
+            false,
+            theme,
+            cx.listener(move |this, _, _, cx| this.cancel_handoff_task(id_x.clone(), rev, cx)),
+        ));
     }
 
     div()
@@ -284,9 +287,10 @@ fn render_task_row(
                         .text_size(px(FONT_SIZE_SMALL))
                         .text_color(theme.text_dim)
                         .child(format!(
-                            "id={} · rev={} · hop={} · refs={}",
+                            "id={} · rev={} · fence={} · hop={} · refs={}",
                             task.id,
                             task.revision,
+                            task.active_fencing_token,
                             task.hop_depth,
                             task.context_refs.len()
                         )),

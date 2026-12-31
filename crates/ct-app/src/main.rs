@@ -1,5 +1,6 @@
 mod app;
 mod app_agents;
+mod app_context;
 mod app_nav;
 mod app_shortcuts;
 mod app_workspaces;

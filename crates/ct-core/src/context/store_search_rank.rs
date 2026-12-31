@@ -169,3 +169,37 @@ pub(crate) fn take_budgeted_page(
     let has_more = offset + out.len() < candidates.len();
     (out, has_more)
 }
+
+pub(crate) struct ReadSnapshotGuard<'a> {
+    conn: &'a rusqlite::Connection,
+    started: bool,
+}
+
+impl<'a> ReadSnapshotGuard<'a> {
+    pub(crate) fn enter(conn: &'a rusqlite::Connection) -> Result<Self, ContextError> {
+        if conn.is_autocommit() {
+            conn.execute_batch("BEGIN DEFERRED")
+                .map_err(crate::context::error::map_sqlite_error)?;
+            Ok(Self {
+                conn,
+                started: true,
+            })
+        } else {
+            Ok(Self {
+                conn,
+                started: false,
+            })
+        }
+    }
+}
+
+impl Drop for ReadSnapshotGuard<'_> {
+    fn drop(&mut self) {
+        if self.started
+            && !self.conn.is_autocommit()
+            && let Err(err) = self.conn.execute_batch("ROLLBACK")
+        {
+            tracing::debug!(error = %err, "read snapshot rollback failed");
+        }
+    }
+}

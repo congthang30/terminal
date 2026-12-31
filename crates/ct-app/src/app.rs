@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ct_core::config_types::{AppConfig, SavedContextState, SessionState};
+use ct_core::context::SharedContextHost;
 use ct_core::pty::platform::local_clock_hhmm;
 use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
 use ct_core::views::agents::AgentCliPreset;
@@ -58,6 +59,7 @@ pub struct CtTerminalApp {
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
     pub(crate) shared_context_state: Option<SavedContextState>,
+    pub(crate) context_host: Arc<SharedContextHost>,
     pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
 }
 
@@ -73,12 +75,14 @@ impl CtTerminalApp {
 
         let (ws, theme) =
             build_workspace_runtime(&config, session, &session_dirty, &pending_font_delta, cx);
+        let context_host = crate::app_context::make_context_host();
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
         let agents_view = build_agents_view(
             ws.profile_name.clone(),
             ws.workspace_root.clone(),
             ws.shared_context.clone(),
+            Arc::clone(&context_host),
             &theme,
             cx,
         );
@@ -106,6 +110,7 @@ impl CtTerminalApp {
                     app.clock_hhmm = local_clock_hhmm();
                     if tick_count % 2 == 1 {
                         app.poll_agents_now(cx);
+                        app.poll_context_sync_now(cx);
                     }
                     cx.notify();
                 });
@@ -157,6 +162,7 @@ impl CtTerminalApp {
             pending_font_delta,
             session_dirty,
             shared_context_state: ws.shared_context,
+            context_host,
             cached_workspaces: HashMap::new(),
         }
     }

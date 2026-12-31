@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ct_core::context::{ContextLevel, EntryRef, EntryVersionSummary, ReadInput, ReadOutput};
 use gpui::Context;
 
@@ -15,17 +17,18 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let store = Self::open_existing_store(&ws_id, &path)?;
-                    let sum = store
-                        .generate_thread_summary(&actor, &tid)
-                        .map_err(|e| e.to_string())?;
-                    let (text, truncated) =
-                        sum.render_plain_text(ContextLevel::L1ThreadSummary.max_utf8_bytes());
-                    Ok::<(String, i64, bool), String>((text, sum.through_revision, truncated))
+                    host.run_on_workspace(&ws_id, &path, 1024, move |store| {
+                        let sum = store.generate_thread_summary(&actor, &tid)?;
+                        let (text, truncated) =
+                            sum.render_plain_text(ContextLevel::L1ThreadSummary.max_utf8_bytes());
+                        Ok((text, sum.through_revision, truncated))
+                    })
+                    .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -59,12 +62,13 @@ impl ContextPanelView {
             return;
         };
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    store.rebuild_search_index().map_err(|e| e.to_string())
+                    host.run_on_workspace(&ws_id, &path, 1024, |store| store.rebuild_search_index())
+                        .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -97,26 +101,28 @@ impl ContextPanelView {
         self.generation = self.generation.wrapping_add(1);
         let gen_id = self.generation;
         let actor = self.human_actor();
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    let read = store
-                        .read_historical(
-                            &actor,
-                            ReadInput {
-                                thread_id: tid.clone(),
-                                entry_ref: entry_ref.clone(),
-                                bytes: Some(8192),
-                                cursor: None,
-                            },
-                        )
-                        .map_err(|e| e.to_string())?;
-                    let hist = store
-                        .list_series_history(&actor, &tid, &entry_ref.id)
-                        .map_err(|e| e.to_string())?;
-                    Ok::<(ReadOutput, Vec<EntryVersionSummary>), String>((read, hist))
+                    host.run_on_workspace(&ws_id, &path, 2048, move |store| {
+                            let read = store.read_historical(
+                                &actor,
+                                ReadInput {
+                                    thread_id: tid.clone(),
+                                    entry_ref: entry_ref.clone(),
+                                    bytes: Some(8192),
+                                    cursor: None,
+                                },
+                            )?;
+                            let hist = store.list_series_history(&actor, &tid, &entry_ref.id)?;
+                            Ok::<
+                                (ReadOutput, Vec<EntryVersionSummary>),
+                                ct_core::context::ContextError,
+                            >((read, hist))
+                        })
+                        .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {

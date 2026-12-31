@@ -16,8 +16,8 @@ use crate::context::store::ContextStore;
 use crate::context::store_grants::verify_actor_scope;
 use crate::context::store_read_row::load_visible_links;
 use crate::context::store_search_rank::{
-    check_search_capabilities, classify_resolution, compute_rank_score, matches_search_filters,
-    take_budgeted_page, validate_search_limit,
+    ReadSnapshotGuard, check_search_capabilities, classify_resolution, compute_rank_score,
+    matches_search_filters, take_budgeted_page, validate_search_limit,
 };
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 5;
@@ -67,6 +67,7 @@ impl ContextStore {
         input: SearchInput,
     ) -> Result<SearchOutput, ContextError> {
         let limit = validate_search_limit(input.limit)?;
+        let _snap = ReadSnapshotGuard::enter(&self.conn)?;
         let now_ms = self.now_ms();
         let (ws, grant) = verify_actor_scope(&self.conn, actor, thread_id, now_ms, false)?;
         if let Some(ref g) = grant {

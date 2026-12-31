@@ -7,7 +7,7 @@ use crate::views::context_access_panel::render_access_panel;
 use crate::views::context_inbox::render_inbox_panel;
 use crate::views::context_panels::{render_manual_share_panel, render_preview_pane};
 use crate::views::context_timeline::{render_entries_column, render_threads_sidebar};
-use crate::views::context_view::{ContextPanelView, ContextSubPanel};
+use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
 
 pub(crate) fn ctx_btn(
     id: impl Into<SharedString>,
@@ -175,7 +175,15 @@ fn render_context_toolbar(
                 ))
                 .child(ctx_btn(
                     "ctx-tab-access",
-                    format!("Access ({})", view.grants.len()),
+                    if view.pending_pairs.is_empty() {
+                        format!("Access ({})", view.grants.len())
+                    } else {
+                        format!(
+                            "Access ({} · {} pending)",
+                            view.grants.len(),
+                            view.pending_pairs.len()
+                        )
+                    },
                     view.sub_panel == ContextSubPanel::Access,
                     theme,
                     cx.listener(|this, _, _, cx| {
@@ -253,7 +261,12 @@ fn render_context_toolbar(
                 ))
                 .child(ctx_btn(
                     "ctx-disable",
-                    "Disable",
+                    match view.toggle_phase {
+                        ContextTogglePhase::Disabling => "Disabling...",
+                        ContextTogglePhase::Enabling => "Enabling...",
+                        ContextTogglePhase::Failed => "Retry Disable",
+                        _ => "Disable",
+                    },
                     false,
                     theme,
                     cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),

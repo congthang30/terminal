@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use ct_core::config_types::{SavedReviewState, WorkspaceProfileConfig};
+use ct_core::context::SharedContextHost;
 use ct_core::pty::PaneId;
 use ct_core::views::agents_monitor::{PaneProbeInput, PaneSurface, inspect_agent_panes};
 use gpui::{Context, Entity, Window, prelude::*};
@@ -86,6 +87,7 @@ pub(crate) fn build_agents_view(
     workspace_name: String,
     workspace_root: String,
     saved_context: Option<ct_core::config_types::SavedContextState>,
+    context_host: Arc<SharedContextHost>,
     theme: &ThemeTokens,
     cx: &mut Context<CtTerminalApp>,
 ) -> Entity<AgentsView> {
@@ -101,6 +103,7 @@ pub(crate) fn build_agents_view(
             workspace_name,
             workspace_root,
             saved_context,
+            context_host,
             t,
             Arc::new(move |surface, pane_id, group_id, window, cx| {
                 let weak = weak_jump.clone();
@@ -225,6 +228,11 @@ impl CtTerminalApp {
             });
         })
         .detach();
+    }
+
+    pub(crate) fn poll_context_sync_now(&self, cx: &mut Context<Self>) {
+        self.agents_view
+            .update(cx, |v, cx| v.poll_context_sync_async(cx));
     }
 
     pub(crate) fn jump_to_agent_pane(

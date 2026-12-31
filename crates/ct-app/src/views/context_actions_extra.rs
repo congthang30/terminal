@@ -40,14 +40,15 @@ impl ContextPanelView {
         let kind = self.share_kind;
         let actor = self.human_actor();
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
+        let est = body.len().saturating_add(512);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    let op = OperationIdentity::mint_manual().map_err(|e| e.to_string())?;
-                    store
-                        .publish(
+                    host.run_on_workspace(&ws_id, &path, est, move |store| {
+                        let op = OperationIdentity::mint_manual()?;
+                        store.publish(
                             &actor,
                             &op,
                             PublishInput {
@@ -67,7 +68,8 @@ impl ContextPanelView {
                                 allow_duplicate_intent: false,
                             },
                         )
-                        .map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -106,14 +108,15 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    store
-                        .delete_entry(&actor, &tid, &entry_id)
-                        .map_err(|e| e.to_string())
+                    host.run_on_workspace(&ws_id, &path, 256, move |store| {
+                        store.delete_entry(&actor, &tid, &entry_id)
+                    })
+                    .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -147,23 +150,27 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
                     let reg = WorkspaceRegistry::default_location().map_err(|e| e.to_string())?;
                     let dest = reg
                         .base_dir()
                         .join("exports")
                         .join(format!("{}.md", tid.as_str()));
-                    let out = store
-                        .export_thread_markdown(&actor, &tid, &dest)
+                    let dest_c = dest.clone();
+                    let out = host
+                        .run_on_workspace(&ws_id, &path, 1024, move |store| {
+                            store.export_thread_markdown(&actor, &tid, &dest_c)
+                        })
                         .map_err(|e| e.to_string())?;
-                    Ok::<(String, usize, i64), String>((
+                    Ok::<(String, usize, i64, bool), String>((
                         dest.to_string_lossy().into_owned(),
                         out.entry_count,
                         out.workspace_revision,
+                        out.is_truncated,
                     ))
                 })
                 .await;
@@ -172,9 +179,11 @@ impl ContextPanelView {
                     return;
                 }
                 match res {
-                    Ok((dest, count, rev)) => {
-                        v.status_notice =
-                            Some(format!("Exported {count} entries (rev {rev}) -> {dest}"));
+                    Ok((dest, count, rev, trunc)) => {
+                        let suffix = if trunc { " (truncated)" } else { "" };
+                        v.status_notice = Some(format!(
+                            "Exported {count} entries (rev {rev}){suffix} -> {dest}"
+                        ));
                     }
                     Err(msg) => v.error_notice = Some(msg),
                 }
@@ -197,23 +206,23 @@ impl ContextPanelView {
         };
         let root = std::path::PathBuf::from(self.workspace_root.clone());
         let gen_id = self.generation;
+        let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut store = Self::open_existing_store(&ws_id, &path)?;
-                    let now_ms = store.now_ms();
+                    let now_ms = ct_core::context::ContextClock::System.now_ms();
                     let snap =
                         capture_git_snapshot(&root, now_ms, None).map_err(|e| e.to_string())?;
-                    let rev = store
-                        .record_snapshot(&tid, &snap)
+                    let sid = snap.snapshot_id.clone();
+                    let count = snap.files.len();
+                    let inc = snap.is_incomplete;
+                    let rev = host
+                        .run_on_workspace(&ws_id, &path, 2048, move |store| {
+                            store.record_snapshot(&tid, &snap)
+                        })
                         .map_err(|e| e.to_string())?;
-                    Ok::<(String, usize, i64, bool), String>((
-                        snap.snapshot_id,
-                        snap.files.len(),
-                        rev,
-                        snap.is_incomplete,
-                    ))
+                    Ok::<(String, usize, i64, bool), String>((sid, count, rev, inc))
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
