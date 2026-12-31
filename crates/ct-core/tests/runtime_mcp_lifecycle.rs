@@ -195,4 +195,23 @@ fn m8_p1_05_per_workspace_mcp_disable_preserves_other_workspace_ipc_and_grants()
         .expect("check b");
     assert!(a_active, "workspace A grant must remain active");
     assert!(!b_active, "workspace B grant must be durably revoked");
+
+    // M9-01 (Codex reproducer): issuing a NEW managed grant for workspace B while B is OFF
+    // and A is ON MUST BE DENIED and active grants for B must remain 0!
+    let new_b = rt.register_managed_pane_cas(
+        "b:p2".into(),
+        std::process::id(),
+        ProviderId::parse("codex").ok(),
+        true,
+        Some((&ws_b, &db_b, &thr_b.id, "Codex B2".into())),
+        None,
+    );
+    assert!(
+        new_b.is_err(),
+        "workspace B with MCP OFF must NOT be issued a new managed grant while A is ON"
+    );
+    let b_count = rt
+        .run_on_workspace(&ws_b, &db_b, 256, |s| Ok(s.list_active_grants()?.len()))
+        .expect("count b");
+    assert_eq!(b_count, 0, "workspace B must still have 0 active grants");
 }

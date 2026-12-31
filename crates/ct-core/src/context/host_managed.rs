@@ -119,8 +119,10 @@ impl SharedStateRuntime {
             resolve_grant_policy(ConnectionVerificationLevel::PaneVerified, mode)?;
         let eff_level = scope.verification_level;
 
-        if !self.is_mcp_enabled() {
-            return Err(ContextError::denied("MCP adapter is disabled"));
+        if !self.is_workspace_mcp_enabled(ws_id) {
+            return Err(ContextError::denied(
+                "MCP adapter is disabled for this workspace",
+            ));
         }
         self.ensure_ipc_started()?;
         let same_ws_ids: Vec<GrantId> = prior_grants
@@ -145,6 +147,7 @@ impl SharedStateRuntime {
         let prov_c = provider.clone();
         let label_c = author_label.clone();
         let pane_c = pane_id.clone();
+        let is_single_doc = scope.single_doc_ref.is_some();
         let grant = self.run_on_workspace(ws_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
             store.register_grant_agent_instance(
@@ -153,6 +156,7 @@ impl SharedStateRuntime {
                 label_c,
                 pane_c,
                 tid_c.clone(),
+                is_single_doc,
             )?;
             store.replace_grants_and_grant_access(
                 &same_ws_ids,

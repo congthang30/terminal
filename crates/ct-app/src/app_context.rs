@@ -203,7 +203,9 @@ impl CtTerminalApp {
             let pane_key = managed_pane_key(&self.workspace_root, &pid_str);
             let pane_key_for_session = pane_key.clone();
             let label = preset.name.clone();
-            let mcp_on = host.is_mcp_enabled();
+            let mcp_on = ctx_target
+                .as_ref()
+                .is_some_and(|(ws_id, ..)| host.is_workspace_mcp_enabled(ws_id));
             if mcp_on && let Some((_, _, _, ref thread_title)) = ctx_target {
                 let pending = crate::views::context_state::format_pane_badge(
                     thread_title,
@@ -240,7 +242,10 @@ impl CtTerminalApp {
                             &label_for_register,
                         )
                         .map_err(|error| error.to_string());
-                        let mcp_res = if host.is_mcp_enabled() {
+                        let ws_mcp_on = ctx_target
+                            .as_ref()
+                            .is_some_and(|(ws_id, ..)| host.is_workspace_mcp_enabled(ws_id));
+                        let mcp_res = if ws_mcp_on {
                             let auth = ctx_target.as_ref().map(|(ws_id, db_path, tid, _)| {
                                 (ws_id, db_path.as_path(), tid, label)
                             });

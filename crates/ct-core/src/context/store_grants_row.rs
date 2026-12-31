@@ -92,11 +92,11 @@ fn build_grant_binding(
 }
 
 impl crate::context::store::ContextStore {
-    pub fn verify_active_grant_instance(
+    pub fn verify_active_grant(
         &self,
         grant_id: &GrantId,
         actor: &crate::context::policy::Actor,
-    ) -> Result<AgentInstanceId, ContextError> {
+    ) -> Result<GrantBinding, ContextError> {
         let ws = self.workspace_state()?;
         if !ws.enabled {
             return Err(ContextError::denied("workspace shared context disabled"));
@@ -109,7 +109,15 @@ impl crate::context::store::ContextStore {
             ws.policy_epoch,
             self.now_ms(),
         )?;
-        Ok(grant.instance_id)
+        Ok(grant)
+    }
+
+    pub fn verify_active_grant_instance(
+        &self,
+        grant_id: &GrantId,
+        actor: &crate::context::policy::Actor,
+    ) -> Result<AgentInstanceId, ContextError> {
+        Ok(self.verify_active_grant(grant_id, actor)?.instance_id)
     }
 
     pub fn revoke_all_active_grants(&mut self) -> Result<usize, ContextError> {
@@ -146,11 +154,17 @@ impl crate::context::store::ContextStore {
         display_name: String,
         terminal_id: String,
         thread_id: ThreadId,
+        is_single_doc: bool,
     ) -> Result<(), ContextError> {
         let now_ms = self.now_ms();
         let prov = provider.unwrap_or_else(|| {
             crate::context::ProviderId::parse("agent").unwrap_or_else(|_| unreachable!())
         });
+        let permission_scope = if is_single_doc {
+            crate::shared_runtime::AgentPermissionScope::Private
+        } else {
+            crate::shared_runtime::AgentPermissionScope::ThreadShared
+        };
         self.register_agent_instance(crate::shared_runtime::RegisterAgentInstance {
             agent_id: crate::context::AgentId::generate()?,
             instance_id: instance_id.clone(),
@@ -158,7 +172,7 @@ impl crate::context::store::ContextStore {
             display_name,
             terminal_id,
             capabilities: Vec::new(),
-            permission_scope: crate::shared_runtime::AgentPermissionScope::ThreadShared,
+            permission_scope,
             runtime_status: crate::shared_runtime::AgentRuntimeStatus::Active,
             now_ms,
         })?;

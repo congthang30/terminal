@@ -141,9 +141,9 @@ fn m8_p1_03_production_managed_grant_registers_thread_only_agent_for_runtime_too
         })
         .expect("grant");
     let payload = BootstrapGrantPayload {
-        workspace_id: ws,
-        db_path: db,
-        thread_id: thr.id,
+        workspace_id: ws.clone(),
+        db_path: db.clone(),
+        thread_id: thr.id.clone(),
         grant_id: grant.id,
         principal: grant.principal,
         author_label: "Codex Prod".into(),
@@ -158,4 +158,81 @@ fn m8_p1_03_production_managed_grant_registers_thread_only_agent_for_runtime_too
         res["isError"], false,
         "production managed grant must resolve in tools_runtime without 'agent unavailable': {res}"
     );
+
+    // M9-02: Read-only managed grant MUST be denied on mutation (context_acknowledge)
+    let ro_ack = session.call_tool(
+        "context_acknowledge",
+        json!({ "delivery_id": "dlv_fake", "context_revision": 1 }),
+    );
+    assert_eq!(ro_ack["isError"], true);
+
+    // M9-02: Cross-thread request MUST be denied
+    let other_tid = ct_core::context::ThreadId::generate().expect("other tid");
+    let cross = session.call_tool(
+        "conversation_get_latest",
+        json!({ "thread_id": other_tid.as_str() }),
+    );
+    assert_eq!(cross["isError"], true);
+
+    // M9-02: SingleDocument grant MUST be denied on ALL runtime tools
+    let sd_conn = ConnectionId::generate().expect("sd conn");
+    let sd_inst = AgentInstanceId::generate().expect("sd inst");
+    let sd_grant = rt
+        .run_on_workspace(&ws, &db, 256, {
+            let tid = thr.id.clone();
+            let conn = sd_conn.clone();
+            let inst = sd_inst.clone();
+            move |s| {
+                let entry_ref = ct_core::context::EntryRef {
+                    id: ct_core::context::EntryId::generate()?,
+                    version: 1,
+                };
+                s.grant_access(CreateGrantInput {
+                    thread_id: tid,
+                    principal: "codex:sd".into(),
+                    instance_id: inst,
+                    connection_id: conn,
+                    conversation_key: None,
+                    scope: GrantScope {
+                        can_read_list: false,
+                        can_read_metadata: true,
+                        can_read_body: true,
+                        allowed_write_kinds: Vec::new(),
+                        can_supersede_any: false,
+                        single_doc_ref: Some(entry_ref),
+                        single_doc_consumed: false,
+                        verification_level: ConnectionVerificationLevel::PaneVerified,
+                    },
+                    ttl_ms: 3_600_000,
+                })
+            }
+        })
+        .expect("sd grant");
+    let mut sd_session = AdapterSession::from_bound(BootstrapGrantPayload {
+        workspace_id: ws,
+        db_path: db,
+        thread_id: thr.id,
+        grant_id: sd_grant.id,
+        principal: "codex:sd".into(),
+        author_label: "Codex SD".into(),
+        provider: ProviderId::parse("codex").ok(),
+        connection_id: sd_conn,
+        conversation_key: None,
+        pane_generation: PaneGeneration(1),
+    })
+    .expect("sd session");
+    for tool in [
+        "workspace_get_state",
+        "agent_list",
+        "conversation_get_latest",
+        "conversation_get_messages",
+        "context_get_delta",
+        "evidence_get",
+    ] {
+        let out = sd_session.call_tool(tool, json!({}));
+        assert_eq!(
+            out["isError"], true,
+            "single-document grant must be denied on {tool}"
+        );
+    }
 }

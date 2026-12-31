@@ -62,10 +62,6 @@ impl SharedStateRuntime {
             .is_ok_and(|mut reg| reg.reject_manual_pair(pair_id))
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "commits safe read-only or single-doc SQLite grant for manual pairing"
-    )]
     pub fn approve_pending_pair(
         &self,
         workspace_id: &WorkspaceId,
@@ -75,10 +71,10 @@ impl SharedStateRuntime {
         single_doc_ref: Option<EntryRef>,
         author_label: String,
     ) -> Result<LiveConnectionRecord, ContextError> {
-        let mode = match single_doc_ref {
-            Some(eref) => AuthorizationMode::SingleDocument(eref),
-            None => AuthorizationMode::ReadOnly,
-        };
+        let mode = single_doc_ref.map_or(
+            AuthorizationMode::ReadOnly,
+            AuthorizationMode::SingleDocument,
+        );
         self.approve_pending_pair_with_policy(
             workspace_id,
             db_path,
@@ -104,6 +100,9 @@ impl SharedStateRuntime {
         confirmed_provider: Option<ProviderId>,
         author_label: String,
     ) -> Result<LiveConnectionRecord, ContextError> {
+        if !self.is_workspace_mcp_enabled(workspace_id) {
+            return Err(ContextError::denied("MCP disabled for workspace"));
+        }
         let pending = self
             .list_pending_pairs()
             .into_iter()
@@ -122,17 +121,20 @@ impl SharedStateRuntime {
         };
         let (scope, conv_key, ttl_ms, is_restricted) = resolve_grant_policy(base_level, mode)?;
         let eff_level = scope.verification_level;
+        let is_single_doc = scope.single_doc_ref.is_some();
         let principal = format!(
             "{}:{}",
             provider.as_ref().map_or("agent", |p| p.as_str()),
             pending.connection_id.as_str()
         );
-        let conn_id = pending.connection_id.clone();
-        let tid_c = thread_id.clone();
-        let principal_c = principal.clone();
-        let conv_c = conv_key.clone();
-        let prov_c = provider.clone();
-        let label_c = author_label.clone();
+        let (conn_id, tid_c, principal_c, conv_c, prov_c, label_c) = (
+            pending.connection_id.clone(),
+            thread_id.clone(),
+            principal.clone(),
+            conv_key.clone(),
+            provider.clone(),
+            author_label.clone(),
+        );
         let grant = self.run_on_workspace(workspace_id, db_path, 512, move |store| {
             let inst = AgentInstanceId::generate()?;
             store.register_grant_agent_instance(
@@ -141,6 +143,7 @@ impl SharedStateRuntime {
                 label_c,
                 conn_id.as_str().to_string(),
                 tid_c.clone(),
+                is_single_doc,
             )?;
             store.grant_access(CreateGrantInput {
                 thread_id: tid_c,
@@ -152,8 +155,7 @@ impl SharedStateRuntime {
                 ttl_ms,
             })
         })?;
-        let grant_id = grant.id.clone();
-        let grant_expires_ms = grant.expires_ms;
+        let (grant_id, grant_expires_ms) = (grant.id.clone(), grant.expires_ms);
         let payload = BootstrapGrantPayload {
             workspace_id: workspace_id.clone(),
             db_path: db_path.to_path_buf(),
@@ -166,13 +168,11 @@ impl SharedStateRuntime {
             conversation_key: conv_key,
             pane_generation: PaneGeneration(1),
         };
-        let confirm_res = {
-            let mut reg = self
-                .registry
-                .lock()
-                .map_err(|_| ContextError::busy("registry lock poisoned"))?;
-            reg.confirm_manual_pair(pair_id, payload, eff_level, is_restricted, grant_expires_ms)
-        };
+        let confirm_res = self
+            .registry
+            .lock()
+            .map_err(|_| ContextError::busy("registry lock poisoned"))?
+            .confirm_manual_pair(pair_id, payload, eff_level, is_restricted, grant_expires_ms);
         if confirm_res.is_err()
             && let Err(err) = self.revoke_grant(workspace_id, db_path, &grant_id)
         {
@@ -187,8 +187,9 @@ impl SharedStateRuntime {
         db_path: &Path,
         grant_id: &GrantId,
     ) -> Result<bool, ContextError> {
-        let (revoked, _) = self.revoke_grant_with_panes(workspace_id, db_path, grant_id)?;
-        Ok(revoked)
+        Ok(self
+            .revoke_grant_with_panes(workspace_id, db_path, grant_id)?
+            .0)
     }
 
     pub fn revoke_grant_with_panes(
