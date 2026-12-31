@@ -244,3 +244,43 @@ fn concurrent_dual_receiver_accept_has_one_winner_and_cycle_depth_limits_enforce
         Some(ContextErrorCode::Conflict)
     );
 }
+
+#[test]
+fn dispatch_task_verified_enforces_active_writable_target_grant() {
+    use ct_core::context::{
+        AgentInstanceId, ConnectionId, CreateGrantInput, DEFAULT_GRANT_TTL_MS, GrantScope,
+    };
+    let mut store = ContextStore::open_in_memory(StoreConfig::for_app(
+        WorkspaceId::parse("ws_ho_v").expect("ws"),
+    ))
+    .expect("open");
+    let thread = store.create_thread("Verify").expect("thread");
+    let human = Actor::human("User");
+    let draft = store
+        .create_task_draft(base_task(&thread.id, "agy:ws:pane-1", "Fix review"))
+        .expect("draft");
+    let err = store.dispatch_task_verified(&human, &draft.id, draft.revision);
+    assert_eq!(err.err().map(|e| e.code), Some(ContextErrorCode::Denied));
+
+    let mk = |scope: GrantScope| CreateGrantInput {
+        thread_id: thread.id.clone(),
+        principal: "agy:ws:pane-1".into(),
+        instance_id: AgentInstanceId::generate().expect("i"),
+        connection_id: ConnectionId::generate().expect("c"),
+        conversation_key: None,
+        scope,
+        ttl_ms: DEFAULT_GRANT_TTL_MS,
+    };
+    let ro = store.grant_access(mk(GrantScope::read_only())).expect("ro");
+    let err = store.dispatch_task_verified(&human, &draft.id, draft.revision);
+    assert_eq!(err.err().map(|e| e.code), Some(ContextErrorCode::Denied));
+    store.revoke_grant(&ro.id).expect("revoke ro");
+
+    store
+        .grant_access(mk(GrantScope::read_write_all()))
+        .expect("rw");
+    let pending = store
+        .dispatch_task_verified(&human, &draft.id, draft.revision)
+        .expect("dispatch ok");
+    assert_eq!(pending.status, TaskStatus::Pending);
+}

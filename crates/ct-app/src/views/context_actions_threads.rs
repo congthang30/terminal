@@ -1,26 +1,69 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ct_core::context::{ProviderId, SearchInput, ThreadId, WorkspaceId};
+use ct_core::config_types::SavedContextState;
+use ct_core::context::{ContextClock, ThreadId, WorkspaceId, WorkspaceRegistry};
 use gpui::Context;
 
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
+    pub fn saved_state(&self) -> SavedContextState {
+        SavedContextState {
+            is_enabled: self.is_enabled,
+            default_thread_id: self
+                .default_thread_id
+                .as_ref()
+                .map(|t| t.as_str().to_string()),
+            pane_pins: self.pane_pins.clone(),
+        }
+    }
+
+    pub(crate) fn notify_saved_state(&self, cx: &mut gpui::App) {
+        let cb = Arc::clone(&self.on_state_changed);
+        let (n, r, s) = (
+            self.workspace_name.clone(),
+            self.workspace_root.clone(),
+            self.saved_state(),
+        );
+        cb(n, r, s, cx);
+    }
+
+    pub(crate) fn selected_thread_title(&self) -> Option<String> {
+        let tid = self.selected_thread_id.as_ref()?;
+        self.threads
+            .iter()
+            .find(|t| &t.id == tid)
+            .map(|t| t.title.clone())
+    }
+
+    pub(crate) fn resolve_workspace_db(
+        name: &str,
+        root: &str,
+    ) -> Result<(WorkspaceId, PathBuf), String> {
+        let reg = WorkspaceRegistry::default_location().map_err(|e| e.to_string())?;
+        let ws = reg
+            .register_or_resolve(name, root, ContextClock::System.now_ms())
+            .map_err(|e| e.to_string())?;
+        Ok((ws.id.clone(), reg.db_path_for(&ws.id)))
+    }
     pub(crate) fn clear_all_workspace_drafts_and_state(&mut self, cx: &mut Context<Self>) {
+        self.thread_epoch = self.thread_epoch.wrapping_add(1);
+        self.preview_seq = self.preview_seq.wrapping_add(1);
         for field in [
             &self.new_thread_input,
             &self.search_input,
             &self.share_title_input,
             &self.share_body_input,
-            &self.inbox_target_input,
             &self.inbox_desc_input,
+            &self.inbox_expected_output_input,
             &self.claim_path_input,
         ] {
             field.update(cx, |f, cx| f.clear(cx));
         }
         self.workspace_id = None;
         self.db_path = None;
+        self.current_store_epoch = None;
         self.current_revision = 0;
         self.is_loading = false;
         self.is_sync_in_flight = false;
@@ -42,9 +85,40 @@ impl ContextPanelView {
         self.claims.clear();
         self.auto_publish_policies.clear();
         self.tasks.clear();
+        self.selected_handoff_target = None;
         self.active_panes.clear();
         self.error_notice = None;
         self.status_notice = None;
+    }
+
+    pub fn select_thread(&mut self, tid: ThreadId, cx: &mut Context<Self>) {
+        if self.selected_thread_id.as_ref() == Some(&tid) {
+            return;
+        }
+        self.thread_epoch = self.thread_epoch.wrapping_add(1);
+        self.preview_seq = self.preview_seq.wrapping_add(1);
+        self.selected_thread_id = Some(tid);
+        self.entries.clear();
+        self.next_cursor = None;
+        self.selected_entry = None;
+        self.thread_summary_text = None;
+        self.series_history.clear();
+        self.pending_delete_id = None;
+        self.tasks.clear();
+        self.claims.clear();
+        self.selected_handoff_target = None;
+        self.error_notice = None;
+        for field in [
+            &self.share_title_input,
+            &self.share_body_input,
+            &self.inbox_desc_input,
+            &self.inbox_expected_output_input,
+            &self.claim_path_input,
+        ] {
+            field.update(cx, |f, cx| f.clear(cx));
+        }
+        self.refresh_workspace_async(cx);
+        cx.notify();
     }
 
     pub fn active_launch_target(&self) -> Option<(WorkspaceId, PathBuf, ThreadId, String)> {
@@ -64,71 +138,6 @@ impl ContextPanelView {
             .map(|t| t.title.clone())
             .unwrap_or_else(|| tid.as_str().to_string());
         Some((ws_id, db_path, tid, title))
-    }
-
-    pub fn load_more_entries_async(&mut self, cx: &mut Context<Self>) {
-        if self.toggle_phase != ContextTogglePhase::Enabled {
-            return;
-        }
-        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
-            return;
-        };
-        let Some(tid) = self.selected_thread_id.clone() else {
-            return;
-        };
-        // Consume cursor immediately so double-clicks cannot duplicate the next page.
-        let Some(cursor) = self.next_cursor.take() else {
-            return;
-        };
-        let epoch = self.workspace_epoch;
-        let seq = self.refresh_seq;
-        let kind_filter = self.kind_filter;
-        let provider_filter = self
-            .provider_filter
-            .as_deref()
-            .and_then(|p| ProviderId::parse(p).ok());
-        let query = self.applied_search_query.clone();
-        let actor = self.human_actor();
-        let host = Arc::clone(&self.context_host);
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    host.run_on_workspace(&ws_id, &path, 2048, move |store| {
-                        store.search(
-                            &actor,
-                            &tid,
-                            SearchInput {
-                                kind: kind_filter,
-                                provider: provider_filter,
-                                query: (!query.is_empty()).then_some(query),
-                                limit: Some(20),
-                                cursor: Some(cursor),
-                                ..SearchInput::default()
-                            },
-                        )
-                    })
-                    .map_err(|e| e.to_string())
-                })
-                .await;
-            if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch || v.refresh_seq != seq {
-                    return;
-                }
-                match res {
-                    Ok(out) => {
-                        v.entries.extend(out.items);
-                        v.next_cursor = out.next;
-                    }
-                    Err(msg) => v.error_notice = Some(msg),
-                }
-                cx.notify();
-            }) {
-                tracing::debug!(error = %err, "load more dropped");
-            }
-        })
-        .detach();
-        cx.notify();
     }
 
     pub fn create_thread_from_input(&mut self, cx: &mut Context<Self>) {
@@ -227,63 +236,6 @@ impl ContextPanelView {
                 cx.notify();
             }) {
                 tracing::debug!(error = %err, "archive thread callback dropped");
-            }
-        })
-        .detach();
-    }
-
-    pub fn poll_live_sync_async(&mut self, cx: &mut Context<Self>) {
-        if !self.is_enabled
-            || self.toggle_phase != ContextTogglePhase::Enabled
-            || self.is_loading
-            || self.is_sync_in_flight
-        {
-            return;
-        }
-        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
-            return;
-        };
-        self.is_sync_in_flight = true;
-        let last_rev = self.current_revision;
-        let epoch = self.workspace_epoch;
-        let host = Arc::clone(&self.context_host);
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    let rev = host
-                        .run_on_workspace(&ws_id, &path, 128, |store| {
-                            Ok(store.workspace_state()?.current_revision)
-                        })
-                        .ok();
-                    let pairs = host.list_pending_pairs();
-                    let conns = host.list_connections(Some(&ws_id));
-                    let open = host.is_pairing_window_open();
-                    (rev, pairs, conns, open)
-                })
-                .await;
-            if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
-                    return;
-                }
-                v.is_sync_in_flight = false;
-                if !v.is_enabled {
-                    return;
-                }
-                let (rev_opt, pairs, conns, open) = res;
-                let changed = v.pending_pairs != pairs
-                    || v.live_connections != conns
-                    || v.pairing_window_open != open;
-                v.pending_pairs = pairs;
-                v.live_connections = conns;
-                v.pairing_window_open = open;
-                if rev_opt.is_some_and(|r| r > last_rev) {
-                    v.refresh_workspace_async(cx);
-                } else if changed {
-                    cx.notify();
-                }
-            }) {
-                tracing::debug!(error = %err, "live sync callback dropped");
             }
         })
         .detach();

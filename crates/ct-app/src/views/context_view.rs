@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use ct_core::config_types::{SavedContextState, SavedPaneThreadPin};
 use ct_core::context::{
-    AgentTask, AutoPublishProviderPolicy, ContextClock, EntryKind, EntryMeta, EntryVersionSummary,
-    FileClaim, GrantBinding, LiveConnectionRecord, PendingPairSummary, ReadOutput,
-    SharedContextHost, ThreadId, ThreadRecord, WorkspaceId, WorkspaceRegistry,
+    AgentTask, AutoPublishProviderPolicy, EntryKind, EntryMeta, EntryVersionSummary, FileClaim,
+    GrantBinding, LiveConnectionRecord, PendingPairSummary, ReadOutput, SharedContextHost,
+    StoreEpoch, ThreadId, ThreadRecord, WorkspaceId,
 };
 use ct_core::views::agents_monitor::AgentPaneSnapshot;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -44,8 +44,10 @@ pub struct ContextPanelView {
     pub(crate) context_host: Arc<SharedContextHost>,
     pub(crate) workspace_id: Option<WorkspaceId>,
     pub(crate) db_path: Option<PathBuf>,
+    pub(crate) current_store_epoch: Option<StoreEpoch>,
     pub(crate) current_revision: i64,
     pub(crate) workspace_epoch: u64,
+    pub(crate) thread_epoch: u64,
     pub(crate) refresh_seq: u64,
     pub(crate) preview_seq: u64,
     pub(crate) is_loading: bool,
@@ -73,6 +75,7 @@ pub struct ContextPanelView {
     pub(crate) claims: Vec<FileClaim>,
     pub(crate) auto_publish_policies: Vec<AutoPublishProviderPolicy>,
     pub(crate) tasks: Vec<AgentTask>,
+    pub(crate) selected_handoff_target: Option<String>,
     pub(crate) active_panes: Vec<AgentPaneSnapshot>,
     pub(crate) share_kind: EntryKind,
     pub(crate) status_notice: Option<String>,
@@ -81,8 +84,8 @@ pub struct ContextPanelView {
     pub(crate) search_input: Entity<InlineTextField>,
     pub(crate) share_title_input: Entity<InlineTextField>,
     pub(crate) share_body_input: Entity<InlineTextField>,
-    pub(crate) inbox_target_input: Entity<InlineTextField>,
     pub(crate) inbox_desc_input: Entity<InlineTextField>,
+    pub(crate) inbox_expected_output_input: Entity<InlineTextField>,
     pub(crate) claim_path_input: Entity<InlineTextField>,
     pub(crate) theme: ThemeTokens,
     pub(crate) on_pull_selection: PullSelectionCallback,
@@ -133,8 +136,10 @@ impl ContextPanelView {
             context_host,
             workspace_id: None,
             db_path: None,
+            current_store_epoch: None,
             current_revision: 0,
             workspace_epoch: 1,
+            thread_epoch: 1,
             refresh_seq: 0,
             preview_seq: 0,
             is_loading: false,
@@ -162,6 +167,7 @@ impl ContextPanelView {
             claims: Vec::new(),
             auto_publish_policies: Vec::new(),
             tasks: Vec::new(),
+            selected_handoff_target: None,
             active_panes: Vec::new(),
             share_kind: EntryKind::Requirement,
             status_notice: None,
@@ -170,8 +176,12 @@ impl ContextPanelView {
             search_input: make_field("ctx-search", "Search Vietnamese, identifiers...", cx),
             share_title_input: make_field("ctx-share-title", "Entry title (optional)...", cx),
             share_body_input: make_field("ctx-share-body", "Content to share...", cx),
-            inbox_target_input: make_field("ctx-inbox-target", "Target (e.g. agy-01)...", cx),
             inbox_desc_input: make_field("ctx-inbox-desc", "Handoff task description...", cx),
+            inbox_expected_output_input: make_field(
+                "ctx-inbox-output",
+                "Expected output (optional)...",
+                cx,
+            ),
             claim_path_input: make_field(
                 "ctx-claim-path",
                 "Advisory path (e.g. src/app.rs)...",
@@ -195,8 +205,8 @@ impl ContextPanelView {
             &self.search_input,
             &self.share_title_input,
             &self.share_body_input,
-            &self.inbox_target_input,
             &self.inbox_desc_input,
+            &self.inbox_expected_output_input,
             &self.claim_path_input,
         ] {
             field.update(cx, |f, cx| f.set_theme(theme.clone(), cx));
@@ -248,46 +258,6 @@ impl ContextPanelView {
             self.enable_and_load_workspace_async(cx);
         }
         cx.notify();
-    }
-
-    pub fn saved_state(&self) -> SavedContextState {
-        SavedContextState {
-            is_enabled: self.is_enabled,
-            default_thread_id: self
-                .default_thread_id
-                .as_ref()
-                .map(|t| t.as_str().to_string()),
-            pane_pins: self.pane_pins.clone(),
-        }
-    }
-
-    pub(crate) fn notify_saved_state(&self, cx: &mut gpui::App) {
-        let cb = Arc::clone(&self.on_state_changed);
-        let (n, r, s) = (
-            self.workspace_name.clone(),
-            self.workspace_root.clone(),
-            self.saved_state(),
-        );
-        cb(n, r, s, cx);
-    }
-
-    pub(crate) fn selected_thread_title(&self) -> Option<String> {
-        let tid = self.selected_thread_id.as_ref()?;
-        self.threads
-            .iter()
-            .find(|t| &t.id == tid)
-            .map(|t| t.title.clone())
-    }
-
-    pub(crate) fn resolve_workspace_db(
-        name: &str,
-        root: &str,
-    ) -> Result<(WorkspaceId, PathBuf), String> {
-        let reg = WorkspaceRegistry::default_location().map_err(|e| e.to_string())?;
-        let ws = reg
-            .register_or_resolve(name, root, ContextClock::System.now_ms())
-            .map_err(|e| e.to_string())?;
-        Ok((ws.id.clone(), reg.db_path_for(&ws.id)))
     }
 }
 

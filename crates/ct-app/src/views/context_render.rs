@@ -4,7 +4,7 @@ use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
 use crate::views::context_access_panel::render_access_panel;
-use crate::views::context_inbox::render_inbox_panel;
+use crate::views::context_inbox_render::render_inbox_panel;
 use crate::views::context_panels::{render_manual_share_panel, render_preview_pane};
 use crate::views::context_timeline::{render_entries_column, render_threads_sidebar};
 use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};

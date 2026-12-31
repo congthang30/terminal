@@ -3,6 +3,7 @@ use std::sync::Arc;
 use ct_core::context::{ContextLevel, EntryRef, EntryVersionSummary, ReadInput, ReadOutput};
 use gpui::Context;
 
+use crate::views::context_state::should_apply_thread_callback;
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 
 impl ContextPanelView {
@@ -20,6 +21,7 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -35,7 +37,8 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if !should_apply_thread_callback(v.workspace_epoch, epoch, v.thread_epoch, t_epoch)
+                {
                     return;
                 }
                 match res {
@@ -109,6 +112,7 @@ impl ContextPanelView {
         };
         self.preview_seq = self.preview_seq.wrapping_add(1);
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let pseq = self.preview_seq;
         let actor = self.human_actor();
         let host = Arc::clone(&self.context_host);
@@ -136,7 +140,9 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch || v.preview_seq != pseq {
+                if !should_apply_thread_callback(v.workspace_epoch, epoch, v.thread_epoch, t_epoch)
+                    || v.preview_seq != pseq
+                {
                     return;
                 }
                 match res {

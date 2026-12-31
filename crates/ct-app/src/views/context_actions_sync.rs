@@ -1,0 +1,138 @@
+use std::sync::Arc;
+
+use ct_core::context::{ProviderId, SearchInput};
+use gpui::Context;
+
+use crate::views::context_state::should_trigger_live_refresh;
+use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
+
+impl ContextPanelView {
+    pub fn load_more_entries_async(&mut self, cx: &mut Context<Self>) {
+        if self.toggle_phase != ContextTogglePhase::Enabled {
+            return;
+        }
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        let Some(tid) = self.selected_thread_id.clone() else {
+            return;
+        };
+        // Consume cursor immediately so double-clicks cannot duplicate the next page.
+        let Some(cursor) = self.next_cursor.take() else {
+            return;
+        };
+        let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
+        let seq = self.refresh_seq;
+        let kind_filter = self.kind_filter;
+        let provider_filter = self
+            .provider_filter
+            .as_deref()
+            .and_then(|p| ProviderId::parse(p).ok());
+        let query = self.applied_search_query.clone();
+        let actor = self.human_actor();
+        let host = Arc::clone(&self.context_host);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    host.run_on_workspace(&ws_id, &path, 2048, move |store| {
+                        store.search(
+                            &actor,
+                            &tid,
+                            SearchInput {
+                                kind: kind_filter,
+                                provider: provider_filter,
+                                query: (!query.is_empty()).then_some(query),
+                                limit: Some(20),
+                                cursor: Some(cursor),
+                                ..SearchInput::default()
+                            },
+                        )
+                    })
+                    .map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch || v.refresh_seq != seq {
+                    return;
+                }
+                match res {
+                    Ok(out) => {
+                        v.entries.extend(out.items);
+                        v.next_cursor = out.next;
+                    }
+                    Err(msg) => v.error_notice = Some(msg),
+                }
+                cx.notify();
+            }) {
+                tracing::debug!(error = %err, "load more dropped");
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn poll_live_sync_async(&mut self, cx: &mut Context<Self>) {
+        if !self.is_enabled
+            || self.toggle_phase != ContextTogglePhase::Enabled
+            || self.is_loading
+            || self.is_sync_in_flight
+        {
+            return;
+        }
+        let Some((ws_id, path)) = self.workspace_id.clone().zip(self.db_path.clone()) else {
+            return;
+        };
+        self.is_sync_in_flight = true;
+        let last_rev = self.current_revision;
+        let last_epoch = self.current_store_epoch.clone();
+        let epoch = self.workspace_epoch;
+        let host = Arc::clone(&self.context_host);
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let state = host
+                        .run_on_workspace(&ws_id, &path, 128, |store| {
+                            let ws = store.workspace_state()?;
+                            Ok((ws.store_epoch, ws.current_revision))
+                        })
+                        .ok();
+                    let pairs = host.list_pending_pairs();
+                    let conns = host.list_connections(Some(&ws_id));
+                    let open = host.is_pairing_window_open();
+                    (state, pairs, conns, open)
+                })
+                .await;
+            if let Err(err) = this.update(cx, |v, cx| {
+                if v.workspace_epoch != epoch {
+                    return;
+                }
+                v.is_sync_in_flight = false;
+                if !v.is_enabled {
+                    return;
+                }
+                let (state_opt, pairs, conns, open) = res;
+                let changed = v.pending_pairs != pairs
+                    || v.live_connections != conns
+                    || v.pairing_window_open != open;
+                v.pending_pairs = pairs;
+                v.live_connections = conns;
+                v.pairing_window_open = open;
+                let db_changed = state_opt.is_some_and(|(ep, r)| {
+                    should_trigger_live_refresh(last_epoch.as_ref(), last_rev, &ep, r)
+                });
+                if db_changed {
+                    v.refresh_workspace_async(cx);
+                } else if changed {
+                    v.reconcile_selected_handoff_target();
+                    cx.notify();
+                }
+            }) {
+                tracing::debug!(error = %err, "live sync callback dropped");
+            }
+        })
+        .detach();
+    }
+}

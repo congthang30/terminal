@@ -40,6 +40,7 @@ impl ContextPanelView {
         let kind = self.share_kind;
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         let est = body.len().saturating_add(512);
         cx.spawn(async move |this, cx| {
@@ -73,7 +74,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch {
                     return;
                 }
                 match res {
@@ -108,6 +109,7 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -120,7 +122,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch {
                     return;
                 }
                 match res {
@@ -150,6 +152,7 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -175,7 +178,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch {
                     return;
                 }
                 match res {
@@ -206,6 +209,7 @@ impl ContextPanelView {
         };
         let root = std::path::PathBuf::from(self.workspace_root.clone());
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -226,7 +230,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch {
                     return;
                 }
                 match res {

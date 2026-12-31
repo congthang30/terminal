@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use ct_core::context::{
     Actor, AgentTask, AutoPublishProviderPolicy, EntryMeta, EntryRef, FileClaim, GrantBinding,
-    LiveConnectionRecord, PendingPairSummary, ProviderId, SearchInput, ThreadId, ThreadRecord,
-    WorkspaceId,
+    LiveConnectionRecord, PendingPairSummary, ProviderId, SearchInput, StoreEpoch, ThreadId,
+    ThreadRecord, WorkspaceId, WorkspaceSnapshotRequest,
 };
 use gpui::Context;
 
@@ -13,6 +13,7 @@ use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 pub(crate) struct WorkspaceContextSnapshot {
     pub workspace_id: WorkspaceId,
     pub db_path: PathBuf,
+    pub store_epoch: StoreEpoch,
     pub revision: i64,
     pub threads: Vec<ThreadRecord>,
     pub selected_thread: Option<ThreadId>,
@@ -166,6 +167,7 @@ impl ContextPanelView {
         self.refresh_seq = self.refresh_seq.wrapping_add(1);
         self.is_loading = true;
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let seq = self.refresh_seq;
         let name = self.workspace_name.clone();
         let root = self.workspace_root.clone();
@@ -190,62 +192,44 @@ impl ContextPanelView {
                     let db_c = db_path.clone();
                     let q_applied = query.clone();
                     host.run_on_workspace(&ws_id, &db_path, 4096, move |store| {
-                        let threads = store.list_threads(show_archived)?;
-                        let selected = preferred
-                            .filter(|tid| threads.iter().any(|t| &t.id == tid))
-                            .or_else(|| threads.first().map(|t| t.id.clone()));
-                        let (entries, next_cursor) = if let Some(ref tid) = selected {
-                            let out = store.search(
-                                &actor,
-                                tid,
-                                SearchInput {
+                        let snap = store.read_workspace_snapshot(
+                            &actor,
+                            WorkspaceSnapshotRequest {
+                                include_archived: show_archived,
+                                preferred_thread: preferred,
+                                search_input: SearchInput {
                                     kind: kind_filter,
                                     provider: provider_filter,
                                     query: (!query.is_empty()).then_some(query),
                                     limit: Some(20),
                                     ..SearchInput::default()
                                 },
-                            )?;
-                            (out.items, out.next)
-                        } else {
-                            (Vec::new(), None)
-                        };
-                        let grants = store.list_active_grants()?;
-                        let tasks = selected
-                            .as_ref()
-                            .map(|tid| store.list_tasks(tid))
-                            .transpose()?
-                            .unwrap_or_default();
-                        let claims = selected
-                            .as_ref()
-                            .map(|tid| store.list_thread_active_claims(tid))
-                            .transpose()?
-                            .unwrap_or_default();
-                        let auto_publish_policies = store.list_auto_publish_policies()?;
-                        let revision = store.workspace_state().map_or(0, |s| s.current_revision);
+                            },
+                        )?;
                         Ok(WorkspaceContextSnapshot {
                             workspace_id: ws_c.clone(),
                             db_path: db_c,
-                            revision,
-                            threads,
-                            selected_thread: selected,
-                            entries,
-                            next_cursor,
+                            store_epoch: snap.store_epoch,
+                            revision: snap.current_revision,
+                            threads: snap.threads,
+                            selected_thread: snap.selected_thread,
+                            entries: snap.entries,
+                            next_cursor: snap.next_cursor,
                             applied_query: q_applied,
-                            grants,
+                            grants: snap.grants,
                             pending_pairs: host_c.list_pending_pairs(),
                             live_connections: host_c.list_connections(Some(&ws_c)),
                             pairing_window_open: host_c.is_pairing_window_open(),
-                            claims,
-                            auto_publish_policies,
-                            tasks,
+                            claims: snap.claims,
+                            auto_publish_policies: snap.auto_publish_policies,
+                            tasks: snap.tasks,
                         })
                     })
                     .map_err(|e| e.to_string())
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch || v.refresh_seq != seq {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch || v.refresh_seq != seq {
                     return;
                 }
                 v.is_loading = false;
@@ -253,6 +237,7 @@ impl ContextPanelView {
                     Ok(snap) => {
                         v.workspace_id = Some(snap.workspace_id);
                         v.db_path = Some(snap.db_path);
+                        v.current_store_epoch = Some(snap.store_epoch);
                         v.current_revision = snap.revision;
                         v.threads = snap.threads;
                         v.selected_thread_id = snap.selected_thread;
@@ -266,6 +251,7 @@ impl ContextPanelView {
                         v.claims = snap.claims;
                         v.auto_publish_policies = snap.auto_publish_policies;
                         v.tasks = snap.tasks;
+                        v.reconcile_selected_handoff_target();
                         v.error_notice = None;
                     }
                     Err(msg) => v.error_notice = Some(msg),

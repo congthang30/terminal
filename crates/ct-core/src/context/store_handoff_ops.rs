@@ -32,6 +32,33 @@ impl ContextStore {
         )
     }
 
+    /// Re-verifies inside an atomic SQLite transaction that an active, writable, non-single-doc
+    /// grant exists for the task's `target_principal` on `task.thread_id` before dispatching.
+    pub fn dispatch_task_verified(
+        &mut self,
+        actor: &Actor,
+        task_id: &str,
+        expected_revision: i64,
+    ) -> Result<AgentTask, ContextError> {
+        if !actor.is_human() {
+            return Err(ContextError::denied("only user may dispatch task offers"));
+        }
+        let task = self.get_task(task_id)?;
+        let grants = self.list_active_grants()?;
+        let has_writable_target = grants.iter().any(|g| {
+            g.thread_id == task.thread_id
+                && g.principal == task.target_principal
+                && g.scope.single_doc_ref.is_none()
+                && !g.scope.allowed_write_kinds.is_empty()
+        });
+        if !has_writable_target {
+            return Err(ContextError::denied(
+                "target agent lacks an active writable grant on this thread",
+            ));
+        }
+        self.dispatch_task(actor, task_id, expected_revision)
+    }
+
     pub fn accept_task(
         &mut self,
         actor: &Actor,

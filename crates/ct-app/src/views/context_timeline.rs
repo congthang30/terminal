@@ -51,12 +51,7 @@ pub(crate) fn render_threads_sidebar(
                 .cursor_pointer()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.selected_thread_id = Some(tid.clone());
-                        this.selected_entry = None;
-                        this.next_cursor = None;
-                        this.refresh_workspace_async(cx);
-                    }),
+                    cx.listener(move |this, _, _, cx| this.select_thread(tid.clone(), cx)),
                 )
                 .child(label),
         );

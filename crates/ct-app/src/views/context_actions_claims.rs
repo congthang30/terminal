@@ -26,6 +26,7 @@ impl ContextPanelView {
         // Match ct-context-mcp default worktree_key (`workspace_id`) so UI & MCP conflicts align.
         let wt_key = ws_id.as_str().to_string();
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -48,7 +49,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch {
                     return;
                 }
                 match res {
@@ -88,6 +89,7 @@ impl ContextPanelView {
         };
         let actor = self.human_actor();
         let epoch = self.workspace_epoch;
+        let t_epoch = self.thread_epoch;
         let host = Arc::clone(&self.context_host);
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -100,7 +102,7 @@ impl ContextPanelView {
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
-                if v.workspace_epoch != epoch {
+                if v.workspace_epoch != epoch || v.thread_epoch != t_epoch {
                     return;
                 }
                 match res {
