@@ -111,6 +111,9 @@ fn group_h_mid_flight_revoke_secret_canaries_and_zero_leak_on_stdio() {
             ..McpServerConfig::default()
         },
     );
+    let _ = server
+        .handle_raw_line(&json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}).to_string())
+        .expect("init");
     let canaries = [
         ("CANARY_SECRET_TOKEN_XYZ", ErrorCode::SecretBlocked),
         ("sk-canary-1234567890", ErrorCode::SecretBlocked),
@@ -171,7 +174,7 @@ fn group_h_mid_flight_revoke_secret_canaries_and_zero_leak_on_stdio() {
     assert!(traversal.to_string().contains("INVALID"));
 
     // Secret in metadata (title/tags) must also be blocked.
-    let meta_secret = server.store.publish(
+    let meta_secret = server.backend.store.publish(
         "conn_codex_01",
         "ns",
         "meta_sec_key",

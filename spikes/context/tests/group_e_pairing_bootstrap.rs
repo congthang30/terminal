@@ -212,6 +212,13 @@ fn group_e_manual_pairing_fingerprint_and_unverified_single_doc_grant() {
         },
     );
 
+    let _ = server
+        .handle_raw_line(
+            &json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}})
+                .to_string(),
+        )
+        .expect("init");
+
     // Unbound + open pairing window exposes context_pair_info alongside the 3 data tools.
     let listed = server
         .handle_raw_line(
@@ -240,11 +247,10 @@ fn group_e_manual_pairing_fingerprint_and_unverified_single_doc_grant() {
     assert!(sc.get("token").is_none());
 
     // Closing the pairing window or binding immediately denies context_pair_info.
-    if let Some(w) = server.config.pairing_window.as_mut() {
-        assert!(w.verify_user_confirm(&expected_fp, server.store.now_ms()));
-        assert!(
-            !w.verify_user_confirm("00000000-00000000-00000000-00000000", server.store.now_ms())
-        );
+    let now = server.backend.store.now_ms();
+    if let Some(w) = server.backend.pairing_window.as_mut() {
+        assert!(w.verify_user_confirm(&expected_fp, now));
+        assert!(!w.verify_user_confirm("00000000-00000000-00000000-00000000", now));
         w.close();
     }
     let closed_pair = server

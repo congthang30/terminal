@@ -1,7 +1,11 @@
+pub mod backend;
 pub mod digest;
 pub mod fixtures;
 pub mod hooks;
 pub mod mcp_server;
+pub mod oracle_client;
+pub mod oracle_ipc;
+pub mod oracle_proto;
 pub mod pairing;
 pub mod pairing_os;
 pub mod safety;

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -8,8 +8,11 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::digest::{generate_fingerprint_128, generate_nonce_hex, sha256_hex};
+use crate::oracle_proto::IssueBootstrapSpec;
 use crate::pairing_os::{create_private_dir, current_uid, is_descendant_of, peer_credentials};
-use crate::types::{ContractError, ErrorCode};
+use crate::types::{
+    ConnectionGrant, ContextKind, ContractError, ErrorCode, ProofLevel, SpikeClock,
+};
 
 #[derive(Debug, Clone)]
 pub struct ManualPairingSession {
@@ -47,11 +50,19 @@ pub struct LaunchBootstrapRecord {
     pub nonce_hash: String,
     pub app_run_id: String,
     pub workspace_id: String,
+    pub thread_id: String,
     pub launch_id: String,
+    pub principal: String,
+    pub author_label: String,
+    pub provider: Option<String>,
+    pub instance_id: String,
     pub pane_generation: u64,
+    pub conversation_key: Option<String>,
     pub expected_ancestor_pid: u32,
     pub expected_uid: u32,
     pub expires_ms: u64,
+    pub grant_ttl_ms: u64,
+    pub writable_kinds: BTreeSet<ContextKind>,
     pub consumed: bool,
 }
 
@@ -71,21 +82,25 @@ pub struct BootstrapRedeemReply {
 
 pub struct BootstrapRegistry {
     records: HashMap<String, LaunchBootstrapRecord>,
-    now_ms: u64,
+    clock: SpikeClock,
     conn_seq: u64,
 }
 
 impl BootstrapRegistry {
     pub fn new(now_ms: u64) -> Self {
+        Self::with_clock(SpikeClock::Fake(now_ms))
+    }
+
+    pub fn with_clock(clock: SpikeClock) -> Self {
         Self {
             records: HashMap::new(),
-            now_ms,
+            clock,
             conn_seq: 0,
         }
     }
 
     pub fn advance_ms(&mut self, delta: u64) {
-        self.now_ms = self.now_ms.saturating_add(delta);
+        self.clock.advance_ms(delta);
     }
 
     pub fn issue(
@@ -97,19 +112,47 @@ impl BootstrapRegistry {
         expected_ancestor_pid: u32,
         ttl_ms: u64,
     ) -> Result<String, std::io::Error> {
+        self.issue_scoped(IssueBootstrapSpec {
+            app_run_id: app_run_id.into(),
+            workspace_id: workspace_id.into(),
+            thread_id: "th_hand_tracking".into(),
+            launch_id: launch_id.into(),
+            principal: format!("principal_{launch_id}"),
+            author_label: format!("Agent {launch_id}"),
+            provider: None,
+            instance_id: format!("inst_{launch_id}"),
+            pane_generation,
+            conversation_key: Some(format!("conv_{launch_id}")),
+            expected_ancestor_pid,
+            nonce_ttl_ms: ttl_ms,
+            grant_ttl_ms: 28_800_000,
+            writable_kinds: Vec::new(),
+        })
+    }
+
+    pub fn issue_scoped(&mut self, spec: IssueBootstrapSpec) -> Result<String, std::io::Error> {
         let nonce = generate_nonce_hex()?;
         let hash = sha256_hex(nonce.as_bytes());
+        let now = self.clock.now_ms();
         self.records.insert(
             hash.clone(),
             LaunchBootstrapRecord {
                 nonce_hash: hash,
-                app_run_id: app_run_id.to_string(),
-                workspace_id: workspace_id.to_string(),
-                launch_id: launch_id.to_string(),
-                pane_generation,
-                expected_ancestor_pid,
+                app_run_id: spec.app_run_id,
+                workspace_id: spec.workspace_id,
+                thread_id: spec.thread_id,
+                launch_id: spec.launch_id,
+                principal: spec.principal,
+                author_label: spec.author_label,
+                provider: spec.provider,
+                instance_id: spec.instance_id,
+                pane_generation: spec.pane_generation,
+                conversation_key: spec.conversation_key,
+                expected_ancestor_pid: spec.expected_ancestor_pid,
                 expected_uid: current_uid(),
-                expires_ms: self.now_ms.saturating_add(ttl_ms),
+                expires_ms: now.saturating_add(spec.nonce_ttl_ms),
+                grant_ttl_ms: spec.grant_ttl_ms,
+                writable_kinds: spec.writable_kinds.into_iter().collect(),
                 consumed: false,
             },
         );
@@ -122,22 +165,58 @@ impl BootstrapRegistry {
         peer_pid: u32,
         peer_uid: u32,
     ) -> Result<String, ContractError> {
+        self.redeem_grant(req, peer_pid, peer_uid, 1)
+            .map(|grant| grant.connection_id)
+    }
+
+    pub fn redeem_grant(
+        &mut self,
+        req: &BootstrapRedeemRequest,
+        peer_pid: u32,
+        peer_uid: u32,
+        workspace_policy_epoch: u64,
+    ) -> Result<ConnectionGrant, ContractError> {
         let hash = sha256_hex(req.nonce.as_bytes());
+        let now = self.clock.now_ms();
         let Some(rec) = self.records.get_mut(&hash) else {
             return Err(ContractError::fatal(ErrorCode::Denied));
         };
-        let valid_scope = !rec.consumed
-            && self.now_ms <= rec.expires_ms
+        let valid = !rec.consumed
+            && now <= rec.expires_ms
             && rec.app_run_id == req.app_run_id
             && rec.launch_id == req.launch_id
             && rec.expected_uid == peer_uid
             && is_descendant_of(peer_pid, rec.expected_ancestor_pid, 6);
-        if !valid_scope {
+        if !valid {
             return Err(ContractError::fatal(ErrorCode::Denied));
         }
         rec.consumed = true;
         self.conn_seq += 1;
-        Ok(format!("conn_bound_{}", self.conn_seq))
+        let conn_id = format!("conn_bound_{}", self.conn_seq);
+        Ok(ConnectionGrant {
+            binding_id: format!("bind_{conn_id}"),
+            workspace_id: rec.workspace_id.clone(),
+            thread_id: rec.thread_id.clone(),
+            principal: rec.principal.clone(),
+            author_label: rec.author_label.clone(),
+            provider: rec.provider.clone(),
+            instance_id: rec.instance_id.clone(),
+            pane_generation: rec.pane_generation,
+            connection_id: conn_id,
+            conversation_key: rec.conversation_key.clone(),
+            proof_level: ProofLevel::ExactConversation,
+            binding_epoch: 1,
+            policy_epoch: workspace_policy_epoch,
+            can_read_list: true,
+            can_read_metadata: true,
+            can_read_body: true,
+            can_supersede_any: false,
+            writable_kinds: rec.writable_kinds.clone(),
+            single_doc_ref: None,
+            single_doc_consumed: false,
+            expires_ms: now.saturating_add(rec.grant_ttl_ms),
+            revoked: false,
+        })
     }
 }
 

@@ -2,7 +2,9 @@ use std::io::{BufRead, Write};
 
 use serde_json::{Value, json};
 
+use crate::backend::{ContextBackend, LocalOracleBackend};
 use crate::digest::generate_nonce_hex;
+use crate::oracle_proto::{BoundedLine, read_bounded_line};
 use crate::pairing::ManualPairingSession;
 use crate::schema::{DescriptionVariant, SchemaMode, tools_list_payload};
 use crate::schema_validate::{parse_publish_args, parse_read_args, parse_search_args};
@@ -36,18 +38,32 @@ impl Default for McpServerConfig {
     }
 }
 
-pub struct McpSpikeServer {
-    pub store: OracleStore,
+pub struct McpSpikeServer<B: ContextBackend = LocalOracleBackend> {
+    pub backend: B,
     pub config: McpServerConfig,
     pub negotiated_protocol: Option<String>,
+    pub client_initialized: bool,
 }
 
-impl McpSpikeServer {
-    pub fn new(store: OracleStore, config: McpServerConfig) -> Self {
+impl McpSpikeServer<LocalOracleBackend> {
+    pub fn new(store: OracleStore, mut config: McpServerConfig) -> Self {
+        let pairing = config.pairing_window.take();
         Self {
-            store,
+            backend: LocalOracleBackend::new(store, pairing),
             config,
             negotiated_protocol: None,
+            client_initialized: false,
+        }
+    }
+}
+
+impl<B: ContextBackend> McpSpikeServer<B> {
+    pub fn with_backend(backend: B, config: McpServerConfig) -> Self {
+        Self {
+            backend,
+            config,
+            negotiated_protocol: None,
+            client_initialized: false,
         }
     }
 
@@ -56,26 +72,21 @@ impl McpSpikeServer {
         mut reader: R,
         mut writer: W,
     ) -> Result<(), std::io::Error> {
-        let mut line = String::new();
         loop {
-            line.clear();
-            let n = reader.read_line(&mut line)?;
-            if n == 0 {
-                break;
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                continue;
-            }
-            if trimmed.len() > MAX_FRAME_BYTES {
-                write_json_line(
-                    &mut writer,
-                    &rpc_error(Value::Null, -32600, "Frame too large"),
-                )?;
-                continue;
-            }
-            if let Some(reply) = self.handle_raw_line(trimmed) {
-                write_json_line(&mut writer, &reply)?;
+            match read_bounded_line(&mut reader, MAX_FRAME_BYTES)? {
+                BoundedLine::Eof => break,
+                BoundedLine::TooLarge => {
+                    write_json_line(
+                        &mut writer,
+                        &rpc_error(Value::Null, -32600, "Frame too large"),
+                    )?;
+                }
+                BoundedLine::Line(line) if line.is_empty() => continue,
+                BoundedLine::Line(line) => {
+                    if let Some(reply) = self.handle_raw_line(&line) {
+                        write_json_line(&mut writer, &reply)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -101,8 +112,8 @@ impl McpSpikeServer {
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
         match id {
             None => {
-                if method == "notifications/initialized" {
-                    return None;
+                if method == "notifications/initialized" && self.negotiated_protocol.is_some() {
+                    self.client_initialized = true;
                 }
                 None
             }
@@ -115,17 +126,21 @@ impl McpSpikeServer {
             "initialize" => Some(self.handle_initialize(id, params)),
             "ping" => Some(rpc_result(id, json!({}))),
             "tools/list" => {
-                let include_pair = self.config.connection_id.is_none()
-                    && self
-                        .config
-                        .pairing_window
-                        .as_ref()
-                        .is_some_and(|w| w.is_open(self.store.now_ms()));
+                if self.negotiated_protocol.is_none() {
+                    return Some(rpc_error(id, -32002, "Server not initialized"));
+                }
+                let include_pair =
+                    self.config.connection_id.is_none() && self.backend.is_pair_window_open();
                 let payload =
                     tools_list_payload(self.config.variant, self.config.schema_mode, include_pair);
                 Some(rpc_result(id, payload))
             }
-            "tools/call" => self.handle_tool_call(id, params),
+            "tools/call" => {
+                if self.negotiated_protocol.is_none() {
+                    return Some(rpc_error(id, -32002, "Server not initialized"));
+                }
+                self.handle_tool_call(id, params)
+            }
             _ => Some(rpc_error(id, -32601, "Method not found")),
         }
     }
@@ -167,26 +182,17 @@ impl McpSpikeServer {
         }
     }
 
-    fn call_pair_info(&self, id: Value, args: &Value) -> Value {
+    fn call_pair_info(&mut self, id: Value, args: &Value) -> Value {
         if args.as_object().is_some_and(|m| !m.is_empty()) {
             return tool_error(id, ContractError::fatal(ErrorCode::Invalid));
         }
-        if self.config.connection_id.is_some() {
-            return tool_error(id, ContractError::fatal(ErrorCode::Denied));
+        match self.backend.pair_info(self.config.connection_id.as_deref()) {
+            Ok(info) => tool_ok(
+                id,
+                json!({ "fingerprint": info.fingerprint, "expires_ms": info.expires_ms }),
+            ),
+            Err(err) => tool_error(id, err),
         }
-        let Some(window) = &self.config.pairing_window else {
-            return tool_error(id, ContractError::fatal(ErrorCode::Denied));
-        };
-        if !window.is_open(self.store.now_ms()) {
-            return tool_error(id, ContractError::fatal(ErrorCode::Denied));
-        }
-        tool_ok(
-            id,
-            json!({
-                "fingerprint": window.public_fingerprint,
-                "expires_ms": window.expires_ms
-            }),
-        )
     }
 
     fn call_search(&mut self, id: Value, args: &Value) -> Value {
@@ -197,7 +203,7 @@ impl McpSpikeServer {
             Ok(q) => q,
             Err(err) => return tool_error(id, err),
         };
-        match self.store.search(&conn_id, &parsed) {
+        match self.backend.search(&conn_id, &parsed) {
             Ok(out) => tool_ok(id, serde_json::to_value(out).unwrap_or_else(|_| json!({}))),
             Err(err) => tool_error(id, err),
         }
@@ -211,7 +217,7 @@ impl McpSpikeServer {
             Ok(r) => r,
             Err(err) => return tool_error(id, err),
         };
-        match self.store.read(&conn_id, &parsed) {
+        match self.backend.read(&conn_id, &parsed) {
             Ok(out) => tool_ok(id, serde_json::to_value(out).unwrap_or_else(|_| json!({}))),
             Err(err) => tool_error(id, err),
         }
@@ -232,9 +238,9 @@ impl McpSpikeServer {
             .unwrap_or_else(|| "adapter_local".to_string());
         let key = match self.config.override_op_key.clone() {
             Some(k) => k,
-            None => generate_nonce_hex().unwrap_or_else(|_| format!("op_{}", self.store.next_id)),
+            None => generate_nonce_hex().unwrap_or_else(|_| "op_fallback".to_string()),
         };
-        match self.store.publish(&conn_id, &ns, &key, &parsed) {
+        match self.backend.publish(&conn_id, &ns, &key, &parsed) {
             Ok(out) => {
                 if self.config.drop_next_publish_ack {
                     self.config.drop_next_publish_ack = false;
@@ -255,11 +261,7 @@ fn rpc_result(id: Value, result: Value) -> Value {
 }
 
 fn rpc_error(id: Value, code: i32, message: &str) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message }
-    })
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
 fn tool_ok(id: Value, structured: Value) -> Value {
@@ -279,10 +281,7 @@ fn tool_error(id: Value, err: ContractError) -> Value {
         .unwrap_or_else(|_| r#"{"code":"INVALID","retryable":false}"#.to_string());
     rpc_result(
         id,
-        json!({
-            "content": [{ "type": "text", "text": text }],
-            "isError": true
-        }),
+        json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
     )
 }
 

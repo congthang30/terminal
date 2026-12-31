@@ -63,6 +63,15 @@ impl SpawnedMcp {
 fn group_b_stdio_initialize_tools_list_validation_pagination_and_eof() {
     let mut proc = SpawnedMcp::spawn(&["--connection", "conn_codex_01", "--inline-schema"]);
 
+    // Verify tools/list before initialize is rejected with -32002 (P2 MCP init lifecycle).
+    let pre_init = proc.send_and_recv(&json!({
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "tools/list",
+        "params": {}
+    }));
+    assert_eq!(pre_init["error"]["code"], -32002);
+
     // Version mismatch must fail cleanly.
     let bad_ver = proc.send_and_recv(&json!({
         "jsonrpc": "2.0",
@@ -194,7 +203,14 @@ fn group_b_lost_ack_replay_conflict_possible_duplicate_and_supersede_cas() {
             override_op_key: Some("stable_evt_42".into()),
         },
     );
-    let base_mutations = server.store.mutation_count;
+    let base_mutations = server.backend.store.mutation_count;
+    let init = server
+        .handle_raw_line(
+            &json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}})
+                .to_string(),
+        )
+        .expect("init");
+    assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
 
     // 1. Commit succeeds, ACK is dropped (simulating lost ACK on stdio).
     let req = json!({
@@ -207,7 +223,7 @@ fn group_b_lost_ack_replay_conflict_possible_duplicate_and_supersede_cas() {
         }
     });
     assert!(server.handle_raw_line(&req.to_string()).is_none());
-    assert_eq!(server.store.mutation_count, base_mutations + 1);
+    assert_eq!(server.backend.store.mutation_count, base_mutations + 1);
 
     // 2. Retry with same stable key + same digest -> replayed=true, 0 extra mutations.
     let replay = server
@@ -215,7 +231,7 @@ fn group_b_lost_ack_replay_conflict_possible_duplicate_and_supersede_cas() {
         .expect("replay reply");
     assert_eq!(replay["result"]["isError"], false);
     assert_eq!(replay["result"]["structuredContent"]["replayed"], true);
-    assert_eq!(server.store.mutation_count, base_mutations + 1);
+    assert_eq!(server.backend.store.mutation_count, base_mutations + 1);
     let first_ref = replay["result"]["structuredContent"]["ref"].clone();
 
     // 3. Same stable key + different digest -> CONFLICT.
@@ -249,7 +265,7 @@ fn group_b_lost_ack_replay_conflict_possible_duplicate_and_supersede_cas() {
             .unwrap_or("")
             .contains("POSSIBLE_DUPLICATE")
     );
-    assert_eq!(server.store.mutation_count, base_mutations + 1);
+    assert_eq!(server.backend.store.mutation_count, base_mutations + 1);
 
     // 5. Supersede CAS: first succeeds (v1->v2), second targeting v1 fails with STALE_VERSION.
     server.config.override_op_key = Some("sup_key_1".into());
