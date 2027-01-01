@@ -41,13 +41,8 @@ pub(crate) fn make_shared_runtime() -> Arc<SharedStateRuntime> {
         .join("bootstrap.sock");
     let cfg = ct_core::context::RuntimeConfig::default();
     let host = SharedStateRuntime::default_location()
-        .or_else(|_| SharedStateRuntime::new_with_config(fallback.clone(), cfg))
-        .unwrap_or_else(
-            |_| match SharedStateRuntime::new_with_config(fallback, cfg) {
-                Ok(h) => h,
-                Err(_) => std::process::abort(),
-            },
-        );
+        .or_else(|_| SharedStateRuntime::new_with_config(fallback, cfg))
+        .unwrap_or_else(|_| std::process::abort());
     Arc::new(host)
 }
 
@@ -131,20 +126,23 @@ impl CtTerminalApp {
         text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let target_term = {
-            let home = self.home_view.read(cx);
-            let focused = home.focused_pane_id.as_ref();
-            home.panes
-                .iter()
-                .find(|p| focused == Some(&p.id))
-                .or_else(|| home.panes.first())
-                .map(|p| p.terminal.clone())
+    ) -> Result<String, String> {
+        let home = self.home_view.read(cx);
+        let Some((term, label)) = home
+            .panes
+            .iter()
+            .find(|p| home.focused_pane_id.as_ref() == Some(&p.id))
+            .map(|p| (p.terminal.clone(), p.title.clone()))
+        else {
+            return Err("No focused Home pane. Open or focus a pane in Home first.".into());
         };
-        if let Some(term) = target_term {
-            term.update(cx, |t, _| t.write_text_without_enter(text));
-            self.select_tab(NavTabId::Home, window, cx);
-        }
+        term.update(cx, |t, _| t.write_text_without_enter(text));
+        self.select_tab(NavTabId::Home, window, cx);
+        Ok(if label.trim().is_empty() {
+            "Shell".into()
+        } else {
+            label
+        })
     }
 
     pub fn launch_agent_pane(

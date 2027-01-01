@@ -4,11 +4,13 @@ use gpui::{
     px, relative,
 };
 
-use crate::home_view::{ActiveDrag, HomeView};
+use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};
+use crate::statusbar::compact_middle_path;
 use crate::theme::{
-    FONT_SIZE_PANE_HDR, FONT_SIZE_STATUS, SPACE_LG, SPACE_MD, SPLITTER_HIT_SIZE,
-    SPLITTER_VISIBLE_SIZE,
+    FONT_SIZE_PANE_HDR, FONT_SIZE_SMALL, FONT_SIZE_STATUS, SPACE_LG, SPACE_MD, SPACE_SM,
+    SPLITTER_HIT_SIZE, SPLITTER_VISIBLE_SIZE,
 };
+use crate::views::primitives::{ButtonTone, ui_button};
 
 pub(crate) fn render_home_layout_body(
     view: &HomeView,
@@ -16,7 +18,7 @@ pub(crate) fn render_home_layout_body(
     cx: &mut Context<HomeView>,
 ) -> gpui::AnyElement {
     if view.panes.is_empty() {
-        return render_empty_home(view);
+        return render_empty_home(view, cx);
     }
     match plan.preset {
         LayoutPreset::Single => {
@@ -33,10 +35,11 @@ pub(crate) fn render_home_layout_body(
     }
 }
 
-fn render_empty_home(view: &HomeView) -> gpui::AnyElement {
+fn render_empty_home(view: &HomeView, cx: &mut Context<HomeView>) -> gpui::AnyElement {
     let theme = &view.theme;
+    let ws = compact_middle_path(&view.workspace_root, 56);
     let hint = format!(
-        "Click + in the top bar or press {} to launch an agent",
+        "Start a shell below, or click + / press {} to launch an AI CLI in this workspace.",
         view.shortcuts.new_pane
     );
     div()
@@ -54,13 +57,47 @@ fn render_empty_home(view: &HomeView) -> gpui::AnyElement {
                 .text_size(px(FONT_SIZE_PANE_HDR))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_primary)
-                .child("No active agents"),
+                .child("No active panes in Home"),
+        )
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_muted)
+                .child(ws),
         )
         .child(
             div()
                 .text_size(px(FONT_SIZE_STATUS))
                 .text_color(theme.text_dim)
                 .child(hint),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SPACE_SM))
+                .pt(px(SPACE_SM))
+                .child(ui_button(
+                    "home-empty-new-shell",
+                    "+ Open Shell",
+                    ButtonTone::Primary,
+                    false,
+                    theme,
+                    cx.listener(|this, _, window, cx| {
+                        let cwd = Some(this.workspace_root.clone());
+                        this.add_pane(
+                            NewPaneSpec {
+                                title: "Shell".to_string(),
+                                icon: "terminal".to_string(),
+                                watermark: String::new(),
+                                cwd,
+                                startup_cmd: None,
+                            },
+                            window,
+                            cx,
+                        );
+                    }),
+                )),
         )
         .into_any_element()
 }

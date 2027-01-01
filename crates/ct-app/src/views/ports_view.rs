@@ -7,13 +7,16 @@ use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SEARCH_INPUT_WIDTH, SPACE_MD, SPACE_SM,
     ThemeTokens,
 };
-use crate::views::ports_render::{port_filter_btn, render_ports_table};
+use crate::views::ports_render::{
+    matches_port, render_kill_confirm, render_ports_table, render_proto_filters,
+};
+use crate::views::primitives::{ButtonTone, ui_button};
 use crate::views::text_field::InlineTextField;
 
 const REFRESH_SECS: u64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProtoFilter {
+pub(crate) enum ProtoFilter {
     All,
     Tcp,
     Udp,
@@ -21,7 +24,8 @@ enum ProtoFilter {
 
 pub struct PortsView {
     entries: Vec<PortEntry>,
-    filter: ProtoFilter,
+    pub(crate) filter: ProtoFilter,
+    pub(crate) pending_kill: Option<(u32, u16, String)>,
     pub(crate) status_note: String,
     is_visible: bool,
     search_input: Entity<InlineTextField>,
@@ -60,6 +64,7 @@ impl PortsView {
         Self {
             entries: Vec::new(),
             filter: ProtoFilter::All,
+            pending_kill: None,
             status_note: String::new(),
             is_visible: false,
             search_input,
@@ -88,6 +93,11 @@ impl PortsView {
                 .await;
             if let Err(err) = this.update(cx, |view, cx| match res {
                 Ok(list) => {
+                    if let Some((pid, port, _)) = view.pending_kill
+                        && !list.iter().any(|e| e.pid == Some(pid) && e.port == port)
+                    {
+                        view.pending_kill = None;
+                    }
                     view.entries = list;
                     view.status_note.clear();
                     cx.notify();
@@ -101,6 +111,38 @@ impl PortsView {
             }
         })
         .detach();
+    }
+
+    pub(crate) fn request_kill_pid(
+        &mut self,
+        pid: u32,
+        port: u16,
+        proc_name: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_kill = Some((pid, port, proc_name));
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_kill(&mut self, cx: &mut Context<Self>) {
+        self.pending_kill = None;
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_kill_pid(&mut self, cx: &mut Context<Self>) {
+        let Some((pid, port, _)) = self.pending_kill.take() else {
+            return;
+        };
+        if !self
+            .entries
+            .iter()
+            .any(|e| e.pid == Some(pid) && e.port == port)
+        {
+            self.status_note = format!("Target PID {pid} on port {port} is no longer listening.");
+            cx.notify();
+            return;
+        }
+        self.kill_pid(pid, cx);
     }
 
     pub(crate) fn kill_pid(&mut self, pid: u32, cx: &mut Context<Self>) {
@@ -124,31 +166,6 @@ impl PortsView {
         })
         .detach();
     }
-
-    fn matches(&self, e: &PortEntry, query: &str) -> bool {
-        let proto_ok = match self.filter {
-            ProtoFilter::All => true,
-            ProtoFilter::Tcp => e.protocol.starts_with("TCP"),
-            ProtoFilter::Udp => e.protocol.starts_with("UDP"),
-        };
-        if !proto_ok {
-            return false;
-        }
-        if query.is_empty() {
-            return true;
-        }
-        let hay = format!(
-            "{} {} {} {} {} {}",
-            e.port,
-            e.protocol,
-            e.address,
-            e.pid.map_or(String::new(), |p| p.to_string()),
-            e.process_name.as_deref().unwrap_or(""),
-            e.command_line.as_deref().unwrap_or("")
-        )
-        .to_ascii_lowercase();
-        hay.contains(query)
-    }
 }
 
 impl Render for PortsView {
@@ -163,7 +180,7 @@ impl Render for PortsView {
         let filtered: Vec<PortEntry> = self
             .entries
             .iter()
-            .filter(|e| self.matches(e, &query))
+            .filter(|e| matches_port(self.filter, e, &query))
             .cloned()
             .collect();
 
@@ -210,51 +227,23 @@ impl Render for PortsView {
                     .flex()
                     .items_center()
                     .gap(px(SPACE_SM))
-                    .child(port_filter_btn(
-                        "pt-all",
-                        "All",
-                        self.filter == ProtoFilter::All,
-                        theme,
-                        cx.listener(|t, _, _, cx| {
-                            t.filter = ProtoFilter::All;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(port_filter_btn(
-                        "pt-tcp",
-                        "TCP",
-                        self.filter == ProtoFilter::Tcp,
-                        theme,
-                        cx.listener(|t, _, _, cx| {
-                            t.filter = ProtoFilter::Tcp;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(port_filter_btn(
-                        "pt-udp",
-                        "UDP",
-                        self.filter == ProtoFilter::Udp,
-                        theme,
-                        cx.listener(|t, _, _, cx| {
-                            t.filter = ProtoFilter::Udp;
-                            cx.notify();
-                        }),
-                    ))
+                    .child(render_proto_filters(self.filter, theme, cx))
                     .child(
                         div()
                             .w(px(SEARCH_INPUT_WIDTH))
                             .child(self.search_input.clone()),
                     )
-                    .child(port_filter_btn(
+                    .child(ui_button(
                         "pt-ref",
                         "Refresh",
+                        ButtonTone::Secondary,
                         false,
                         theme,
                         cx.listener(|t, _, _, cx| t.refresh(cx)),
                     )),
             );
 
-        div()
+        let mut root = div()
             .flex()
             .flex_col()
             .flex_1()
@@ -266,7 +255,10 @@ impl Render for PortsView {
             .border_color(theme.border_unfocused)
             .bg(theme.bg_window)
             .overflow_hidden()
-            .child(toolbar)
-            .child(render_ports_table(filtered, theme, cx))
+            .child(toolbar);
+        if let Some((pid, port, ref proc_name)) = self.pending_kill {
+            root = root.child(render_kill_confirm(pid, port, proc_name, theme, cx));
+        }
+        root.child(render_ports_table(filtered, theme, cx))
     }
 }

@@ -1,14 +1,60 @@
 use ct_core::opener::open_external_url;
 use ct_core::views::ports::PortEntry;
-use gpui::{
-    Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{Context, FontWeight, div, prelude::*, px};
 
-use crate::theme::{
-    CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, ROW_BTN_HEIGHT, SPACE_MD,
-    SPACE_SM, SPACE_XS, TOOLBAR_BTN_MIN_W, ThemeTokens,
-};
-use crate::views::ports_view::PortsView;
+use crate::theme::{FONT_SIZE_SMALL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens};
+use crate::views::ports_view::{PortsView, ProtoFilter};
+use crate::views::primitives::{ButtonTone, NoticeTone, ui_button, ui_empty_state, ui_notice};
+
+pub(crate) fn render_kill_confirm(
+    pid: u32,
+    port: u16,
+    proc_name: &str,
+    theme: &ThemeTokens,
+    cx: &mut Context<PortsView>,
+) -> impl IntoElement {
+    let detail = format!(
+        "Process '{proc_name}' (PID {pid}) on port {port} will receive SIGTERM. Cancel makes no change."
+    );
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(SPACE_MD))
+        .px(px(SPACE_MD))
+        .py(px(SPACE_SM))
+        .border_b_1()
+        .border_color(theme.border_danger)
+        .bg(theme.bg_danger_surface)
+        .child(div().flex_1().child(ui_notice(
+            NoticeTone::Error,
+            format!("Confirm SIGTERM · PID {pid} (port {port})"),
+            detail,
+            theme,
+        )))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SPACE_SM))
+                .child(ui_button(
+                    "pt-kill-cancel",
+                    "Cancel",
+                    ButtonTone::Secondary,
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.cancel_kill(cx)),
+                ))
+                .child(ui_button(
+                    "pt-kill-confirm",
+                    format!("Send SIGTERM ({pid})"),
+                    ButtonTone::Danger,
+                    false,
+                    theme,
+                    cx.listener(|this, _, _, cx| this.confirm_kill_pid(cx)),
+                )),
+        )
+}
 
 pub(crate) fn render_ports_table(
     filtered: Vec<PortEntry>,
@@ -38,21 +84,23 @@ pub(crate) fn render_ports_table(
                 .child(div().w(px(90.0)).child("PID"))
                 .child(div().w(px(160.0)).child("PROCESS"))
                 .child(div().flex_1().child("COMMAND"))
-                .child(div().w(px(140.0)).child("ACTIONS")),
+                .child(div().w(px(160.0)).child("ACTIONS")),
         );
 
     if filtered.is_empty() {
-        return table.child(
-            div()
-                .p(px(SPACE_MD))
-                .text_size(px(FONT_SIZE_STATUS))
-                .text_color(theme.text_dim)
-                .child("No listening ports match the current filter."),
-        );
+        return table.child(ui_empty_state(
+            "No matching listening ports",
+            "Switch protocol filter to All or clear the search box.",
+            theme,
+        ));
     }
 
     for (idx, entry) in filtered.into_iter().enumerate() {
-        let mut actions = div().flex().items_center().gap(px(SPACE_XS)).w(px(140.0));
+        let proc_name = entry
+            .process_name
+            .clone()
+            .unwrap_or_else(|| "system".to_string());
+        let mut actions = div().flex().items_center().gap(px(SPACE_XS)).w(px(160.0));
         if entry.protocol.starts_with("TCP") {
             let host = if entry.address == "0.0.0.0" || entry.address == "::" {
                 "127.0.0.1".to_string()
@@ -62,10 +110,11 @@ pub(crate) fn render_ports_table(
                 entry.address.clone()
             };
             let url = format!("http://{host}:{}", entry.port);
-            actions = actions.child(port_action_btn(
+            actions = actions.child(ui_button(
                 format!("pt-open-{idx}"),
                 "Open",
-                false,
+                ButtonTone::Secondary,
+                true,
                 theme,
                 cx.listener(move |this, _, _, cx| {
                     if let Err(err) = open_external_url(&url) {
@@ -76,12 +125,17 @@ pub(crate) fn render_ports_table(
             ));
         }
         if let Some(pid) = entry.pid {
-            actions = actions.child(port_action_btn(
+            let port = entry.port;
+            let pname = proc_name.clone();
+            actions = actions.child(ui_button(
                 format!("pt-kill-{idx}"),
-                "Kill",
+                format!("Kill {pid}"),
+                ButtonTone::Danger,
                 true,
                 theme,
-                cx.listener(move |this, _, _, cx| this.kill_pid(pid, cx)),
+                cx.listener(move |this, _, _, cx| {
+                    this.request_kill_pid(pid, port, pname.clone(), cx);
+                }),
             ));
         }
         table = table.child(
@@ -123,13 +177,15 @@ pub(crate) fn render_ports_table(
                         .w(px(160.0))
                         .text_color(theme.text_primary)
                         .overflow_hidden()
-                        .child(entry.process_name.unwrap_or_else(|| "system".to_string())),
+                        .whitespace_nowrap()
+                        .child(proc_name),
                 )
                 .child(
                     div()
                         .flex_1()
                         .text_color(theme.text_muted)
                         .overflow_hidden()
+                        .whitespace_nowrap()
                         .child(entry.command_line.unwrap_or_else(|| "—".to_string())),
                 )
                 .child(actions),
@@ -138,78 +194,57 @@ pub(crate) fn render_ports_table(
     table
 }
 
-pub(crate) fn port_filter_btn(
-    id: &'static str,
-    label: &'static str,
-    active: bool,
+pub(crate) fn render_proto_filters(
+    active: ProtoFilter,
     theme: &ThemeTokens,
-    handler: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
+    cx: &mut Context<PortsView>,
 ) -> impl IntoElement {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(CONTROL_HEIGHT))
-        .min_w(px(TOOLBAR_BTN_MIN_W))
-        .px(px(SPACE_MD))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(if active {
-            theme.border_focused
-        } else {
-            theme.border_subtle
-        })
-        .bg(if active {
-            theme.bg_active_surface
-        } else {
-            theme.bg_overlay
-        })
-        .text_size(px(FONT_SIZE_STATUS))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if active {
-            theme.accent_cyan_bright
-        } else {
-            theme.text_primary
-        })
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.bg_hover).border_color(theme.border_focused))
-        .on_mouse_down(MouseButton::Left, handler)
-        .child(label)
+    let mut row = div().flex().items_center().gap(px(SPACE_SM));
+    for (id, label, target) in [
+        ("pt-all", "All", ProtoFilter::All),
+        ("pt-tcp", "TCP", ProtoFilter::Tcp),
+        ("pt-udp", "UDP", ProtoFilter::Udp),
+    ] {
+        row = row.child(ui_button(
+            id,
+            label,
+            if active == target {
+                ButtonTone::Primary
+            } else {
+                ButtonTone::Secondary
+            },
+            false,
+            theme,
+            cx.listener(move |t, _, _, cx| {
+                t.filter = target;
+                cx.notify();
+            }),
+        ));
+    }
+    row
 }
 
-fn port_action_btn(
-    id: String,
-    label: &'static str,
-    danger: bool,
-    theme: &ThemeTokens,
-    handler: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(SharedString::from(id))
-        .flex()
-        .items_center()
-        .justify_center()
-        .h(px(ROW_BTN_HEIGHT))
-        .min_w(px(54.0))
-        .px(px(SPACE_SM))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(if danger {
-            theme.status_error
-        } else {
-            theme.border_subtle
-        })
-        .bg(if danger {
-            theme.bg_danger_surface
-        } else {
-            theme.bg_overlay
-        })
-        .text_size(px(FONT_SIZE_SMALL))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.text_primary)
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.bg_hover).border_color(theme.border_focused))
-        .on_mouse_down(MouseButton::Left, handler)
-        .child(label)
+pub(crate) fn matches_port(filter: ProtoFilter, e: &PortEntry, query: &str) -> bool {
+    let proto_ok = match filter {
+        ProtoFilter::All => true,
+        ProtoFilter::Tcp => e.protocol.starts_with("TCP"),
+        ProtoFilter::Udp => e.protocol.starts_with("UDP"),
+    };
+    if !proto_ok {
+        return false;
+    }
+    if query.is_empty() {
+        return true;
+    }
+    let hay = format!(
+        "{} {} {} {} {} {}",
+        e.port,
+        e.protocol,
+        e.address,
+        e.pid.map_or(String::new(), |p| p.to_string()),
+        e.process_name.as_deref().unwrap_or(""),
+        e.command_line.as_deref().unwrap_or("")
+    )
+    .to_ascii_lowercase();
+    hay.contains(query)
 }

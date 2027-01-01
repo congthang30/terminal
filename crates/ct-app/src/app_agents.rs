@@ -46,11 +46,10 @@ pub(crate) fn build_tasks_view(
             workspace_root,
             theme,
             Arc::new(move |text, window, cx| {
-                if let Err(err) = weak.update(cx, |app, cx| {
-                    app.send_text_to_focused_pane(&text, window, cx);
-                }) {
-                    tracing::debug!(error = %err, "send task to pane dropped");
-                }
+                weak.update(cx, |app, cx| {
+                    app.send_text_to_focused_pane(&text, window, cx)
+                })
+                .unwrap_or_else(|_| Err("Workspace window unavailable.".to_string()))
             }),
             cx,
         )

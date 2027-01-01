@@ -12,7 +12,8 @@ use crate::theme::ThemeTokens;
 use crate::views::tasks_render::render_tasks_view;
 use crate::views::text_field::InlineTextField;
 
-pub type SendToPaneCallback = Arc<dyn Fn(String, &mut Window, &mut gpui::App) + Send + Sync>;
+pub type SendToPaneCallback =
+    Arc<dyn Fn(String, &mut Window, &mut gpui::App) -> Result<String, String> + Send + Sync>;
 
 #[derive(Clone)]
 pub enum TaskRunState {
@@ -188,13 +189,17 @@ impl TasksView {
     }
 
     pub(crate) fn send_task_to_pane(
-        &self,
+        &mut self,
         command: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let cb = Arc::clone(&self.on_send_to_pane);
-        cb(command, window, cx);
+        match cb(command, window, cx) {
+            Ok(_) => self.error_message = None,
+            Err(msg) => self.error_message = Some(msg),
+        }
+        cx.notify();
     }
 }
 
