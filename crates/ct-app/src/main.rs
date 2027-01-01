@@ -13,6 +13,7 @@ mod command_palette_render;
 mod home_actions;
 mod home_layout;
 mod home_view;
+mod modal_keys;
 mod nav;
 mod pane_tile;
 mod popovers;

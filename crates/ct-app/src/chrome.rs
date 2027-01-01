@@ -92,6 +92,7 @@ pub fn render_resize_strips() -> impl IntoElement {
 pub fn render_app_close_modal(
     busy_count: usize,
     modal_focus: &gpui::FocusHandle,
+    confirm_focused: bool,
     theme: &ThemeTokens,
     cx: &mut gpui::Context<crate::app::CtTerminalApp>,
 ) -> impl IntoElement {
@@ -111,10 +112,12 @@ pub fn render_app_close_modal(
         body,
         "Close anyway",
         modal_focus,
+        confirm_focused,
         theme,
         move |window, cx| {
             cancel_ref.update(cx, |app, cx| {
                 app.close_confirm_busy = None;
+                app.modal_confirm_focused = false;
                 app.restore_active_tab_focus(window, cx);
                 cx.notify();
             });
@@ -128,6 +131,7 @@ pub fn render_app_close_modal(
 pub fn render_config_overwrite_modal(
     recovery_err: &str,
     modal_focus: &gpui::FocusHandle,
+    confirm_focused: bool,
     theme: &ThemeTokens,
     cx: &mut gpui::Context<crate::app::CtTerminalApp>,
 ) -> impl IntoElement {
@@ -142,6 +146,7 @@ pub fn render_config_overwrite_modal(
         body,
         "Backup & Overwrite",
         modal_focus,
+        confirm_focused,
         theme,
         move |window, cx| {
             cancel_ref.update(cx, |app, cx| app.cancel_config_overwrite(window, cx));
@@ -162,10 +167,21 @@ fn render_confirm_dialog(
     body: String,
     confirm_label: &'static str,
     modal_focus: &gpui::FocusHandle,
+    confirm_focused: bool,
     theme: &ThemeTokens,
     on_cancel: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
     on_confirm: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
+    let cancel_border = if confirm_focused {
+        theme.border_subtle
+    } else {
+        theme.border_focus_ring
+    };
+    let confirm_border = if confirm_focused {
+        theme.border_focus_ring
+    } else {
+        theme.status_error
+    };
     div()
         .id(format!("{id_prefix}-backdrop"))
         .track_focus(modal_focus)
@@ -214,7 +230,7 @@ fn render_confirm_dialog(
                                 .py(px(SPACE_SM))
                                 .rounded(px(RADIUS_CONTROL))
                                 .border_1()
-                                .border_color(theme.border_subtle)
+                                .border_color(cancel_border)
                                 .text_color(theme.text_primary)
                                 .text_size(px(FONT_SIZE_STATUS))
                                 .cursor_pointer()
@@ -231,7 +247,7 @@ fn render_confirm_dialog(
                                 .py(px(SPACE_SM))
                                 .rounded(px(RADIUS_CONTROL))
                                 .border_1()
-                                .border_color(theme.status_error)
+                                .border_color(confirm_border)
                                 .bg(theme.bg_danger_surface)
                                 .text_color(theme.text_primary)
                                 .text_size(px(FONT_SIZE_STATUS))
@@ -244,37 +260,4 @@ fn render_confirm_dialog(
                         ),
                 ),
         )
-}
-
-impl crate::app::CtTerminalApp {
-    pub(crate) fn handle_modal_key(
-        &mut self,
-        key: &str,
-        window: &mut gpui::Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> bool {
-        if self.pending_config_overwrite.is_some() {
-            cx.stop_propagation();
-            match key {
-                "escape" => self.cancel_config_overwrite(window, cx),
-                "enter" => self.confirm_config_overwrite(window, cx),
-                _ => {}
-            }
-            return true;
-        }
-        if self.close_confirm_busy.is_some() {
-            cx.stop_propagation();
-            match key {
-                "escape" => {
-                    self.close_confirm_busy = None;
-                    self.restore_active_tab_focus(window, cx);
-                    cx.notify();
-                }
-                "enter" => self.force_quit(window, cx),
-                _ => {}
-            }
-            return true;
-        }
-        false
-    }
 }

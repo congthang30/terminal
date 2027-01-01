@@ -1,5 +1,6 @@
+pub(crate) use crate::modal_keys::build_session_state;
 use ct_core::config::{save_session, save_workspace_session_only, workspace_session_slug};
-use ct_core::config_types::{SessionState, WorkspaceProfileConfig};
+use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
 use gpui::{Context, KeyDownEvent, Window};
@@ -30,6 +31,9 @@ impl CtTerminalApp {
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let busy = self.total_busy_panes(cx);
         if busy > 0 {
+            self.palette_open = false;
+            self.active_popover = ActivePopover::None;
+            self.modal_confirm_focused = false;
             self.close_confirm_busy = Some(busy);
             self.modal_focus.focus(window, cx);
             cx.notify();
@@ -183,18 +187,28 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         let ks = &event.keystroke;
-        if self.palette_open {
-            self.handle_palette_key(ks.key.as_str(), window, cx);
-            return;
-        }
-        if self.handle_modal_key(ks.key.as_str(), window, cx) {
-            return;
-        }
-        if ks.key == "escape" && self.active_popover != ActivePopover::None {
-            self.active_popover = ActivePopover::None;
-            cx.stop_propagation();
-            cx.notify();
-            return;
+        let modal_open =
+            self.pending_config_overwrite.is_some() || self.close_confirm_busy.is_some();
+        match crate::modal_keys::active_overlay_dispatch_layer(
+            modal_open,
+            self.palette_open,
+            self.active_popover != ActivePopover::None,
+        ) {
+            crate::modal_keys::OverlayDispatchLayer::Modal => {
+                self.handle_modal_key(ks.key.as_str(), window, cx);
+                return;
+            }
+            crate::modal_keys::OverlayDispatchLayer::CommandPalette => {
+                self.handle_palette_key(ks.key.as_str(), window, cx);
+                return;
+            }
+            crate::modal_keys::OverlayDispatchLayer::Popover if ks.key == "escape" => {
+                self.active_popover = ActivePopover::None;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            _ => {}
         }
         let input = KeyInput {
             key: &ks.key,
@@ -256,40 +270,5 @@ impl CtTerminalApp {
             ShortcutAction::CommandPalette => self.toggle_command_palette(window, cx),
         }
         cx.notify();
-    }
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "snapshots all per-workspace view entities into SessionState"
-)]
-pub(crate) fn build_session_state(
-    profile_name: &str,
-    workspace_root: &str,
-    font_size: u16,
-    theme_id: &str,
-    home_view: &gpui::Entity<crate::home_view::HomeView>,
-    terminal_view: &gpui::Entity<crate::views::terminal_view::TerminalView>,
-    review_view: &gpui::Entity<crate::views::review_view::ReviewView>,
-    shared_context: Option<ct_core::config_types::SavedContextState>,
-    cx: &gpui::App,
-) -> SessionState {
-    let home = home_view.read(cx);
-    SessionState {
-        active_workspace: profile_name.to_string(),
-        workspace_root: workspace_root.to_string(),
-        layout_preset: home.layout_preset.as_str().to_string(),
-        main_split_ratio: home.main_split_ratio,
-        focused_pane_id: home
-            .focused_pane_id
-            .as_ref()
-            .map(|p| p.as_str().to_string())
-            .unwrap_or_default(),
-        font_size: Some(font_size),
-        theme: Some(theme_id.to_string()),
-        panes: home.saved_panes(cx),
-        terminal: Some(terminal_view.read(cx).export_saved(cx)),
-        review: Some(review_view.read(cx).export_marks()),
-        shared_context,
     }
 }

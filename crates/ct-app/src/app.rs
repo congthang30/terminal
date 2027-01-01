@@ -70,6 +70,7 @@ pub struct CtTerminalApp {
     pub(crate) clock_hhmm: String,
     pub(crate) close_confirm_busy: Option<usize>,
     pub(crate) modal_focus: gpui::FocusHandle,
+    pub(crate) modal_confirm_focused: bool,
     pub(crate) config_recovery_error: Option<String>,
     pub(crate) pending_config_overwrite:
         Option<(AppConfig, crate::workspace_picker::PendingConfigAction)>,
@@ -176,6 +177,7 @@ impl CtTerminalApp {
             clock_hhmm: local_clock_hhmm(),
             close_confirm_busy: None,
             modal_focus: cx.focus_handle(),
+            modal_confirm_focused: false,
             config_recovery_error: config_load_error,
             pending_config_overwrite: None,
             transient_notice: startup_notice,
@@ -270,6 +272,7 @@ impl Render for CtTerminalApp {
                 el.child(crate::chrome::render_app_close_modal(
                     busy,
                     &self.modal_focus,
+                    self.modal_confirm_focused,
                     &self.theme,
                     cx,
                 ))
@@ -282,6 +285,7 @@ impl Render for CtTerminalApp {
                 el.child(crate::chrome::render_config_overwrite_modal(
                     err,
                     &self.modal_focus,
+                    self.modal_confirm_focused,
                     &self.theme,
                     cx,
                 ))

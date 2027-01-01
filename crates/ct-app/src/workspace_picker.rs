@@ -131,6 +131,9 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.config_recovery_error.is_some() {
+            self.palette_open = false;
+            self.active_popover = ActivePopover::None;
+            self.modal_confirm_focused = false;
             self.pending_config_overwrite = Some((next, action));
             if let Some(win) = window {
                 self.modal_focus.focus(win, cx);
@@ -168,6 +171,7 @@ impl CtTerminalApp {
 
     pub fn cancel_config_overwrite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_config_overwrite = None;
+        self.modal_confirm_focused = false;
         self.restore_active_tab_focus(window, cx);
         cx.notify();
     }
@@ -176,6 +180,7 @@ impl CtTerminalApp {
         let Some((next, action)) = self.pending_config_overwrite.take() else {
             return;
         };
+        self.modal_confirm_focused = false;
         match save_config_guarded(&next, true, true) {
             Ok(bak) => {
                 self.config_recovery_error = None;
@@ -208,63 +213,31 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         let workspaces = next.workspaces.clone();
-        self.apply_saved_config(next.clone(), cx);
-        self.menu_view.update(cx, |m, cx| {
-            m.sync_workspaces(workspaces, cx);
-            m.mark_config_saved(next, banner, cx);
-        });
         match action {
             PendingConfigAction::AddAndSwitchWorkspace(ws) => {
+                // WHY: adding a workspace must NOT reset active font_size or ui_scale_percent.
+                self.config = next.clone();
+                self.review_view
+                    .update(cx, |v, cx| v.set_workspaces(workspaces.clone(), cx));
+                self.menu_view.update(cx, |m, cx| {
+                    m.sync_workspaces(workspaces, cx);
+                    m.mark_config_saved(next, banner, cx);
+                });
                 if let Some(win) = window {
                     self.switch_workspace(ws, win, cx);
                 }
             }
             PendingConfigAction::SaveSettings => {
+                self.apply_saved_config(next.clone(), cx);
+                self.menu_view.update(cx, |m, cx| {
+                    m.sync_workspaces(workspaces, cx);
+                    m.mark_config_saved(next, banner, cx);
+                });
                 if let Some(win) = window {
                     self.restore_active_tab_focus(win, cx);
                 }
             }
         }
-    }
-
-    pub(crate) fn start_background_timers(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let mut tick_count: u64 = 0;
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(1))
-                    .await;
-                tick_count = tick_count.wrapping_add(1);
-                let keep_going = this.update(cx, |app, cx| {
-                    app.clock_hhmm = ct_core::pty::platform::local_clock_hhmm();
-                    if tick_count % 2 == 1 {
-                        app.poll_agents_now(cx);
-                        app.poll_context_sync_now(cx);
-                    }
-                    cx.notify();
-                });
-                if keep_going.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(350))
-                    .await;
-                let keep_going = this.update(cx, |app, cx| {
-                    app.drain_pending_font_delta(cx);
-                    app.flush_session_if_dirty(cx);
-                });
-                if keep_going.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
     }
 }
 
