@@ -121,3 +121,43 @@ fn external_repair_after_recovery_is_never_overwritten_by_empty_fallback() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn missing_workspace_file_is_not_created_by_readonly_recovery_probe() {
+    let dir = unique_temp_dir("readonly-recovery-probe");
+    let ws_b = ws_cfg("Beta", "/tmp/beta");
+    let cfg = AppConfig {
+        profile_name: ws_b.name.clone(),
+        workspace_root: ws_b.root_path.clone(),
+        workspaces: vec![ws_b.clone()],
+        ..AppConfig::default()
+    };
+    let path_b = workspace_session_path(&dir, &ws_b.name, &ws_b.root_path);
+    assert!(!path_b.exists());
+
+    // Missing file must return Ok(None) and must NOT create an empty session file on disk.
+    assert!(
+        read_existing_workspace_session_in(&dir, &ws_b)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!path_b.exists());
+
+    // Corrupt file must return Err without touching the file.
+    fs::create_dir_all(path_b.parent().unwrap()).unwrap();
+    fs::write(&path_b, "broken = [").unwrap();
+    assert!(read_existing_workspace_session_in(&dir, &ws_b).is_err());
+
+    // Valid repaired file matching workspace identity returns Ok(Some(repaired)).
+    let mut repaired = SessionState::for_workspace(&cfg, &ws_b);
+    repaired.font_size = Some(24);
+    repaired.panes.push(make_pane("pane-ok", &ws_b.root_path));
+    write_toml_atomic(&path_b, &repaired).unwrap();
+    let probed = read_existing_workspace_session_in(&dir, &ws_b)
+        .unwrap()
+        .expect("repaired session should be returned");
+    assert_eq!(probed.font_size, Some(24));
+    assert_eq!(probed.panes[0].id, "pane-ok");
+
+    fs::remove_dir_all(&dir).unwrap();
+}

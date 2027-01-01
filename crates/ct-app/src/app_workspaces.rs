@@ -1,7 +1,9 @@
 use ct_core::shared_runtime::SharedStateRuntime;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::AtomicU64};
 
-use ct_core::config::{load_workspace_session, workspace_session_slug};
+use ct_core::config::{
+    load_workspace_session, read_existing_workspace_session, workspace_session_slug,
+};
 use ct_core::config_types::{AppConfig, SavedContextState, SessionState, WorkspaceProfileConfig};
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -10,9 +12,9 @@ use crate::app::CtTerminalApp;
 use crate::app_agents::{build_review_view, build_tasks_view, dirty_callback, font_delta_callback};
 use crate::app_context::pane_closed_callback;
 use crate::app_context_restore::prepare_restored_panes_for_runtime;
-use crate::app_lifecycle::{CachedRecoveryDecision, decide_cached_recovery};
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
+use crate::session_retry::{CachedRecoveryDecision, decide_cached_recovery};
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
 use crate::theme_presets::find_theme_preset;
 use crate::views::{
@@ -62,7 +64,7 @@ pub(crate) fn plan_workspace_switch(
 pub(crate) fn build_workspace_runtime(
     config: &AppConfig,
     mut session: SessionState,
-    session_dirty: &Arc<Mutex<bool>>,
+    session_dirty: &Arc<AtomicU64>,
     pending_font_delta: &Arc<Mutex<i8>>,
     shared_runtime: &Arc<SharedStateRuntime>,
     cx: &mut Context<CtTerminalApp>,
@@ -166,19 +168,17 @@ impl CtTerminalApp {
                 };
                 let in_recovery = self.session_recovery_workspaces.contains(&incoming_key);
                 let repaired = if in_recovery {
-                    load_workspace_session(&self.config, &workspace).ok()
+                    read_existing_workspace_session(&workspace).ok().flatten()
                 } else {
                     None
                 };
-                let cached_busy = cached.home_view.read(cx).busy_pane_count(cx)
-                    + cached.terminal_view.read(cx).busy_pane_count(cx);
+                let cached_live_panes = cached.home_view.read(cx).live_pane_count()
+                    + cached.terminal_view.read(cx).live_pane_count();
                 let runtime = match (
-                    decide_cached_recovery(in_recovery, repaired.is_some(), cached_busy),
+                    decide_cached_recovery(in_recovery, repaired.is_some(), cached_live_panes),
                     repaired,
                 ) {
                     (CachedRecoveryDecision::ReloadRepairedFromDisk, Some(repaired_session)) => {
-                        cached.home_view.update(cx, |h, cx| h.terminate_all(cx));
-                        cached.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
                         self.session_recovery_workspaces.remove(&incoming_key);
                         self.transient_notice = Some((
                             format!("Restored repaired session for '{}'.", workspace.name),
@@ -198,7 +198,7 @@ impl CtTerminalApp {
                         if repaired_opt.is_some() {
                             self.transient_notice = Some((
                                 format!(
-                                    "Repaired session detected for '{}'; autosave stays paused while processes run.",
+                                    "Repaired session found for '{}'; keeping live terminals in recovery (autosave paused). Unload workspace to load it.",
                                     workspace.name
                                 ),
                                 std::time::Instant::now() + std::time::Duration::from_secs(6),

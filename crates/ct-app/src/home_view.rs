@@ -163,6 +163,10 @@ impl HomeView {
         cx.notify();
     }
 
+    pub fn live_pane_count(&self) -> usize {
+        self.panes.len()
+    }
+
     pub fn busy_pane_count(&self, cx: &gpui::App) -> usize {
         self.panes
             .iter()

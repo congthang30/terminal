@@ -204,6 +204,10 @@ impl TerminalView {
         }
     }
 
+    pub fn live_pane_count(&self) -> usize {
+        self.groups.iter().map(|g| g.tabs.len()).sum()
+    }
+
     pub fn busy_pane_count(&self, cx: &gpui::App) -> usize {
         self.groups
             .iter()

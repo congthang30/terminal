@@ -167,6 +167,17 @@ pub(crate) fn load_or_create_session_in(
     load_or_create_session_with_state_in(dir, config).map(|o| o.session)
 }
 
+pub(crate) fn read_existing_workspace_session_in(
+    dir: &Path,
+    workspace: &WorkspaceProfileConfig,
+) -> Result<Option<SessionState>, AppError> {
+    let ws_path = workspace_session_path(dir, &workspace.name, &workspace.root_path);
+    if !ws_path.exists() {
+        return Ok(None);
+    }
+    read_workspace_session_file(&ws_path, &workspace.name, &workspace.root_path).map(Some)
+}
+
 pub(crate) fn load_workspace_session_in(
     dir: &Path,
     config: &AppConfig,

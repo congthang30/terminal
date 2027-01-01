@@ -190,9 +190,8 @@ impl CtTerminalApp {
     }
 
     pub(crate) fn mark_session_dirty(&self) {
-        if let Ok(mut guard) = self.session_dirty.lock() {
-            *guard = true;
-        }
+        self.session_dirty
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub(crate) fn on_global_key_down(

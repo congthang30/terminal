@@ -75,33 +75,30 @@ impl CtTerminalApp {
     }
 
     pub(crate) fn flush_session_if_dirty(&mut self, cx: &App) -> bool {
-        if let Some((failures, retry_after)) = self.session_save_retry
-            && (failures > MAX_AUTO_SAVE_RETRIES || std::time::Instant::now() < retry_after)
-        {
-            return true;
-        }
-        let is_dirty = self
+        let current_seq = self
             .session_dirty
-            .lock()
-            .map(|mut guard| std::mem::replace(&mut *guard, false))
-            .unwrap_or(false);
-        if !is_dirty {
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let now = std::time::Instant::now();
+        if !self.session_save_retry.should_attempt(current_seq, now) {
             return true;
         }
+        self.save_session_now(cx)
+    }
+
+    pub(crate) fn retry_save_session_now(&mut self, cx: &App) {
+        self.session_save_retry.reset_for_manual_retry();
         if self.save_session_now(cx) {
-            return true;
+            self.transient_notice = Some((
+                "Session saved.".to_string(),
+                std::time::Instant::now() + std::time::Duration::from_secs(4),
+            ));
         }
-        let failures = self
-            .session_save_retry
-            .map_or(1, |(f, _)| f.saturating_add(1));
-        let retry_at = next_retry_backoff(failures)
-            .map(|d| std::time::Instant::now() + d)
-            .unwrap_or_else(std::time::Instant::now);
-        self.session_save_retry = Some((failures, retry_at));
-        false
     }
 
     pub(crate) fn save_session_now(&mut self, cx: &App) -> bool {
+        let current_seq = self
+            .session_dirty
+            .load(std::sync::atomic::Ordering::Relaxed);
         let in_recovery =
             self.is_workspace_in_session_recovery(&self.profile_name, &self.workspace_root);
         if in_recovery {
@@ -124,7 +121,7 @@ impl CtTerminalApp {
             self.global_session_protected,
         ) {
             Ok(()) => {
-                self.session_save_retry = None;
+                self.session_save_retry.record_success(current_seq);
                 if self.global_session_protected
                     && let Ok(true) = ct_core::config::try_recover_global_session(&session)
                 {
@@ -134,11 +131,18 @@ impl CtTerminalApp {
             }
             Err(err) => {
                 self.global_session_protected = true;
-                self.mark_session_dirty();
-                self.transient_notice = Some((
-                    format!("Session save failed (retrying): {err}"),
-                    std::time::Instant::now() + std::time::Duration::from_secs(6),
-                ));
+                let now = std::time::Instant::now();
+                let next_wait = self.session_save_retry.record_failure(current_seq, now);
+                let msg = match next_wait {
+                    Some(wait) => format!(
+                        "Session save failed (retrying in {}s): {err}",
+                        wait.as_secs()
+                    ),
+                    None => format!(
+                        "Session save paused after retries (Command Palette → Retry Save Session): {err}"
+                    ),
+                };
+                self.transient_notice = Some((msg, now + std::time::Duration::from_secs(6)));
                 tracing::warn!(error = %err, "failed to save session; protecting global session");
                 false
             }
@@ -196,37 +200,6 @@ impl CtTerminalApp {
     }
 }
 
-pub(crate) const MAX_AUTO_SAVE_RETRIES: u8 = 5;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CachedRecoveryDecision {
-    KeepCachedHealthy,
-    ReloadRepairedFromDisk,
-    KeepCachedProtected,
-}
-
-pub(crate) fn decide_cached_recovery(
-    in_recovery: bool,
-    disk_repaired: bool,
-    cached_busy_panes: usize,
-) -> CachedRecoveryDecision {
-    if !in_recovery {
-        CachedRecoveryDecision::KeepCachedHealthy
-    } else if disk_repaired && cached_busy_panes == 0 {
-        CachedRecoveryDecision::ReloadRepairedFromDisk
-    } else {
-        CachedRecoveryDecision::KeepCachedProtected
-    }
-}
-
-pub(crate) fn next_retry_backoff(failures: u8) -> Option<std::time::Duration> {
-    if failures == 0 || failures > MAX_AUTO_SAVE_RETRIES {
-        None
-    } else {
-        Some(std::time::Duration::from_secs(1u64 << (failures - 1)))
-    }
-}
-
 #[allow(
     clippy::too_many_arguments,
     reason = "snapshots all per-workspace view entities into SessionState"
@@ -259,41 +232,5 @@ pub(crate) fn build_session_state(
         terminal: Some(terminal_view.read(cx).export_saved(cx)),
         review: Some(review_view.read(cx).export_marks()),
         shared_context,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cached_recovery_decision_never_overwrites_repaired_disk_session() {
-        assert_eq!(
-            decide_cached_recovery(false, true, 0),
-            CachedRecoveryDecision::KeepCachedHealthy
-        );
-        assert_eq!(
-            decide_cached_recovery(true, true, 0),
-            CachedRecoveryDecision::ReloadRepairedFromDisk
-        );
-        assert_eq!(
-            decide_cached_recovery(true, true, 1),
-            CachedRecoveryDecision::KeepCachedProtected
-        );
-        assert_eq!(
-            decide_cached_recovery(true, false, 0),
-            CachedRecoveryDecision::KeepCachedProtected
-        );
-    }
-
-    #[test]
-    fn next_retry_backoff_is_bounded() {
-        let secs: Vec<Option<u64>> = (0..=6)
-            .map(|n| next_retry_backoff(n).map(|d| d.as_secs()))
-            .collect();
-        assert_eq!(
-            secs,
-            vec![None, Some(1), Some(2), Some(4), Some(8), Some(16), None]
-        );
     }
 }

@@ -18,7 +18,8 @@ pub use session::SessionLoadOutcome;
 #[cfg(test)]
 pub(crate) use session::{load_or_create_session_in, save_session_in, workspace_session_path};
 pub(crate) use session::{
-    load_or_create_session_with_state_in, load_workspace_session_in, save_session_with_policy_in,
+    load_or_create_session_with_state_in, load_workspace_session_in,
+    read_existing_workspace_session_in, save_session_with_policy_in,
     save_workspace_session_guarded_in, try_recover_global_session_in,
 };
 
@@ -90,6 +91,13 @@ pub fn load_or_create_session_with_state(
 ) -> Result<SessionLoadOutcome, AppError> {
     let dir = resolve_config_dir()?;
     load_or_create_session_with_state_in(&dir, config)
+}
+
+pub fn read_existing_workspace_session(
+    workspace: &WorkspaceProfileConfig,
+) -> Result<Option<SessionState>, AppError> {
+    let dir = resolve_config_dir()?;
+    read_existing_workspace_session_in(&dir, workspace)
 }
 
 pub fn load_workspace_session(

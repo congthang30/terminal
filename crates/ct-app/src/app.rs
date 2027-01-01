@@ -11,7 +11,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize},
     },
     time::Duration,
 };
@@ -79,8 +79,8 @@ pub struct CtTerminalApp {
     pub(crate) session_recovery_workspaces: HashSet<String>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
-    pub(crate) session_dirty: Arc<Mutex<bool>>,
-    pub(crate) session_save_retry: Option<(u8, std::time::Instant)>,
+    pub(crate) session_dirty: Arc<AtomicU64>,
+    pub(crate) session_save_retry: crate::session_retry::AutosaveRetryTracker,
     pub(crate) shared_context_state: Option<SavedContextState>,
     pub(crate) shared_runtime: Arc<SharedStateRuntime>,
     pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
@@ -94,7 +94,7 @@ impl CtTerminalApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let session_dirty = Arc::new(Mutex::new(false));
+        let session_dirty = Arc::new(AtomicU64::new(0));
         let pending_font_delta = Arc::new(Mutex::new(0i8));
         let shared_runtime = crate::app_context::make_shared_runtime();
         let SessionLoadOutcome {
@@ -184,7 +184,7 @@ impl CtTerminalApp {
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,
-            session_save_retry: None,
+            session_save_retry: crate::session_retry::AutosaveRetryTracker::default(),
             shared_context_state: ws.shared_context,
             shared_runtime,
             cached_workspaces: HashMap::new(),

@@ -19,6 +19,7 @@ pub enum PaletteCommand {
     FontZoomIn,
     FontZoomOut,
     FontZoomReset,
+    RetrySaveSession,
 }
 
 #[derive(Debug, Clone)]
@@ -53,70 +54,61 @@ pub fn all_palette_commands(
             },
         })
         .collect();
+    use LayoutPreset as L;
+    use PaletteCommand as C;
+    let sc = shortcuts;
+    let mut defs: Vec<(C, &str, &'static str, &str)> = Vec::new();
     if can_toggle_rail {
-        items.push(PaletteItem {
-            command: PaletteCommand::ToggleRail,
-            label: "Toggle Workspace Rail".into(),
-            category: "Workspace",
-            shortcut: String::new(),
-        });
+        defs.push((C::ToggleRail, "Toggle Workspace Rail", "Workspace", ""));
     }
-    items.extend([
-        PaletteItem {
-            command: PaletteCommand::OpenAgentLauncher,
-            label: "Launch AI Agent / New Pane".into(),
-            category: "Agents",
-            shortcut: shortcuts.new_pane.clone(),
-        },
-        PaletteItem {
-            command: PaletteCommand::NextWaitingAgent,
-            label: "Jump to Next Waiting Agent".into(),
-            category: "Agents",
-            shortcut: shortcuts.next_waiting_agent.clone(),
-        },
-        PaletteItem {
-            command: PaletteCommand::ApplyLayout(LayoutPreset::Columns),
-            label: "Layout: Columns".into(),
-            category: "Layout",
-            shortcut: String::new(),
-        },
-        PaletteItem {
-            command: PaletteCommand::ApplyLayout(LayoutPreset::Grid2x2),
-            label: "Layout: Grid 2×2".into(),
-            category: "Layout",
-            shortcut: String::new(),
-        },
-        PaletteItem {
-            command: PaletteCommand::ApplyLayout(LayoutPreset::MainStack),
-            label: "Layout: Main + Stack".into(),
-            category: "Layout",
-            shortcut: String::new(),
-        },
-        PaletteItem {
-            command: PaletteCommand::ApplyLayout(LayoutPreset::Single),
-            label: "Layout: Single".into(),
-            category: "Layout",
-            shortcut: String::new(),
-        },
-        PaletteItem {
-            command: PaletteCommand::FontZoomIn,
-            label: "Zoom In (App & Terminal)".into(),
-            category: "View",
-            shortcut: shortcuts.zoom_in.clone(),
-        },
-        PaletteItem {
-            command: PaletteCommand::FontZoomOut,
-            label: "Zoom Out (App & Terminal)".into(),
-            category: "View",
-            shortcut: shortcuts.zoom_out.clone(),
-        },
-        PaletteItem {
-            command: PaletteCommand::FontZoomReset,
-            label: "Reset Zoom (App & Terminal)".into(),
-            category: "View",
-            shortcut: shortcuts.zoom_reset.clone(),
-        },
+    defs.extend([
+        (
+            C::OpenAgentLauncher,
+            "Launch AI Agent / New Pane",
+            "Agents",
+            sc.new_pane.as_str(),
+        ),
+        (
+            C::NextWaitingAgent,
+            "Jump to Next Waiting Agent",
+            "Agents",
+            sc.next_waiting_agent.as_str(),
+        ),
+        (C::ApplyLayout(L::Columns), "Layout: Columns", "Layout", ""),
+        (C::ApplyLayout(L::Grid2x2), "Layout: Grid 2×2", "Layout", ""),
+        (
+            C::ApplyLayout(L::MainStack),
+            "Layout: Main + Stack",
+            "Layout",
+            "",
+        ),
+        (C::ApplyLayout(L::Single), "Layout: Single", "Layout", ""),
+        (
+            C::FontZoomIn,
+            "Zoom In (App & Terminal)",
+            "View",
+            sc.zoom_in.as_str(),
+        ),
+        (
+            C::FontZoomOut,
+            "Zoom Out (App & Terminal)",
+            "View",
+            sc.zoom_out.as_str(),
+        ),
+        (
+            C::FontZoomReset,
+            "Reset Zoom (App & Terminal)",
+            "View",
+            sc.zoom_reset.as_str(),
+        ),
+        (C::RetrySaveSession, "Retry Save Session", "Workspace", ""),
     ]);
+    items.extend(defs.into_iter().map(|(c, l, cat, s)| PaletteItem {
+        command: c,
+        label: l.into(),
+        category: cat,
+        shortcut: s.into(),
+    }));
     items
 }
 
@@ -196,29 +188,20 @@ impl CtTerminalApp {
         self.palette_selected.store(0, Ordering::Release);
         self.prior_palette_focus = None;
         match cmd {
-            PaletteCommand::SwitchTab(tab) => self.select_tab(tab, window, cx),
-            PaletteCommand::ToggleRail => {
-                if self.can_toggle_rail(window) {
-                    self.toggle_sidebar_rail(cx);
-                }
-                self.restore_active_tab_focus(window, cx);
+            PaletteCommand::SwitchTab(tab) => return self.select_tab(tab, window, cx),
+            PaletteCommand::OpenAgentLauncher => return self.handle_add_button(window, cx),
+            PaletteCommand::ApplyLayout(p) => return self.apply_layout_preset(p, window, cx),
+            PaletteCommand::NextWaitingAgent => return self.jump_to_next_waiting_agent(window, cx),
+            PaletteCommand::ToggleRail if self.can_toggle_rail(window) => {
+                self.toggle_sidebar_rail(cx);
             }
-            PaletteCommand::OpenAgentLauncher => self.handle_add_button(window, cx),
-            PaletteCommand::ApplyLayout(preset) => self.apply_layout_preset(preset, window, cx),
-            PaletteCommand::NextWaitingAgent => self.jump_to_next_waiting_agent(window, cx),
-            PaletteCommand::FontZoomIn => {
-                self.adjust_font_size(1, cx);
-                self.restore_active_tab_focus(window, cx);
-            }
-            PaletteCommand::FontZoomOut => {
-                self.adjust_font_size(-1, cx);
-                self.restore_active_tab_focus(window, cx);
-            }
-            PaletteCommand::FontZoomReset => {
-                self.reset_zoom(cx);
-                self.restore_active_tab_focus(window, cx);
-            }
+            PaletteCommand::ToggleRail => {}
+            PaletteCommand::FontZoomIn => self.adjust_font_size(1, cx),
+            PaletteCommand::FontZoomOut => self.adjust_font_size(-1, cx),
+            PaletteCommand::FontZoomReset => self.reset_zoom(cx),
+            PaletteCommand::RetrySaveSession => self.retry_save_session_now(cx),
         }
+        self.restore_active_tab_focus(window, cx);
         cx.notify();
     }
 

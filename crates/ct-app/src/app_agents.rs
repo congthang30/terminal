@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 
 use ct_core::{
     config_types::{SavedReviewState, WorkspaceProfileConfig},
@@ -16,13 +19,11 @@ use crate::{
 };
 
 pub(crate) fn dirty_callback(
-    session_dirty: &Arc<Mutex<bool>>,
+    session_dirty: &Arc<AtomicU64>,
 ) -> Option<Arc<dyn Fn() + Send + Sync>> {
-    let flag = Arc::clone(session_dirty);
+    let seq = Arc::clone(session_dirty);
     Some(Arc::new(move || {
-        if let Ok(mut g) = flag.lock() {
-            *g = true;
-        }
+        seq.fetch_add(1, Ordering::Relaxed);
     }))
 }
 
@@ -64,7 +65,7 @@ pub(crate) fn build_review_view(
     workspaces: Vec<WorkspaceProfileConfig>,
     initial_marks: Option<SavedReviewState>,
     theme: ThemeTokens,
-    session_dirty: Arc<Mutex<bool>>,
+    session_dirty: Arc<AtomicU64>,
     cx: &mut Context<CtTerminalApp>,
 ) -> Entity<ReviewView> {
     cx.new(|cx| {
@@ -75,9 +76,7 @@ pub(crate) fn build_review_view(
             initial_marks,
             theme,
             Some(Arc::new(move || {
-                if let Ok(mut g) = session_dirty.lock() {
-                    *g = true;
-                }
+                session_dirty.fetch_add(1, Ordering::Relaxed);
             })),
             cx,
         )
