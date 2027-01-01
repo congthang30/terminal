@@ -99,6 +99,20 @@ impl CtTerminalApp {
         cx.notify();
     }
 
+    pub fn toggle_nav_overflow_popover(&mut self, cx: &mut Context<Self>) {
+        self.active_popover = if self.active_popover == ActivePopover::NavOverflow {
+            ActivePopover::None
+        } else {
+            ActivePopover::NavOverflow
+        };
+        cx.notify();
+    }
+
+    pub fn toggle_sidebar_rail(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_open = !self.sidebar_open;
+        cx.notify();
+    }
+
     pub fn handle_add_button(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_tab == NavTabId::Terminal {
             self.active_popover = ActivePopover::None;

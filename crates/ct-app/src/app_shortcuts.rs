@@ -172,6 +172,12 @@ impl CtTerminalApp {
             cx.notify();
             return;
         }
+        if self.active_popover != ActivePopover::None && ks.key == "escape" {
+            self.active_popover = ActivePopover::None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let input = KeyInput {
             key: &ks.key,
             ctrl: ks.modifiers.control,
@@ -184,32 +190,37 @@ impl CtTerminalApp {
         };
         cx.stop_propagation();
         let on_term = self.active_tab == NavTabId::Terminal;
+        let on_home = self.active_tab == NavTabId::Home;
         match action {
             ShortcutAction::NewPane => self.handle_add_button(window, cx),
             ShortcutAction::ClosePane if on_term => self
                 .terminal_view
                 .update(cx, |t, cx| t.close_focused_group(window, cx)),
-            ShortcutAction::ClosePane => self
+            ShortcutAction::ClosePane if on_home => self
                 .home_view
                 .update(cx, |h, cx| h.close_focused_pane(window, cx)),
+            ShortcutAction::ClosePane => {}
             ShortcutAction::FocusPrevPane if on_term => self.terminal_view.update(cx, |t, cx| {
                 t.focus_relative(FocusDirection::Prev, window, cx)
             }),
-            ShortcutAction::FocusPrevPane => self.home_view.update(cx, |h, cx| {
+            ShortcutAction::FocusPrevPane if on_home => self.home_view.update(cx, |h, cx| {
                 h.focus_relative(FocusDirection::Prev, window, cx)
             }),
+            ShortcutAction::FocusPrevPane => {}
             ShortcutAction::FocusNextPane if on_term => self.terminal_view.update(cx, |t, cx| {
                 t.focus_relative(FocusDirection::Next, window, cx)
             }),
-            ShortcutAction::FocusNextPane => self.home_view.update(cx, |h, cx| {
+            ShortcutAction::FocusNextPane if on_home => self.home_view.update(cx, |h, cx| {
                 h.focus_relative(FocusDirection::Next, window, cx)
             }),
+            ShortcutAction::FocusNextPane => {}
             ShortcutAction::ZoomPane if on_term => self
                 .terminal_view
                 .update(cx, |t, cx| t.toggle_zoom(window, cx)),
-            ShortcutAction::ZoomPane => {
+            ShortcutAction::ZoomPane if on_home => {
                 self.home_view.update(cx, |h, cx| h.toggle_zoom(window, cx))
             }
+            ShortcutAction::ZoomPane => {}
             ShortcutAction::ZoomIn => self.adjust_font_size(1, cx),
             ShortcutAction::ZoomOut => self.adjust_font_size(-1, cx),
             ShortcutAction::ZoomReset => {

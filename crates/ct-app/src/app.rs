@@ -16,6 +16,7 @@ use crate::chrome::{render_close_confirm_modal, render_resize_strips};
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::popovers::render_active_popover;
+use crate::sidebar_rail::render_sidebar_rail;
 use crate::statusbar::{StatusbarProps, render_statusbar};
 use crate::theme::{FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens};
 use crate::topbar::render_topbar;
@@ -38,6 +39,7 @@ pub struct CtTerminalApp {
     pub workspace_root: String,
     pub active_tab: NavTabId,
     pub active_popover: ActivePopover,
+    pub sidebar_open: bool,
     pub theme_id: String,
     pub theme: ThemeTokens,
     pub font_size: u16,
@@ -147,6 +149,7 @@ impl CtTerminalApp {
             workspace_root: ws.workspace_root,
             active_tab: NavTabId::Home,
             active_popover: ActivePopover::None,
+            sidebar_open: false,
             theme_id: ws.theme_id,
             theme,
             font_size: ws.font_size,
@@ -191,13 +194,26 @@ impl CtTerminalApp {
 }
 
 impl Render for CtTerminalApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport_width = f32::from(window.viewport_size().width);
         let (status_level, bg_busy) = self.compute_status(cx);
         let stats = self
             .latest_stats
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| self.sysstats_handle.snapshot());
+
+        let mut body_row = div()
+            .flex()
+            .flex_1()
+            .w_full()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden();
+        if self.sidebar_open && viewport_width >= 1220.0 {
+            body_row = body_row.child(render_sidebar_rail(self, cx));
+        }
+        body_row = body_row.child(self.render_workspace_content());
 
         let mut frame = div()
             .id("window-frame")
@@ -223,23 +239,15 @@ impl Render for CtTerminalApp {
                     }
                 }),
             )
-            .child(render_topbar(self, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .w_full()
-                    .min_w_0()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(self.render_workspace_content()),
-            )
+            .child(render_topbar(self, viewport_width, cx))
+            .child(body_row)
             .child(render_statusbar(StatusbarProps {
                 level: status_level,
                 background_busy_count: bg_busy,
                 workspace_root: &self.workspace_root,
                 stats: &stats,
                 clock_hhmm: &self.clock_hhmm,
+                viewport_width,
                 theme: &self.theme,
             }))
             .child(render_resize_strips());

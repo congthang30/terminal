@@ -17,44 +17,44 @@ pub const RADIUS_AVATAR: f32 = 8.0;
 pub const RADIUS_CONTROL: f32 = 6.0;
 pub const RADIUS_SM: f32 = 4.0;
 
-pub const TOPBAR_HEIGHT: f32 = 85.0;
-pub const PANE_HEADER_HEIGHT: f32 = 35.0;
-pub const STATUSBAR_HEIGHT: f32 = 52.0;
-pub const AVATAR_SIZE: f32 = 58.0;
+pub const TOPBAR_HEIGHT: f32 = 46.0;
+pub const PANE_HEADER_HEIGHT: f32 = 30.0;
+pub const STATUSBAR_HEIGHT: f32 = 32.0;
+pub const AVATAR_SIZE: f32 = 26.0;
+pub const AVATAR_PREVIEW_SIZE: f32 = 48.0;
+pub const SIDEBAR_RAIL_WIDTH: f32 = 224.0;
+pub const COMPACT_NAV_BREAKPOINT: f32 = 1220.0;
 pub const ICON_SM: f32 = 14.0;
-pub const ICON_MD: f32 = 16.0;
-pub const ICON_LG: f32 = 20.0;
-pub const STATUS_DOT_SIZE: f32 = 10.0;
-pub const TOPBAR_DIVIDER_HEIGHT: f32 = 54.0;
-pub const STATUS_DIVIDER_HEIGHT: f32 = 16.0;
+pub const ICON_MD: f32 = 15.0;
+pub const ICON_LG: f32 = 16.0;
+pub const STATUS_DOT_SIZE: f32 = 8.0;
+pub const TOPBAR_DIVIDER_HEIGHT: f32 = 20.0;
+pub const STATUS_DIVIDER_HEIGHT: f32 = 14.0;
 pub const WATERMARK_SIZE: f32 = 180.0;
 pub const WATERMARK_OPACITY: f32 = 0.06;
 pub const UNFOCUSED_HEADER_OPACITY: f32 = 0.80;
 
-pub const SPACE_2XS: f32 = 2.0;
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_SM: f32 = 8.0;
 pub const SPACE_INSET_X: f32 = 9.0;
 pub const SPACE_MD: f32 = 12.0;
 pub const SPACE_LG: f32 = 16.0;
 pub const SPACE_XL: f32 = 20.0;
-pub const SPACE_2XL: f32 = 24.0;
-pub const GAP_TABS: f32 = 18.0;
-pub const GAP_TOPBAR_ACTIONS: f32 = 14.0;
-pub const GAP_STATUS_ITEMS: f32 = 14.0;
+pub const GAP_TABS: f32 = 4.0;
+pub const GAP_TOPBAR_ACTIONS: f32 = 6.0;
+pub const GAP_STATUS_ITEMS: f32 = 10.0;
 pub const GAP_PANE_STATUSBAR: f32 = 4.0;
-pub const MARGIN_BOTTOM_WINDOW: f32 = 12.0;
+pub const MARGIN_BOTTOM_WINDOW: f32 = 8.0;
 
 pub const RESIZE_EDGE_SIZE: f32 = 6.0;
 pub const RESIZE_CORNER_SIZE: f32 = 12.0;
 pub const SPLITTER_VISIBLE_SIZE: f32 = 1.0;
 pub const SPLITTER_HIT_SIZE: f32 = 6.0;
 
-pub const FONT_SIZE_TITLE: f32 = 16.0;
-pub const FONT_SIZE_PROFILE: f32 = 15.0;
-pub const FONT_SIZE_TAB: f32 = 13.0;
-pub const FONT_SIZE_PANE_HDR: f32 = 13.0;
-pub const FONT_SIZE_STATUS: f32 = 13.0;
+pub const FONT_SIZE_PROFILE: f32 = 13.0;
+pub const FONT_SIZE_TAB: f32 = 12.0;
+pub const FONT_SIZE_PANE_HDR: f32 = 12.5;
+pub const FONT_SIZE_STATUS: f32 = 12.5;
 pub const FONT_SIZE_SMALL: f32 = 12.0;
 pub const MIN_TERM_FONT_SIZE: u16 = 8;
 pub const MAX_TERM_FONT_SIZE: u16 = 32;
@@ -77,6 +77,7 @@ pub struct ThemeTokens {
     pub bg_window: Hsla,
     pub bg_pane_header: Hsla,
     pub bg_overlay: Hsla,
+    pub bg_sidebar: Hsla,
     pub bg_input: Hsla,
     pub bg_backdrop: Hsla,
     pub bg_hover: Hsla,
@@ -148,12 +149,14 @@ impl ThemeTokens {
         let status_busy_hex = ensure_min_contrast(p.ansi[3], p.bg_window, p.bg_overlay, 4.5);
         let status_error_hex = ensure_min_contrast(p.ansi[1], p.bg_window, p.bg_overlay, 4.5);
         let focus_ring_hex = ensure_min_contrast(p.accent_bright, p.bg_window, p.bg_overlay, 3.5);
+        let bg_sidebar_hex = blend_hex(p.bg_window, p.bg_header, 0.72);
         let bg_input_hex = blend_hex(p.bg_window, p.bg_overlay, 0.55);
         // WHY: neutral chrome derived from text_primary avoids eye strain while keeping ANSI 16 colors untouched.
         Self {
             bg_window: rgb(p.bg_window).into(),
             bg_pane_header: rgb(p.bg_header).into(),
             bg_overlay: rgb(p.bg_overlay).into(),
+            bg_sidebar: rgb(bg_sidebar_hex).into(),
             bg_input: rgb(bg_input_hex).into(),
             bg_backdrop: if is_light {
                 rgba(0x0b101866).into()

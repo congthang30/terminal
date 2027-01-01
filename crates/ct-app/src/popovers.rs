@@ -4,7 +4,7 @@ use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, 
 
 use crate::app::CtTerminalApp;
 use crate::assets::pane_icon_asset;
-use crate::nav::ActivePopover;
+use crate::nav::{ActivePopover, render_nav_overflow_popover};
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, ICON_MD, POPOVER_MIN_WIDTH, RADIUS_CONTROL, RADIUS_PANEL,
     SPACE_MD, SPACE_SM, SPACE_XS, TOPBAR_HEIGHT,
@@ -20,6 +20,7 @@ pub fn render_active_popover(
         ActivePopover::Profile => Some(render_profile_popover(app, cx).into_any_element()),
         ActivePopover::Layout => Some(render_layout_popover(app, cx).into_any_element()),
         ActivePopover::AgentPicker => Some(render_agent_popover(app, cx).into_any_element()),
+        ActivePopover::NavOverflow => Some(render_nav_overflow_popover(app, cx).into_any_element()),
     }
 }
 
@@ -30,7 +31,7 @@ fn popover_surface(
     div()
         .id(id)
         .absolute()
-        .top(px(TOPBAR_HEIGHT - 8.0))
+        .top(px(TOPBAR_HEIGHT + 2.0))
         .flex()
         .flex_col()
         .gap(px(SPACE_XS))

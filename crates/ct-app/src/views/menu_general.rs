@@ -3,7 +3,7 @@ use gpui::{Context, FontWeight, MouseButton, SharedString, div, img, prelude::*,
 
 use crate::assets::AVATAR_PLACEHOLDER_PATH;
 use crate::theme::{
-    AVATAR_SIZE, CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE,
+    AVATAR_PREVIEW_SIZE, CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE,
     MIN_TERM_FONT_SIZE, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
     ThemeTokens,
 };
@@ -21,8 +21,8 @@ pub(crate) fn render_general_section(
         Some(path) => img(path),
         None => img(AVATAR_PLACEHOLDER_PATH),
     }
-    .w(px(AVATAR_SIZE))
-    .h(px(AVATAR_SIZE))
+    .w(px(AVATAR_PREVIEW_SIZE))
+    .h(px(AVATAR_PREVIEW_SIZE))
     .rounded(px(RADIUS_AVATAR));
 
     div()

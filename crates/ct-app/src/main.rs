@@ -14,6 +14,7 @@ mod home_view;
 mod nav;
 mod pane_tile;
 mod popovers;
+mod sidebar_rail;
 mod statusbar;
 mod theme;
 mod theme_contrast;

@@ -2,8 +2,8 @@ use ct_core::sysstats::SysStatsSnapshot;
 use gpui::{div, prelude::*, px, svg};
 
 use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, GAP_PANE_STATUSBAR, GAP_STATUS_ITEMS, ICON_MD,
-    RADIUS_CONTROL, RADIUS_STATUSBAR, SPACE_LG, SPACE_SM, STATUS_DIVIDER_HEIGHT, STATUS_DOT_SIZE,
+    COMPACT_NAV_BREAKPOINT, FONT_SIZE_SMALL, GAP_PANE_STATUSBAR, GAP_STATUS_ITEMS, ICON_SM,
+    RADIUS_CONTROL, RADIUS_STATUSBAR, SPACE_MD, SPACE_SM, STATUS_DIVIDER_HEIGHT, STATUS_DOT_SIZE,
     STATUSBAR_HEIGHT, ThemeTokens,
 };
 
@@ -33,11 +33,13 @@ pub struct StatusbarProps<'a> {
     pub workspace_root: &'a str,
     pub stats: &'a SysStatsSnapshot,
     pub clock_hhmm: &'a str,
+    pub viewport_width: f32,
     pub theme: &'a ThemeTokens,
 }
 
 pub fn render_statusbar(props: StatusbarProps<'_>) -> impl IntoElement {
     let theme = props.theme;
+    let is_compact = props.viewport_width < COMPACT_NAV_BREAKPOINT;
     let (dot_color, glow_color) = match props.level {
         AppStatusLevel::Ready => (theme.status_ready, theme.glow_ready_color),
         AppStatusLevel::Busy => (theme.status_busy, theme.glow_busy_color),
@@ -49,11 +51,13 @@ pub fn render_statusbar(props: StatusbarProps<'_>) -> impl IntoElement {
         .items_center()
         .gap(px(GAP_STATUS_ITEMS))
         .min_w_0()
+        .overflow_hidden()
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(SPACE_SM))
+                .flex_shrink_0()
                 .child(
                     div()
                         .w(px(STATUS_DOT_SIZE))
@@ -68,37 +72,44 @@ pub fn render_statusbar(props: StatusbarProps<'_>) -> impl IntoElement {
     if props.background_busy_count > 0 {
         left_group = left_group.child(
             div()
-                .px(px(SPACE_SM))
-                .py(px(2.0))
+                .px(px(6.0))
+                .py(px(1.0))
                 .rounded(px(RADIUS_CONTROL))
                 .border_1()
                 .border_color(theme.status_busy)
                 .text_color(theme.status_busy)
                 .text_size(px(FONT_SIZE_SMALL))
+                .flex_shrink_0()
                 .child(format!("{} bg", props.background_busy_count)),
         );
     }
 
+    let max_path_chars = if is_compact { 38 } else { 68 };
+    let display_root = compact_middle_path(props.workspace_root, max_path_chars);
     left_group = left_group.child(status_divider(theme)).child(metric_item(
         "icons/folder-solid.svg",
-        props.workspace_root,
+        &display_root,
         theme,
     ));
 
     let cpu_text = format!("{}%", props.stats.cpu_percent.round() as u32);
     let ram_text = format_ram_used(props.stats.ram_used_bytes);
 
-    let right_group = div()
+    let mut right_group = div()
         .flex()
         .items_center()
         .gap(px(GAP_STATUS_ITEMS))
-        .flex_shrink_0()
-        .child(metric_item(
-            "icons/shell-monitor.svg",
-            &props.stats.shell,
-            theme,
-        ))
-        .child(status_divider(theme))
+        .flex_shrink_0();
+    if !is_compact {
+        right_group = right_group
+            .child(metric_item(
+                "icons/shell-monitor.svg",
+                &props.stats.shell,
+                theme,
+            ))
+            .child(status_divider(theme));
+    }
+    right_group = right_group
         .child(metric_item("icons/cpu.svg", &cpu_text, theme))
         .child(status_divider(theme))
         .child(metric_item("icons/ram.svg", &ram_text, theme))
@@ -112,13 +123,13 @@ pub fn render_statusbar(props: StatusbarProps<'_>) -> impl IntoElement {
         .h(px(STATUSBAR_HEIGHT))
         .min_h(px(STATUSBAR_HEIGHT))
         .mt(px(GAP_PANE_STATUSBAR))
-        .px(px(SPACE_LG))
+        .px(px(SPACE_MD))
         .rounded(px(RADIUS_STATUSBAR))
         .border_1()
         .border_color(theme.border_unfocused)
-        .bg(theme.bg_window)
-        .text_size(px(FONT_SIZE_STATUS))
-        .text_color(theme.text_primary)
+        .bg(theme.bg_pane_header)
+        .text_size(px(FONT_SIZE_SMALL))
+        .text_color(theme.text_muted)
         .child(left_group)
         .child(right_group)
 }
@@ -132,17 +143,29 @@ pub fn format_ram_used(bytes: u64) -> String {
     }
 }
 
+pub fn compact_middle_path(path: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    if chars.len() <= max_chars || max_chars < 12 {
+        return path.to_string();
+    }
+    let tail_len = (max_chars / 2).max(6);
+    let head_len = max_chars.saturating_sub(tail_len + 1);
+    let head: String = chars[..head_len].iter().collect();
+    let tail: String = chars[chars.len() - tail_len..].iter().collect();
+    format!("{head}…{tail}")
+}
+
 fn metric_item(icon_path: &'static str, value: &str, theme: &ThemeTokens) -> impl IntoElement {
     div()
         .flex()
         .items_center()
-        .gap(px(SPACE_SM))
+        .gap(px(6.0))
         .whitespace_nowrap()
         .child(
             svg()
                 .path(icon_path)
-                .size(px(ICON_MD))
-                .text_color(theme.text_primary)
+                .size(px(ICON_SM))
+                .text_color(theme.text_muted)
                 .flex_shrink_0(),
         )
         .child(value.to_string())
@@ -164,5 +187,14 @@ mod tests {
     fn formats_ram_in_gib_and_mib() {
         assert_eq!(format_ram_used(1_288_490_189), "1.2G");
         assert_eq!(format_ram_used(512 * 1024 * 1024), "512M");
+    }
+
+    #[test]
+    fn compacts_long_unicode_paths_preserving_suffix() {
+        let long = "/home/congthang/du-an/tieng-viet-rat-dai/ct-terminal/workspace";
+        let compact = compact_middle_path(long, 32);
+        assert!(compact.contains('…'));
+        assert!(compact.ends_with("workspace"));
+        assert!(compact.chars().count() <= 32);
     }
 }
