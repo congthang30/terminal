@@ -12,6 +12,7 @@ pub struct RuntimePanelState {
     pub selected_inspect_agent_id: Option<AgentInstanceId>,
     pub conversations: Vec<AuthorizedConversationSummary>,
     pub selected_conversation_id: Option<ConversationId>,
+    pub pending_delete_conv_id: Option<ConversationId>,
     pub selected_messages: Vec<CapturedConversationMessage>,
     pub conflicts: Vec<WorkspaceConflictReport>,
     pub compiled_preview: Option<CompiledContextPackage>,
@@ -36,6 +37,7 @@ impl Default for RuntimePanelState {
             selected_inspect_agent_id: None,
             conversations: Vec::new(),
             selected_conversation_id: None,
+            pending_delete_conv_id: None,
             selected_messages: Vec::new(),
             conflicts: Vec::new(),
             compiled_preview: None,
@@ -64,7 +66,9 @@ impl RuntimePanelState {
         self.runtime_refresh_seq = self.runtime_refresh_seq.wrapping_add(1);
         self.conversation_seq = self.conversation_seq.wrapping_add(1);
         self.inspector_seq = self.inspector_seq.wrapping_add(1);
+        self.conversations.clear();
         self.selected_conversation_id = None;
+        self.pending_delete_conv_id = None;
         self.selected_messages.clear();
         self.compiled_preview = None;
     }
@@ -176,7 +180,7 @@ pub fn format_health_summary(h: &RuntimeHealthReport) -> String {
     };
     let mcp = if h.mcp_enabled { "ON" } else { "OFF" };
     format!(
-        "DB v{} ({integrity}) · rev {} · ev#{} · {} agents · {} convs · {} FTS msgs · MCP {mcp} · {} failed",
+        "DB v{} ({integrity}) · rev {} · ev#{} · {} agents · {} convs · {} FTS msgs · MCP {mcp} · {} event-store failed",
         h.schema_version,
         h.workspace_revision,
         h.latest_event_sequence,
@@ -220,9 +224,9 @@ mod tests {
             is_sqlite_integrity_ok: true,
         };
         let line = format_health_summary(&report);
-        assert!(line.contains("DB v9 (OK)"));
-        assert!(line.contains("MCP OFF"));
-        assert!(line.contains("25 FTS msgs"));
+        assert!(
+            line.contains("DB v9 (OK)") && line.contains("MCP OFF") && line.contains("25 FTS msgs")
+        );
         assert_eq!(format_storage_kb(2048), "2 KiB");
     }
 
@@ -244,11 +248,9 @@ mod tests {
 
         st.select_agent(ag2.clone());
         assert_eq!(st.selected_inspect_agent_id.as_ref(), Some(&ag2));
-        assert!(st.selected_conversation_id.is_none());
-        assert!(st.selected_messages.is_empty());
-        assert!(st.compiled_preview.is_none());
-        assert!(!st.should_apply_refresh(r1));
-        assert!(!st.should_apply_conversation(c1, &conv));
+        assert!(st.conversations.is_empty() && st.selected_conversation_id.is_none());
+        assert!(st.selected_messages.is_empty() && st.compiled_preview.is_none());
+        assert!(!st.should_apply_refresh(r1) && !st.should_apply_conversation(c1, &conv));
         assert!(!st.should_apply_inspector(i1));
     }
 

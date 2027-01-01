@@ -126,9 +126,9 @@ pub(crate) fn render_advanced_panel(
                             .text_size(px(FONT_SIZE_SMALL))
                             .text_color(theme.text_muted)
                             .child(if mcp_on {
-                                "MCP stdio & local Bootstrap IPC are active."
+                                "Optional MCP stdio & local Bootstrap IPC active. Grants below apply immediately."
                             } else {
-                                "Conversations sync automatically. Enable MCP only for clients that need it."
+                                "MCP is optional (OFF). Runtime sharing works without MCP; permissions & revocations below remain active."
                             }),
                     ),
             )

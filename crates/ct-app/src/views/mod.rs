@@ -22,6 +22,7 @@ pub mod context_runtime_detail;
 pub mod context_runtime_render;
 pub mod context_runtime_state;
 pub mod context_state;
+pub mod context_sync_render;
 pub mod context_threads_render;
 pub mod context_timeline;
 pub mod context_view;

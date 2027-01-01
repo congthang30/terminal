@@ -8,6 +8,67 @@ use crate::theme::{
 };
 use crate::views::context_render::{ctx_btn, render_notice_bar};
 use crate::views::context_view::{ContextPanelView, ContextSubPanel, ContextTogglePhase};
+use crate::views::primitives::{ButtonTone, NoticeTone, ui_button, ui_notice};
+
+pub(crate) fn render_delete_conv_confirm(
+    view: &ContextPanelView,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> Option<gpui::AnyElement> {
+    let pending_id = view.runtime_state.pending_delete_conv_id.as_ref()?;
+    let label = view
+        .runtime_state
+        .conversations
+        .iter()
+        .find(|c| &c.conversation_id == pending_id)
+        .map(|c| format!("{} ({})", c.owner_display_name, c.provider_id.as_str()))
+        .unwrap_or_else(|| pending_id.as_str().to_string());
+    let detail = format!(
+        "Deleting '{label}' replaces message bodies with [deleted] and purges FTS search. Cancel makes no change."
+    );
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(SPACE_MD))
+            .child(div().flex_1().child(ui_notice(
+                NoticeTone::Error,
+                "Confirm permanent conversation delete",
+                detail,
+                theme,
+            )))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACE_SM))
+                    .child(ui_button(
+                        "rt-del-cancel",
+                        "Cancel",
+                        ButtonTone::Secondary,
+                        true,
+                        theme,
+                        cx.listener(|this, _, _, cx| {
+                            this.runtime_state.pending_delete_conv_id = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(ui_button(
+                        "rt-del-confirm",
+                        "Delete & purge FTS",
+                        ButtonTone::Danger,
+                        true,
+                        theme,
+                        cx.listener(|this, _, _, cx| {
+                            this.runtime_state.pending_delete_conv_id = None;
+                            this.delete_selected_conversation_async(cx);
+                        }),
+                    )),
+            )
+            .into_any_element(),
+    )
+}
 
 pub(crate) fn render_budget_selector(
     active: TokenBudgetPreset,
@@ -121,14 +182,16 @@ pub(crate) fn render_inspector_col(
         for m in &rs.selected_messages {
             scroll = scroll.child(
                 div()
-                    .p(px(SPACE_SM))
-                    .rounded(px(RADIUS_CONTROL))
-                    .border_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .py(px(SPACE_SM))
+                    .border_b_1()
                     .border_color(theme.border_subtle)
-                    .bg(theme.bg_overlay)
                     .child(
                         div()
                             .text_size(px(FONT_SIZE_SMALL))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_dim)
                             .child(message_label(m.role, m.completion)),
                     )
@@ -138,6 +201,15 @@ pub(crate) fn render_inspector_col(
                             .text_color(theme.text_primary)
                             .child(m.body.clone()),
                     ),
+            );
+        }
+        if rs.selected_messages.len() >= 50 {
+            scroll = scroll.child(
+                div()
+                    .py(px(SPACE_SM))
+                    .text_size(px(FONT_SIZE_SMALL))
+                    .text_color(theme.text_dim)
+                    .child("Showing first 50 messages (page limit)."),
             );
         }
     }

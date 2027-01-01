@@ -1,21 +1,21 @@
 use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
 
-use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
-};
+use crate::theme::{FONT_SIZE_SMALL, FONT_SIZE_STATUS, SPACE_MD, SPACE_SM, ThemeTokens};
 use crate::views::context_reader::render_agent_selector_row;
 use crate::views::context_render::ctx_btn;
 use crate::views::context_runtime_detail::{
-    render_budget_selector, render_inspector_col, scope_label,
+    render_budget_selector, render_delete_conv_confirm, render_inspector_col, scope_label,
 };
-use crate::views::context_runtime_state::{format_health_summary, format_storage_kb};
-use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
+pub(crate) use crate::views::context_sync_render::render_sync_health_panel;
+use crate::views::context_view::ContextPanelView;
+use crate::views::primitives::{ButtonTone, ui_button};
 
 pub(crate) fn render_conversations_panel(
     view: &ContextPanelView,
     theme: &ThemeTokens,
     cx: &mut Context<ContextPanelView>,
 ) -> impl IntoElement + use<> {
+    let confirm_bar = render_delete_conv_confirm(view, theme, cx);
     div()
         .flex()
         .flex_col()
@@ -32,6 +32,7 @@ pub(crate) fn render_conversations_panel(
             theme,
             cx,
         ))
+        .when_some(confirm_bar, |el, bar| el.child(bar))
         .when(
             view.runtime_state.selected_inspect_agent_id.is_some(),
             |el| {
@@ -90,91 +91,13 @@ pub(crate) fn render_inspector_panel(
             cx,
         ))
         .child(controls)
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.text_dim)
+                .child("Preview only (does not send to any agent). Empty query uses default workspace summary prompt."),
+        )
         .child(render_inspector_col(view, theme))
-}
-
-pub(crate) fn render_sync_health_panel(
-    view: &ContextPanelView,
-    theme: &ThemeTokens,
-    cx: &mut Context<ContextPanelView>,
-) -> impl IntoElement + use<> {
-    let rs = &view.runtime_state;
-    let health_line = rs.health.as_ref().map_or_else(
-        || "Select Refresh to check sync and storage.".to_string(),
-        |h| {
-            format!(
-                "{} · {}",
-                format_health_summary(h),
-                format_storage_kb(h.storage_bytes)
-            )
-        },
-    );
-    let sync_line = rs.format_sync_status_line();
-
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .min_h_0()
-        .items_start()
-        .p(px(SPACE_LG))
-        .gap(px(SPACE_MD))
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_STATUS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
-                .child("Conversation sync"),
-        )
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(if rs.last_sync_error.is_some() {
-                    theme.status_error
-                } else {
-                    theme.status_ready
-                })
-                .child(sync_line),
-        )
-        .child(
-            div()
-                .text_size(px(FONT_SIZE_SMALL))
-                .text_color(theme.text_muted)
-                .child(health_line),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(SPACE_SM))
-                .child(ctx_btn(
-                    "ctx-rebuild-fts",
-                    "Rebuild document index",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.rebuild_search_index_async(cx)),
-                ))
-                .child(ctx_btn(
-                    "rt-rebuild-conv-fts",
-                    "Rebuild conversation index",
-                    false,
-                    theme,
-                    cx.listener(|this, _, _, cx| this.rebuild_conversation_index_async(cx)),
-                )),
-        )
-        .child(ctx_btn(
-            "ctx-disable",
-            match view.toggle_phase {
-                ContextTogglePhase::Disabling => "Disabling...",
-                ContextTogglePhase::Failed => "Retry turning off sharing",
-                _ => "Turn off Shared Context",
-            },
-            false,
-            theme,
-            cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
-        ))
 }
 
 fn render_conversations_col(
@@ -189,15 +112,19 @@ fn render_conversations_col(
         .flex_col()
         .flex_1()
         .min_h_0()
-        .gap(px(4.0))
         .overflow_y_scroll();
 
     if rs.conversations.is_empty() {
         list = list.child(
             div()
+                .py(px(SPACE_SM))
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.text_dim)
-                .child("This agent has no conversations to show yet."),
+                .child(if rs.is_loading {
+                    "Loading authorized conversations…"
+                } else {
+                    "This agent has no authorized conversations to show yet."
+                }),
         );
     } else {
         for c in &rs.conversations {
@@ -206,30 +133,32 @@ fn render_conversations_col(
             list = list.child(
                 div()
                     .id(format!("rt-conv-{}", c.conversation_id.as_str()))
-                    .p(px(SPACE_SM))
-                    .rounded(px(RADIUS_CONTROL))
-                    .border_1()
-                    .border_color(if is_sel {
-                        theme.border_focused
-                    } else {
-                        theme.border_subtle
-                    })
+                    .px(px(SPACE_SM))
+                    .py(px(6.0))
+                    .border_b_1()
+                    .border_color(theme.border_subtle)
                     .bg(if is_sel {
-                        theme.bg_hover
+                        theme.bg_active_surface
                     } else {
-                        theme.bg_overlay
+                        gpui::transparent_black()
                     })
                     .cursor_pointer()
+                    .hover(|s| s.bg(theme.bg_hover))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
+                            this.runtime_state.pending_delete_conv_id = None;
                             this.load_conversation_messages_async(cid.clone(), cx);
                         }),
                     )
                     .child(
                         div()
                             .text_size(px(FONT_SIZE_SMALL))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(if is_sel {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
                             .text_color(theme.text_primary)
                             .child(format!(
                                 "{} ({})",
@@ -240,13 +169,22 @@ fn render_conversations_col(
                     .child(
                         div()
                             .text_size(px(FONT_SIZE_SMALL))
-                            .text_color(theme.text_muted)
+                            .text_color(theme.text_dim)
                             .child(format!(
-                                "{} messages · {}",
+                                "{} msgs · {}",
                                 c.message_count,
                                 scope_label(c.sharing_scope)
                             )),
                     ),
+            );
+        }
+        if rs.conversations.len() >= 50 {
+            list = list.child(
+                div()
+                    .p(px(SPACE_SM))
+                    .text_size(px(FONT_SIZE_SMALL))
+                    .text_color(theme.text_dim)
+                    .child("Showing first 50 authorized conversations."),
             );
         }
     }
@@ -263,12 +201,17 @@ fn render_conversations_col(
                 .child(format!("Conversations ({})", rs.conversations.len())),
         )
         .when(rs.selected_conversation_id.is_some(), |el| {
-            el.child(ctx_btn(
+            el.child(ui_button(
                 "rt-del-conv",
-                "Delete",
-                false,
+                "Delete…",
+                ButtonTone::Danger,
+                true,
                 theme,
-                cx.listener(|this, _, _, cx| this.delete_selected_conversation_async(cx)),
+                cx.listener(|this, _, _, cx| {
+                    this.runtime_state.pending_delete_conv_id =
+                        this.runtime_state.selected_conversation_id.clone();
+                    cx.notify();
+                }),
             ))
         });
 
