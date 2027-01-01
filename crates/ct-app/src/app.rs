@@ -80,6 +80,7 @@ pub struct CtTerminalApp {
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
+    pub(crate) session_save_retry: Option<(u8, std::time::Instant)>,
     pub(crate) shared_context_state: Option<SavedContextState>,
     pub(crate) shared_runtime: Arc<SharedStateRuntime>,
     pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
@@ -128,19 +129,18 @@ impl CtTerminalApp {
         }
         let startup_notice =
             Self::startup_recovery_notice(config_load_error.as_deref(), session_warning.as_deref());
-        let palette_selected = Arc::new(AtomicUsize::new(0));
-        let palette_scroll_reset = Arc::new(AtomicBool::new(false));
-        let palette_scroll = gpui::ScrollHandle::new();
+        let (palette_selected, palette_scroll_reset, palette_scroll) = (
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(AtomicBool::new(false)),
+            gpui::ScrollHandle::new(),
+        );
         let palette_query =
             build_palette_query(&palette_selected, &palette_scroll_reset, &theme, cx);
-
         if let Some(handle) = ws.home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
         }
-
         let (sysstats_handle, latest_stats) = Self::start_sysstats();
         Self::start_background_timers(cx);
-
         let ui_scale_percent = clamp_ui_scale(config.ui_scale_percent);
         window.set_rem_size(rem_size_for_scale(ui_scale_percent));
         Self {
@@ -184,6 +184,7 @@ impl CtTerminalApp {
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,
+            session_save_retry: None,
             shared_context_state: ws.shared_context,
             shared_runtime,
             cached_workspaces: HashMap::new(),

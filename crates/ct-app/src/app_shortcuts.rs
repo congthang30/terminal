@@ -1,14 +1,12 @@
 pub(crate) use crate::app_lifecycle::build_session_state;
-use ct_core::config::{
-    save_session_with_policy, save_workspace_session_guarded, try_recover_global_session,
-    workspace_session_slug,
-};
+use ct_core::config::{save_workspace_session_guarded, workspace_session_slug};
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
 use gpui::{Context, KeyDownEvent, Window};
 
 use crate::app::CtTerminalApp;
+use crate::app_workspaces::WorkspaceRuntime;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, clamp_ui_scale, step_ui_scale};
 
@@ -100,6 +98,45 @@ impl CtTerminalApp {
         cx.notify();
     }
 
+    pub(crate) fn refresh_cached_workspace_config(
+        &self,
+        cached: &WorkspaceRuntime,
+        cx: &mut Context<Self>,
+    ) {
+        let (sc, ws_list) = (
+            self.config.shortcuts.clone(),
+            self.config.workspaces.clone(),
+        );
+        cached
+            .home_view
+            .update(cx, |h, cx| h.set_shortcuts(sc.clone(), cx));
+        cached
+            .terminal_view
+            .update(cx, |t, cx| t.set_shortcuts(sc, cx));
+        cached
+            .review_view
+            .update(cx, |r, cx| r.set_workspaces(ws_list, cx));
+    }
+
+    pub(crate) fn swap_active_workspace(&mut self, incoming: WorkspaceRuntime) -> WorkspaceRuntime {
+        WorkspaceRuntime {
+            profile_name: std::mem::replace(&mut self.profile_name, incoming.profile_name),
+            workspace_root: std::mem::replace(&mut self.workspace_root, incoming.workspace_root),
+            theme_id: std::mem::replace(&mut self.theme_id, incoming.theme_id),
+            font_size: std::mem::replace(&mut self.font_size, incoming.font_size),
+            home_view: std::mem::replace(&mut self.home_view, incoming.home_view),
+            terminal_view: std::mem::replace(&mut self.terminal_view, incoming.terminal_view),
+            files_view: std::mem::replace(&mut self.files_view, incoming.files_view),
+            git_view: std::mem::replace(&mut self.git_view, incoming.git_view),
+            tasks_view: std::mem::replace(&mut self.tasks_view, incoming.tasks_view),
+            review_view: std::mem::replace(&mut self.review_view, incoming.review_view),
+            shared_context: std::mem::replace(
+                &mut self.shared_context_state,
+                incoming.shared_context,
+            ),
+        }
+    }
+
     pub fn unload_all_cached_workspaces(&mut self, cx: &mut Context<Self>) {
         if self.cached_workspaces.is_empty() {
             return;
@@ -155,49 +192,6 @@ impl CtTerminalApp {
     pub(crate) fn mark_session_dirty(&self) {
         if let Ok(mut guard) = self.session_dirty.lock() {
             *guard = true;
-        }
-    }
-
-    pub(crate) fn flush_session_if_dirty(&mut self, cx: &gpui::App) {
-        let is_dirty = self
-            .session_dirty
-            .lock()
-            .map(|mut guard| std::mem::replace(&mut *guard, false))
-            .unwrap_or(false);
-        if is_dirty {
-            self.save_session_now(cx);
-        }
-    }
-
-    pub(crate) fn save_session_now(&mut self, cx: &gpui::App) {
-        let in_recovery =
-            self.is_workspace_in_session_recovery(&self.profile_name, &self.workspace_root);
-        if in_recovery {
-            return;
-        }
-        let session = build_session_state(
-            &self.profile_name,
-            &self.workspace_root,
-            self.font_size,
-            &self.theme_id,
-            &self.home_view,
-            &self.terminal_view,
-            &self.review_view,
-            Some(self.agents_view.read(cx).export_context_state(cx)),
-            cx,
-        );
-        match save_session_with_policy(&session, in_recovery, self.global_session_protected) {
-            Ok(()) if self.global_session_protected => {
-                if let Ok(true) = try_recover_global_session(&session) {
-                    self.global_session_protected = false;
-                }
-            }
-            Ok(()) => {}
-            Err(err) => {
-                // Protect session.toml if saving this workspace's local file failed.
-                self.global_session_protected = true;
-                tracing::warn!(error = %err, "failed to save session; protecting global session");
-            }
         }
     }
 

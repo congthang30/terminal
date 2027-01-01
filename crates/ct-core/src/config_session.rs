@@ -28,12 +28,10 @@ pub(crate) fn load_or_create_session_with_state_in(
     let default_ws_path = workspace_session_path(dir, &config.profile_name, &config.workspace_root);
     if !legacy_path.exists() {
         if default_ws_path.exists() {
-            let existing = read_session_file(&default_ws_path)?;
+            let (name, root) = (&config.profile_name, &config.workspace_root);
+            let existing = read_workspace_session_file(&default_ws_path, name, root)?;
             if let Err(err) = write_toml_atomic(&legacy_path, &existing) {
-                tracing::warn!(
-                    error = %err,
-                    "restored workspace session but failed to refresh session.toml"
-                );
+                tracing::warn!(error = %err, "failed to refresh session.toml after restore");
             }
             return Ok(healthy_outcome(existing));
         }
@@ -43,9 +41,7 @@ pub(crate) fn load_or_create_session_with_state_in(
     }
     match read_session_file(&legacy_path) {
         Ok(legacy) => recover_from_valid_global(dir, &legacy_path, legacy),
-        Err(legacy_err) => {
-            recover_from_corrupt_global(dir, &legacy_path, &default_ws_path, legacy_err)
-        }
+        Err(err) => recover_from_corrupt_global(dir, &legacy_path, &default_ws_path, config, err),
     }
 }
 
@@ -73,7 +69,7 @@ fn recover_from_valid_global(
         }
         return Ok(healthy_outcome(legacy));
     }
-    match read_session_file(&ws_path) {
+    match read_workspace_session_file(&ws_path, &legacy.active_workspace, &legacy.workspace_root) {
         Ok(ws) => Ok(healthy_outcome(ws)),
         Err(ws_err) => {
             let ws_name = ws_path
@@ -107,12 +103,17 @@ fn recover_from_corrupt_global(
     dir: &Path,
     legacy_path: &Path,
     default_ws_path: &Path,
+    config: &AppConfig,
     legacy_err: AppError,
 ) -> Result<SessionLoadOutcome, AppError> {
     if !default_ws_path.exists() {
         return Err(legacy_err);
     }
-    let existing = read_session_file(default_ws_path)?;
+    let existing = read_workspace_session_file(
+        default_ws_path,
+        &config.profile_name,
+        &config.workspace_root,
+    )?;
     let bak = unique_backup_path(dir, SESSION_FILE_NAME);
     match fs::copy(legacy_path, &bak) {
         Ok(_) => {
@@ -173,7 +174,7 @@ pub(crate) fn load_workspace_session_in(
 ) -> Result<SessionState, AppError> {
     let ws_path = workspace_session_path(dir, &workspace.name, &workspace.root_path);
     if ws_path.exists() {
-        return read_session_file(&ws_path);
+        return read_workspace_session_file(&ws_path, &workspace.name, &workspace.root_path);
     }
     let legacy_path = dir.join(SESSION_FILE_NAME);
     if legacy_path.exists()
@@ -221,13 +222,10 @@ pub(crate) fn try_recover_global_session_in(
         return Ok(true);
     }
     match read_session_file(&legacy_path) {
-        Ok(existing_global) => {
-            let ws_path = workspace_session_path(
-                dir,
-                &existing_global.active_workspace,
-                &existing_global.workspace_root,
-            );
-            if !ws_path.exists() || read_session_file(&ws_path).is_err() {
+        Ok(prev) => {
+            let (name, root) = (&prev.active_workspace, &prev.workspace_root);
+            let ws_path = workspace_session_path(dir, name, root);
+            if !ws_path.exists() || read_workspace_session_file(&ws_path, name, root).is_err() {
                 // Global session is still the last valid copy of that workspace; keep protected.
                 return Ok(false);
             }
@@ -255,6 +253,30 @@ pub(crate) fn save_workspace_session_guarded_in(
 
 pub(crate) fn save_session_in(dir: &Path, session: &SessionState) -> Result<(), AppError> {
     save_session_with_policy_in(dir, session, false, false)
+}
+
+fn read_workspace_session_file(
+    path: &Path,
+    expected_name: &str,
+    expected_root: &str,
+) -> Result<SessionState, AppError> {
+    let session = read_session_file(path)?;
+    let expected_slug = workspace_session_slug(expected_name, expected_root);
+    let actual_slug = workspace_session_slug(&session.active_workspace, &session.workspace_root);
+    if session.active_workspace != expected_name
+        || session.workspace_root != expected_root
+        || actual_slug != expected_slug
+    {
+        return Err(AppError::Validation(format!(
+            "session file {} belongs to '{}' ({}), expected '{}' ({})",
+            path.display(),
+            session.active_workspace,
+            session.workspace_root,
+            expected_name,
+            expected_root,
+        )));
+    }
+    Ok(session)
 }
 
 fn read_session_file(path: &Path) -> Result<SessionState, AppError> {

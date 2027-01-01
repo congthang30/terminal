@@ -260,3 +260,7 @@ mod tests;
 #[cfg(test)]
 #[path = "config_recovery_tests.rs"]
 mod recovery_tests;
+
+#[cfg(test)]
+#[path = "config_session_tests.rs"]
+mod session_tests;

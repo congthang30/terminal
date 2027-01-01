@@ -1,5 +1,4 @@
 use ct_core::shared_runtime::SharedStateRuntime;
-use std::mem;
 use std::sync::{Arc, Mutex};
 
 use ct_core::config::{load_workspace_session, workspace_session_slug};
@@ -11,6 +10,7 @@ use crate::app::CtTerminalApp;
 use crate::app_agents::{build_review_view, build_tasks_view, dirty_callback, font_delta_callback};
 use crate::app_context::pane_closed_callback;
 use crate::app_context_restore::prepare_restored_panes_for_runtime;
+use crate::app_lifecycle::{CachedRecoveryDecision, decide_cached_recovery};
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
@@ -164,25 +164,55 @@ impl CtTerminalApp {
                     cx.notify();
                     return;
                 };
-                if self.session_recovery_workspaces.contains(&incoming_key)
-                    && load_workspace_session(&self.config, &workspace).is_ok()
-                {
-                    self.session_recovery_workspaces.remove(&incoming_key);
-                }
-                let (sc, ws_list) = (
-                    self.config.shortcuts.clone(),
-                    self.config.workspaces.clone(),
-                );
-                cached
-                    .home_view
-                    .update(cx, |h, cx| h.set_shortcuts(sc.clone(), cx));
-                cached
-                    .terminal_view
-                    .update(cx, |t, cx| t.set_shortcuts(sc, cx));
-                cached
-                    .review_view
-                    .update(cx, |r, cx| r.set_workspaces(ws_list, cx));
-                (outgoing_key, cached)
+                let in_recovery = self.session_recovery_workspaces.contains(&incoming_key);
+                let repaired = if in_recovery {
+                    load_workspace_session(&self.config, &workspace).ok()
+                } else {
+                    None
+                };
+                let cached_busy = cached.home_view.read(cx).busy_pane_count(cx)
+                    + cached.terminal_view.read(cx).busy_pane_count(cx);
+                let runtime = match (
+                    decide_cached_recovery(in_recovery, repaired.is_some(), cached_busy),
+                    repaired,
+                ) {
+                    (CachedRecoveryDecision::ReloadRepairedFromDisk, Some(repaired_session)) => {
+                        cached.home_view.update(cx, |h, cx| h.terminate_all(cx));
+                        cached.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
+                        self.session_recovery_workspaces.remove(&incoming_key);
+                        self.transient_notice = Some((
+                            format!("Restored repaired session for '{}'.", workspace.name),
+                            std::time::Instant::now() + std::time::Duration::from_secs(6),
+                        ));
+                        build_workspace_runtime(
+                            &self.config,
+                            repaired_session,
+                            &self.session_dirty,
+                            &self.pending_font_delta,
+                            &self.shared_runtime,
+                            cx,
+                        )
+                        .0
+                    }
+                    (CachedRecoveryDecision::KeepCachedProtected, repaired_opt) => {
+                        if repaired_opt.is_some() {
+                            self.transient_notice = Some((
+                                format!(
+                                    "Repaired session detected for '{}'; autosave stays paused while processes run.",
+                                    workspace.name
+                                ),
+                                std::time::Instant::now() + std::time::Duration::from_secs(6),
+                            ));
+                        }
+                        self.refresh_cached_workspace_config(&cached, cx);
+                        cached
+                    }
+                    _ => {
+                        self.refresh_cached_workspace_config(&cached, cx);
+                        cached
+                    }
+                };
+                (outgoing_key, runtime)
             }
             WorkspaceSwitchDecision::LoadFresh(outgoing_key) => {
                 self.save_session_now(cx);
@@ -243,30 +273,6 @@ impl CtTerminalApp {
         }
         self.save_session_now(cx);
         cx.notify();
-    }
-
-    fn swap_active_workspace(&mut self, incoming: WorkspaceRuntime) -> WorkspaceRuntime {
-        WorkspaceRuntime {
-            profile_name: mem::replace(&mut self.profile_name, incoming.profile_name),
-            workspace_root: mem::replace(&mut self.workspace_root, incoming.workspace_root),
-            theme_id: mem::replace(&mut self.theme_id, incoming.theme_id),
-            font_size: mem::replace(&mut self.font_size, incoming.font_size),
-            home_view: mem::replace(&mut self.home_view, incoming.home_view),
-            terminal_view: mem::replace(&mut self.terminal_view, incoming.terminal_view),
-            files_view: mem::replace(&mut self.files_view, incoming.files_view),
-            git_view: mem::replace(&mut self.git_view, incoming.git_view),
-            tasks_view: mem::replace(&mut self.tasks_view, incoming.tasks_view),
-            review_view: mem::replace(&mut self.review_view, incoming.review_view),
-            shared_context: mem::replace(&mut self.shared_context_state, incoming.shared_context),
-        }
-    }
-
-    pub(crate) fn terminate_cached_workspaces(&mut self, cx: &mut Context<Self>) {
-        for ws in self.cached_workspaces.values() {
-            ws.home_view.update(cx, |h, cx| h.terminate_all(cx));
-            ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
-        }
-        self.cached_workspaces.clear();
     }
 }
 
