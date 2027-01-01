@@ -153,8 +153,19 @@ impl CtTerminalApp {
         self.palette_scroll.scroll_to_item(0);
         self.palette_query.update(cx, |f, cx| f.clear(cx));
         if self.palette_open {
-            let handle = self.palette_query.read(cx).focus_handle(cx);
-            handle.focus(window, cx);
+            let palette_focus = self.palette_query.read(cx).focus_handle(cx);
+            if let Some(prev) = window.focused(cx)
+                && crate::modal_keys::should_capture_prior_focus(
+                    &prev,
+                    &self.modal_focus,
+                    &palette_focus,
+                )
+            {
+                self.prior_palette_focus = Some(prev);
+            }
+            palette_focus.focus(window, cx);
+        } else if let Some(prev) = self.prior_palette_focus.take() {
+            prev.focus(window, cx);
         } else {
             self.restore_active_tab_focus(window, cx);
         }
@@ -167,7 +178,12 @@ impl CtTerminalApp {
         }
         self.palette_open = false;
         self.palette_selected.store(0, Ordering::Release);
-        self.restore_active_tab_focus(window, cx);
+        self.prior_palette_focus = None;
+        if let Some(prev) = self.prior_palette_focus.take() {
+            prev.focus(window, cx);
+        } else {
+            self.restore_active_tab_focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -179,6 +195,7 @@ impl CtTerminalApp {
     ) {
         self.palette_open = false;
         self.palette_selected.store(0, Ordering::Release);
+        self.prior_palette_focus = None;
         match cmd {
             PaletteCommand::SwitchTab(tab) => self.select_tab(tab, window, cx),
             PaletteCommand::ToggleRail => {

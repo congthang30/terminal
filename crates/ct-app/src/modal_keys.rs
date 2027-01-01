@@ -76,6 +76,9 @@ impl CtTerminalApp {
             && should_capture_prior_focus(&focused, &self.modal_focus, &palette_focus)
         {
             self.prior_modal_focus = Some(focused);
+            self.prior_palette_focus = None;
+        } else if let Some(prev) = self.prior_palette_focus.take() {
+            self.prior_modal_focus = Some(prev);
         }
     }
 

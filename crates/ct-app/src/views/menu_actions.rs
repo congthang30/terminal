@@ -152,7 +152,14 @@ pub(crate) fn merge_external_workspaces(
 ) {
     for ws in next_saved {
         let is_new = !prev_saved.iter().any(|p| p.root_path == ws.root_path);
-        if is_new && !draft.iter().any(|d| d.root_path == ws.root_path) {
+        if !is_new {
+            continue;
+        }
+        if let Some(existing) = draft.iter_mut().find(|d| d.root_path == ws.root_path) {
+            // WHY: align name with the already-persisted workspace so workspace_session_slug
+            // never splits into two separate sessions for the same directory.
+            existing.name = ws.name.clone();
+        } else {
             draft.push(ws.clone());
         }
     }
@@ -161,6 +168,7 @@ pub(crate) fn merge_external_workspaces(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ct_core::config::workspace_session_slug;
 
     fn ws(name: &str, root: &str) -> WorkspaceProfileConfig {
         WorkspaceProfileConfig {
@@ -180,17 +188,26 @@ mod tests {
             vec![ws("A", "/a"), ws("Draft", "/draft"), ws("C", "/c")]
         );
 
-        // Duplicate root path already in draft is not duplicated.
-        let next_dup = vec![
+        // Same root_path added externally under a persisted name aligns the draft name
+        // so the workspace session slug stays identical to the live persisted session.
+        let next_same_path = vec![
             ws("A", "/a"),
             ws("B", "/b"),
             ws("C", "/c"),
-            ws("DraftDup", "/draft"),
+            ws("persisted-draft", "/draft"),
         ];
-        merge_external_workspaces(&next_saved, &mut draft, &next_dup);
+        merge_external_workspaces(&next_saved, &mut draft, &next_same_path);
         assert_eq!(
             draft,
-            vec![ws("A", "/a"), ws("Draft", "/draft"), ws("C", "/c")]
+            vec![
+                ws("A", "/a"),
+                ws("persisted-draft", "/draft"),
+                ws("C", "/c")
+            ]
+        );
+        assert_eq!(
+            workspace_session_slug(&draft[1].name, &draft[1].root_path),
+            workspace_session_slug("persisted-draft", "/draft")
         );
     }
 }
