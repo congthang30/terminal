@@ -4,8 +4,7 @@ use gpui::{Context, FontWeight, MouseButton, SharedString, div, img, prelude::*,
 use crate::assets::AVATAR_PLACEHOLDER_PATH;
 use crate::theme::{
     AVATAR_PREVIEW_SIZE, CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE,
-    MIN_TERM_FONT_SIZE, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
-    ThemeTokens,
+    MIN_TERM_FONT_SIZE, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
 };
 use crate::views::menu_view::MenuView;
 
@@ -40,18 +39,6 @@ pub(crate) fn render_general_section(
                 .w_full()
                 .max_w(px(720.0))
                 .gap(px(SPACE_MD))
-                .child(field_card(
-                    "Profile Name",
-                    "Displayed in the top-left workspace switcher (applies live).",
-                    view.profile_input.clone(),
-                    theme,
-                ))
-                .child(field_card(
-                    "Header Title",
-                    "Saved application title in config (hidden in compact titlebar).",
-                    view.title_input.clone(),
-                    theme,
-                ))
                 .child(render_avatar_card(view, avatar_img, avatar_missing, theme))
                 .child(render_font_size_card(view.draft.font_size, theme, cx)),
         )
@@ -157,24 +144,6 @@ fn render_font_size_card(
                     }),
                 )),
         )
-}
-
-fn field_card(
-    label: &'static str,
-    hint: &'static str,
-    input: impl IntoElement,
-    theme: &ThemeTokens,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(SPACE_XS))
-        .pb(px(SPACE_MD))
-        .border_b_1()
-        .border_color(theme.border_subtle)
-        .child(section_label(label, theme))
-        .child(hint_text(hint, theme))
-        .child(input)
 }
 
 pub(crate) fn section_label(

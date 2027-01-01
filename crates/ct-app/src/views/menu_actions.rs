@@ -95,10 +95,8 @@ impl MenuView {
 
     pub(crate) fn set_default_workspace(&mut self, idx: usize, cx: &mut Context<Self>) {
         if let Some(ws) = self.draft.workspaces.get(idx).cloned() {
-            self.draft.profile_name = ws.name.clone();
+            self.draft.profile_name = ws.name;
             self.draft.workspace_root = ws.root_path;
-            self.profile_input
-                .update(cx, |f, cx| f.set_value(ws.name, cx));
             cx.notify();
         }
     }
@@ -112,8 +110,6 @@ impl MenuView {
     }
 
     pub(crate) fn save_draft(&mut self, cx: &mut Context<Self>) {
-        self.draft.profile_name = self.profile_input.read(cx).value().trim().to_string();
-        self.draft.app_title = self.title_input.read(cx).value().trim().to_string();
         let avatar_raw = self.avatar_input.read(cx).value().trim().to_string();
         self.draft.avatar_path = (!avatar_raw.is_empty()).then_some(avatar_raw);
         self.draft.shortcuts = self.collect_shortcuts_from_inputs(cx);
@@ -139,10 +135,6 @@ impl MenuView {
     pub(crate) fn revert_draft(&mut self, cx: &mut Context<Self>) {
         let saved = self.saved_config.clone();
         self.draft = saved.clone();
-        self.profile_input
-            .update(cx, |f, cx| f.set_value(saved.profile_name, cx));
-        self.title_input
-            .update(cx, |f, cx| f.set_value(saved.app_title, cx));
         self.avatar_input.update(cx, |f, cx| {
             f.set_value(saved.avatar_path.unwrap_or_default(), cx)
         });
