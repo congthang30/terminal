@@ -178,7 +178,6 @@ impl CtTerminalApp {
         }
         self.palette_open = false;
         self.palette_selected.store(0, Ordering::Release);
-        self.prior_palette_focus = None;
         if let Some(prev) = self.prior_palette_focus.take() {
             prev.focus(window, cx);
         } else {

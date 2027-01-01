@@ -65,11 +65,7 @@ impl MenuView {
         workspaces: Vec<WorkspaceProfileConfig>,
         cx: &mut Context<Self>,
     ) {
-        merge_external_workspaces(
-            &self.saved_config.workspaces,
-            &mut self.draft.workspaces,
-            &workspaces,
-        );
+        merge_external_workspaces(&self.saved_config.workspaces, &mut self.draft, &workspaces);
         self.saved_config.workspaces = workspaces;
         cx.notify();
     }
@@ -147,7 +143,7 @@ impl MenuView {
 
 pub(crate) fn merge_external_workspaces(
     prev_saved: &[WorkspaceProfileConfig],
-    draft: &mut Vec<WorkspaceProfileConfig>,
+    draft: &mut ct_core::config_types::AppConfig,
     next_saved: &[WorkspaceProfileConfig],
 ) {
     for ws in next_saved {
@@ -155,12 +151,19 @@ pub(crate) fn merge_external_workspaces(
         if !is_new {
             continue;
         }
-        if let Some(existing) = draft.iter_mut().find(|d| d.root_path == ws.root_path) {
-            // WHY: align name with the already-persisted workspace so workspace_session_slug
-            // never splits into two separate sessions for the same directory.
+        if let Some(existing) = draft
+            .workspaces
+            .iter_mut()
+            .find(|d| d.root_path == ws.root_path)
+        {
+            // WHY: align name (and default profile_name if pointing to this path) with the
+            // already-persisted workspace so workspace_session_slug never splits into two sessions.
             existing.name = ws.name.clone();
+            if draft.workspace_root == ws.root_path {
+                draft.profile_name = ws.name.clone();
+            }
         } else {
-            draft.push(ws.clone());
+            draft.workspaces.push(ws.clone());
         }
     }
 }
@@ -169,6 +172,7 @@ pub(crate) fn merge_external_workspaces(
 mod tests {
     use super::*;
     use ct_core::config::workspace_session_slug;
+    use ct_core::config_types::{AppConfig, SessionState};
 
     fn ws(name: &str, root: &str) -> WorkspaceProfileConfig {
         WorkspaceProfileConfig {
@@ -180,16 +184,21 @@ mod tests {
     #[test]
     fn merge_external_workspaces_preserves_unsaved_draft_edits_and_deletions() {
         let prev_saved = vec![ws("A", "/a"), ws("B", "/b")];
-        let mut draft = vec![ws("A", "/a"), ws("Draft", "/draft")];
+        let mut draft = AppConfig {
+            profile_name: "Draft".to_string(),
+            workspace_root: "/draft".to_string(),
+            workspaces: vec![ws("A", "/a"), ws("Draft", "/draft")],
+            ..AppConfig::default()
+        };
         let next_saved = vec![ws("A", "/a"), ws("B", "/b"), ws("C", "/c")];
         merge_external_workspaces(&prev_saved, &mut draft, &next_saved);
         assert_eq!(
-            draft,
+            draft.workspaces,
             vec![ws("A", "/a"), ws("Draft", "/draft"), ws("C", "/c")]
         );
 
-        // Same root_path added externally under a persisted name aligns the draft name
-        // so the workspace session slug stays identical to the live persisted session.
+        // Same root_path added externally aligns both draft workspace entry AND default
+        // profile_name so SessionState::from_config resolves the exact same session slug.
         let next_same_path = vec![
             ws("A", "/a"),
             ws("B", "/b"),
@@ -198,15 +207,17 @@ mod tests {
         ];
         merge_external_workspaces(&next_saved, &mut draft, &next_same_path);
         assert_eq!(
-            draft,
+            draft.workspaces,
             vec![
                 ws("A", "/a"),
                 ws("persisted-draft", "/draft"),
                 ws("C", "/c")
             ]
         );
+        assert_eq!(draft.profile_name, "persisted-draft");
+        let sess = SessionState::from_config(&draft);
         assert_eq!(
-            workspace_session_slug(&draft[1].name, &draft[1].root_path),
+            workspace_session_slug(&sess.active_workspace, &sess.workspace_root),
             workspace_session_slug("persisted-draft", "/draft")
         );
     }
