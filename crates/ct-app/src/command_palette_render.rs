@@ -18,8 +18,7 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         let query = self.palette_query.read(cx).value().to_string();
-        let can_rail =
-            f32::from(window.viewport_size().width) >= crate::theme::COMPACT_NAV_BREAKPOINT;
+        let can_rail = self.can_toggle_rail(window);
         let items = filter_palette_commands(&query, can_rail);
         let max_idx = items.len().saturating_sub(1);
         let current = self.palette_selected.load(Ordering::Acquire).min(max_idx);

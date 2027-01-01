@@ -109,4 +109,20 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn ui_scale_clamps_rem_size_and_effective_viewport_width() {
+        use crate::theme::{
+            can_toggle_rail_for_viewport, effective_viewport_width, rem_size_for_scale,
+        };
+        assert_eq!(f32::from(rem_size_for_scale(100)), 16.0);
+        assert_eq!(f32::from(rem_size_for_scale(50)), 12.8);
+        assert_eq!(f32::from(rem_size_for_scale(200)), 24.0);
+        assert!((effective_viewport_width(1600.0, 100) - 1600.0).abs() < 0.01);
+        assert!((effective_viewport_width(1500.0, 150) - 1000.0).abs() < 0.01);
+        assert!(!can_toggle_rail_for_viewport(1440.0, 125));
+        assert!(can_toggle_rail_for_viewport(1440.0, 100));
+        assert!(can_toggle_rail_for_viewport(1100.0, 80));
+        assert!(!can_toggle_rail_for_viewport(1100.0, 100));
+    }
 }

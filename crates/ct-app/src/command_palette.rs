@@ -6,7 +6,7 @@ use gpui::{Context, Entity, Focusable, Window, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::nav::{NAV_TABS, NavTabId};
-use crate::theme::ThemeTokens;
+use crate::theme::{ThemeTokens, can_toggle_rail_for_viewport};
 use crate::views::text_field::InlineTextField;
 
 pub(crate) fn build_palette_query(
@@ -115,19 +115,19 @@ pub fn all_palette_commands(can_toggle_rail: bool) -> Vec<PaletteItem> {
         },
         PaletteItem {
             command: PaletteCommand::FontZoomIn,
-            label: "Terminal Font: Zoom In".into(),
+            label: "Zoom In (App & Terminal)".into(),
             category: "View",
             shortcut: "Ctrl+=",
         },
         PaletteItem {
             command: PaletteCommand::FontZoomOut,
-            label: "Terminal Font: Zoom Out".into(),
+            label: "Zoom Out (App & Terminal)".into(),
             category: "View",
             shortcut: "Ctrl+-",
         },
         PaletteItem {
             command: PaletteCommand::FontZoomReset,
-            label: "Terminal Font: Reset".into(),
+            label: "Reset Zoom (App & Terminal)".into(),
             category: "View",
             shortcut: "Ctrl+0",
         },
@@ -151,6 +151,13 @@ pub fn filter_palette_commands(query: &str, can_toggle_rail: bool) -> Vec<Palett
 }
 
 impl CtTerminalApp {
+    pub(crate) fn can_toggle_rail(&self, window: &Window) -> bool {
+        can_toggle_rail_for_viewport(
+            f32::from(window.viewport_size().width),
+            self.ui_scale_percent,
+        )
+    }
+
     pub fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_open = !self.palette_open;
         self.palette_selected.store(0, Ordering::Release);
@@ -185,7 +192,7 @@ impl CtTerminalApp {
         match cmd {
             PaletteCommand::SwitchTab(tab) => self.select_tab(tab, window, cx),
             PaletteCommand::ToggleRail => {
-                if f32::from(window.viewport_size().width) >= crate::theme::COMPACT_NAV_BREAKPOINT {
+                if self.can_toggle_rail(window) {
                     self.toggle_sidebar_rail(cx);
                 }
                 self.restore_active_tab_focus(window, cx);
@@ -202,12 +209,7 @@ impl CtTerminalApp {
                 self.restore_active_tab_focus(window, cx);
             }
             PaletteCommand::FontZoomReset => {
-                let target = self.config.font_size.clamp(
-                    crate::theme::MIN_TERM_FONT_SIZE,
-                    crate::theme::MAX_TERM_FONT_SIZE,
-                );
-                let delta = (i32::from(target) - i32::from(self.font_size)) as i16;
-                self.adjust_font_size(delta, cx);
+                self.reset_zoom(cx);
                 self.restore_active_tab_focus(window, cx);
             }
         }
@@ -252,5 +254,26 @@ mod tests {
         let alt0 = filter_palette_commands("alt+0", false);
         assert_eq!(alt0.len(), 1);
         assert_eq!(alt0[0].command, PaletteCommand::SwitchTab(NavTabId::Menu));
+    }
+
+    #[test]
+    fn zoomed_viewport_breakpoint_keeps_palette_commands_in_sync() {
+        let zoomed_in = can_toggle_rail_for_viewport(1440.0, 125);
+        assert!(!zoomed_in);
+        let items_in = filter_palette_commands("", zoomed_in);
+        assert!(
+            items_in
+                .iter()
+                .all(|i| i.command != PaletteCommand::ToggleRail)
+        );
+
+        let zoomed_out = can_toggle_rail_for_viewport(1100.0, 80);
+        assert!(zoomed_out);
+        let items_out = filter_palette_commands("", zoomed_out);
+        assert!(
+            items_out
+                .iter()
+                .any(|i| i.command == PaletteCommand::ToggleRail)
+        );
     }
 }

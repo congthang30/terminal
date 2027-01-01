@@ -89,6 +89,10 @@ pub fn effective_viewport_width(raw_width: f32, ui_scale_percent: u16) -> f32 {
     raw_width * 100.0 / f32::from(clamp_ui_scale(ui_scale_percent))
 }
 
+pub fn can_toggle_rail_for_viewport(raw_width: f32, ui_scale_percent: u16) -> bool {
+    effective_viewport_width(raw_width, ui_scale_percent) >= COMPACT_NAV_BREAKPOINT
+}
+
 pub const POPOVER_MIN_WIDTH: f32 = 200.0;
 pub const MODAL_WIDTH: f32 = 420.0;
 pub const CONTROL_HEIGHT: f32 = 30.0;
@@ -280,19 +284,5 @@ impl ThemeTokens {
             banner_text: self.accent_cyan_bright,
             ansi: self.ansi,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ui_scale_clamps_rem_size_and_effective_viewport_width() {
-        assert_eq!(f32::from(rem_size_for_scale(100)), 16.0);
-        assert_eq!(f32::from(rem_size_for_scale(50)), 12.8);
-        assert_eq!(f32::from(rem_size_for_scale(200)), 24.0);
-        assert!((effective_viewport_width(1600.0, 100) - 1600.0).abs() < 0.01);
-        assert!((effective_viewport_width(1500.0, 150) - 1000.0).abs() < 0.01);
     }
 }

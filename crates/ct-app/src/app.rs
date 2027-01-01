@@ -25,8 +25,8 @@ use crate::{
     sidebar_rail::render_sidebar_rail,
     statusbar::{StatusbarProps, render_statusbar},
     theme::{
-        COMPACT_NAV_BREAKPOINT, FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X,
-        ThemeTokens, clamp_ui_scale, effective_viewport_width, rem_size_for_scale, ui_px as px,
+        FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens, clamp_ui_scale,
+        effective_viewport_width, rem_size_for_scale, ui_px as px,
     },
     topbar::render_topbar,
     views::{
@@ -221,7 +221,7 @@ impl Render for CtTerminalApp {
         let raw_w = f32::from(window.viewport_size().width);
         let viewport_width = effective_viewport_width(raw_w, self.ui_scale_percent);
         let is_edge_to_edge = window.is_maximized() || window.is_fullscreen();
-        let can_toggle_rail = viewport_width >= COMPACT_NAV_BREAKPOINT;
+        let can_toggle_rail = self.can_toggle_rail(window);
         let (status_level, bg_busy) = self.compute_status(cx);
         let stats = self
             .latest_stats

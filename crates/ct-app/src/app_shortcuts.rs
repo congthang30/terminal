@@ -115,6 +115,21 @@ impl CtTerminalApp {
         cx.notify();
     }
 
+    pub(crate) fn reset_zoom(&mut self, cx: &mut Context<Self>) {
+        let target = self
+            .config
+            .font_size
+            .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
+        self.font_size = target;
+        self.ui_scale_percent = clamp_ui_scale(self.config.ui_scale_percent);
+        self.home_view
+            .update(cx, |h, cx| h.set_font_size(target, cx));
+        self.terminal_view
+            .update(cx, |t, cx| t.set_font_size(target, cx));
+        self.mark_session_dirty();
+        cx.notify();
+    }
+
     pub(crate) fn drain_pending_font_delta(&mut self, cx: &mut Context<Self>) {
         let delta = self
             .pending_font_delta
@@ -228,19 +243,7 @@ impl CtTerminalApp {
             ShortcutAction::ZoomPane => {}
             ShortcutAction::ZoomIn => self.adjust_font_size(1, cx),
             ShortcutAction::ZoomOut => self.adjust_font_size(-1, cx),
-            ShortcutAction::ZoomReset => {
-                let target = self
-                    .config
-                    .font_size
-                    .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
-                self.font_size = target;
-                self.ui_scale_percent = clamp_ui_scale(self.config.ui_scale_percent);
-                self.home_view
-                    .update(cx, |h, cx| h.set_font_size(target, cx));
-                self.terminal_view
-                    .update(cx, |t, cx| t.set_font_size(target, cx));
-                self.mark_session_dirty();
-            }
+            ShortcutAction::ZoomReset => self.reset_zoom(cx),
             ShortcutAction::View1 => self.select_tab(NavTabId::Home, window, cx),
             ShortcutAction::View2 => self.select_tab(NavTabId::Files, window, cx),
             ShortcutAction::View3 => self.select_tab(NavTabId::Git, window, cx),
