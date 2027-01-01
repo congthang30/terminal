@@ -82,6 +82,32 @@ impl InlineTextField {
             cx.stop_propagation();
             return;
         }
+        if ks.modifiers.control && ks.key.eq_ignore_ascii_case("c") {
+            if !self.value.is_empty() {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.value.clone()));
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if ks.modifiers.control && ks.key.eq_ignore_ascii_case("u") {
+            self.clear(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if ks.modifiers.control && ks.key == "backspace" {
+            let trimmed_len = self.value.trim_end().len();
+            let cut = self.value[..trimmed_len]
+                .rfind(char::is_whitespace)
+                .map(|idx| idx + 1)
+                .unwrap_or(0);
+            self.value.truncate(cut);
+            if let Some(cb) = &self.on_change {
+                cb(self.value.clone());
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         match ks.key.as_str() {
             "enter" => {
                 if let Some(cb) = &self.on_submit {
@@ -98,8 +124,10 @@ impl InlineTextField {
                 cx.notify();
             }
             "escape" => {
-                self.clear(cx);
-                cx.stop_propagation();
+                if !self.value.is_empty() {
+                    self.clear(cx);
+                    cx.stop_propagation();
+                }
             }
             _ => {
                 if !ks.modifiers.control
@@ -146,10 +174,10 @@ impl Render for InlineTextField {
             .px(px(SPACE_MD))
             .py(px(SPACE_XS))
             .rounded(px(RADIUS_CONTROL))
-            .bg(self.theme.bg_overlay)
+            .bg(self.theme.bg_input)
             .border_1()
             .border_color(if is_focused {
-                self.theme.border_focused
+                self.theme.border_focus_ring
             } else {
                 self.theme.border_subtle
             })

@@ -42,6 +42,7 @@ pub mod menu_shortcuts;
 pub mod menu_view;
 pub mod ports_render;
 pub mod ports_view;
+pub mod primitives;
 pub mod review_diff;
 pub mod review_render;
 pub mod review_view;

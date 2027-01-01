@@ -1,6 +1,7 @@
 use ct_terminal_view::TerminalPalette;
 use gpui::{BoxShadow, Hsla, point, px, rgb, rgba};
 
+use crate::theme_contrast::{blend_hex, ensure_min_contrast, is_light_surface};
 use crate::theme_presets::{DEFAULT_THEME_ID, ThemePresetSpec, find_theme_preset};
 
 pub const FONT_MONO: &str = "JetBrains Mono";
@@ -10,10 +11,11 @@ pub const MIN_WINDOW_WIDTH: f32 = 1100.0;
 pub const MIN_WINDOW_HEIGHT: f32 = 650.0;
 
 pub const RADIUS_WINDOW: f32 = 14.0;
-pub const RADIUS_PANEL: f32 = 12.0;
-pub const RADIUS_STATUSBAR: f32 = 10.0;
-pub const RADIUS_AVATAR: f32 = 10.0;
+pub const RADIUS_PANEL: f32 = 10.0;
+pub const RADIUS_STATUSBAR: f32 = 8.0;
+pub const RADIUS_AVATAR: f32 = 8.0;
 pub const RADIUS_CONTROL: f32 = 6.0;
+pub const RADIUS_SM: f32 = 4.0;
 
 pub const TOPBAR_HEIGHT: f32 = 85.0;
 pub const PANE_HEADER_HEIGHT: f32 = 35.0;
@@ -75,16 +77,20 @@ pub struct ThemeTokens {
     pub bg_window: Hsla,
     pub bg_pane_header: Hsla,
     pub bg_overlay: Hsla,
+    pub bg_input: Hsla,
     pub bg_backdrop: Hsla,
     pub bg_hover: Hsla,
     pub bg_active_surface: Hsla,
     pub bg_danger_surface: Hsla,
+    pub bg_success_surface: Hsla,
     pub bg_diff_add: Hsla,
     pub bg_diff_del: Hsla,
     pub accent_cyan: Hsla,
     pub accent_cyan_bright: Hsla,
     pub border_cyan: Hsla,
     pub border_focused: Hsla,
+    pub border_focus_ring: Hsla,
+    pub border_danger: Hsla,
     pub border_unfocused: Hsla,
     pub border_subtle: Hsla,
     pub border_window_outer: Hsla,
@@ -134,45 +140,66 @@ impl ThemeTokens {
         for (slot, &hex) in ansi.iter_mut().zip(p.ansi.iter()) {
             *slot = rgb(hex).into();
         }
-        // WHY: neutral white UI chrome derived from text_primary avoids cyan/blue eye strain across all themes.
+        let is_light = is_light_surface(p.bg_window);
+        let text_primary_hex = ensure_min_contrast(p.text_primary, p.bg_window, p.bg_overlay, 7.0);
+        let text_muted_hex = ensure_min_contrast(p.text_muted, p.bg_window, p.bg_overlay, 4.8);
+        let text_dim_hex = ensure_min_contrast(p.text_dim, p.bg_window, p.bg_overlay, 4.5);
+        let status_ready_hex = ensure_min_contrast(p.ansi[2], p.bg_window, p.bg_overlay, 4.5);
+        let status_busy_hex = ensure_min_contrast(p.ansi[3], p.bg_window, p.bg_overlay, 4.5);
+        let status_error_hex = ensure_min_contrast(p.ansi[1], p.bg_window, p.bg_overlay, 4.5);
+        let focus_ring_hex = ensure_min_contrast(p.accent_bright, p.bg_window, p.bg_overlay, 3.5);
+        let bg_input_hex = blend_hex(p.bg_window, p.bg_overlay, 0.55);
+        // WHY: neutral chrome derived from text_primary avoids eye strain while keeping ANSI 16 colors untouched.
         Self {
             bg_window: rgb(p.bg_window).into(),
             bg_pane_header: rgb(p.bg_header).into(),
             bg_overlay: rgb(p.bg_overlay).into(),
-            bg_backdrop: rgba(0x04060ab8).into(),
-            bg_hover: with_alpha(p.text_primary, 0.08),
-            bg_active_surface: with_alpha(p.text_primary, 0.14),
-            bg_danger_surface: with_alpha(p.ansi[1], 0.18),
+            bg_input: rgb(bg_input_hex).into(),
+            bg_backdrop: if is_light {
+                rgba(0x0b101866).into()
+            } else {
+                rgba(0x04060ab8).into()
+            },
+            bg_hover: with_alpha(text_primary_hex, 0.08),
+            bg_active_surface: with_alpha(text_primary_hex, 0.14),
+            bg_danger_surface: with_alpha(status_error_hex, 0.16),
+            bg_success_surface: with_alpha(status_ready_hex, 0.14),
             bg_diff_add: with_alpha(p.ansi[2], 0.14),
             bg_diff_del: with_alpha(p.ansi[1], 0.14),
-            accent_cyan: rgb(p.text_primary).into(),
-            accent_cyan_bright: rgb(p.text_primary).into(),
-            border_cyan: with_alpha(p.text_primary, 0.24),
-            border_focused: with_alpha(p.text_primary, 0.45),
-            border_unfocused: with_alpha(p.text_primary, 0.14),
-            border_subtle: with_alpha(p.text_primary, 0.16),
-            border_window_outer: with_alpha(p.text_primary, 0.26),
-            text_primary: rgb(p.text_primary).into(),
-            text_muted: rgb(p.text_muted).into(),
-            text_dim: rgb(p.text_dim).into(),
-            status_ready: rgb(p.ansi[2]).into(),
-            status_busy: rgb(p.ansi[3]).into(),
-            status_error: rgb(p.ansi[1]).into(),
-            diff_add_text: rgb(p.ansi[2]).into(),
-            diff_del_text: rgb(p.ansi[1]).into(),
+            accent_cyan: rgb(text_primary_hex).into(),
+            accent_cyan_bright: rgb(text_primary_hex).into(),
+            border_cyan: with_alpha(text_primary_hex, 0.24),
+            border_focused: with_alpha(text_primary_hex, 0.45),
+            border_focus_ring: with_alpha(focus_ring_hex, 0.85),
+            border_danger: with_alpha(status_error_hex, 0.55),
+            border_unfocused: with_alpha(text_primary_hex, 0.14),
+            border_subtle: with_alpha(text_primary_hex, 0.16),
+            border_window_outer: with_alpha(text_primary_hex, 0.26),
+            text_primary: rgb(text_primary_hex).into(),
+            text_muted: rgb(text_muted_hex).into(),
+            text_dim: rgb(text_dim_hex).into(),
+            status_ready: rgb(status_ready_hex).into(),
+            status_busy: rgb(status_busy_hex).into(),
+            status_error: rgb(status_error_hex).into(),
+            diff_add_text: rgb(status_ready_hex).into(),
+            diff_del_text: rgb(status_error_hex).into(),
             syn_keyword: rgb(p.ansi[5]).into(),
             syn_type: rgb(p.ansi[6]).into(),
             syn_string: rgb(p.ansi[2]).into(),
             syn_number: rgb(p.ansi[3]).into(),
-            syn_comment: rgb(p.text_dim).into(),
+            syn_comment: rgb(text_dim_hex).into(),
             syn_function: rgb(p.ansi[4]).into(),
             syn_property: rgb(p.accent_bright).into(),
             syn_tag: rgb(p.ansi[1]).into(),
-            glow_focused_color: with_alpha(p.text_primary, 0.08),
-            glow_ready_color: with_alpha(p.ansi[2], 0.45),
-            glow_busy_color: with_alpha(p.ansi[3], 0.55),
-            glow_error_color: with_alpha(p.ansi[1], 0.55),
-            shadow_popover_color: rgba(0x0000008c).into(),
+            glow_focused_color: with_alpha(text_primary_hex, 0.08),
+            glow_ready_color: with_alpha(status_ready_hex, 0.45),
+            glow_busy_color: with_alpha(status_busy_hex, 0.55),
+            glow_error_color: with_alpha(status_error_hex, 0.55),
+            shadow_popover_color: if is_light {
+                rgba(0x00000038).into()
+            } else {
+                rgba(0x0000008c).into()
+            },
             ansi,
         }
     }

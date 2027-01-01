@@ -3,20 +3,18 @@ use std::time::Duration;
 use ct_core::views::docker::{
     ContainerAction, DockerContainer, fetch_container_logs, list_containers, run_container_action,
 };
-use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
+use gpui::{Context, Entity, Window, div, prelude::*, px};
 
-use crate::theme::{
-    FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SEARCH_INPUT_WIDTH, SPACE_MD, SPACE_SM,
-    ThemeTokens,
-};
-use crate::views::docker_render::{docker_filter_btn, render_docker_table, render_logs_drawer};
+use crate::theme::{FONT_SIZE_SMALL, RADIUS_PANEL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens};
+use crate::views::docker_render::{matches_container, render_docker_table, render_docker_toolbar};
+use crate::views::primitives::{ButtonTone, ui_button};
 use crate::views::text_field::InlineTextField;
 
 const REFRESH_SECS: u64 = 3;
 const LOG_TAIL_LINES: u32 = 150;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DockerFilter {
+pub(crate) enum DockerFilter {
     Running,
     All,
     Stopped,
@@ -24,11 +22,12 @@ enum DockerFilter {
 
 pub struct DockerView {
     entries: Vec<DockerContainer>,
-    filter: DockerFilter,
+    pub(crate) filter: DockerFilter,
+    daemon_error: Option<String>,
     status_note: String,
     pub(crate) active_logs: Option<(String, String, String)>,
     is_visible: bool,
-    search_input: Entity<InlineTextField>,
+    pub(crate) search_input: Entity<InlineTextField>,
     theme: ThemeTokens,
 }
 
@@ -64,6 +63,7 @@ impl DockerView {
         Self {
             entries: Vec::new(),
             filter: DockerFilter::Running,
+            daemon_error: None,
             status_note: String::new(),
             active_logs: None,
             is_visible: false,
@@ -95,9 +95,14 @@ impl DockerView {
                 match res {
                     Ok(list) => {
                         v.entries = list;
+                        v.daemon_error = None;
                         v.status_note.clear();
                     }
-                    Err(e) => v.status_note = format!("Docker: {e}"),
+                    Err(e) => {
+                        v.entries.clear();
+                        v.daemon_error = Some(e.to_string());
+                        v.status_note.clear();
+                    }
                 }
                 cx.notify();
             }) {
@@ -160,25 +165,6 @@ impl DockerView {
         })
         .detach();
     }
-
-    fn matches(&self, c: &DockerContainer, query: &str) -> bool {
-        let state_ok = match self.filter {
-            DockerFilter::Running => c.state == "running",
-            DockerFilter::Stopped => c.state != "running",
-            DockerFilter::All => true,
-        };
-        if !state_ok || query.is_empty() {
-            return state_ok;
-        }
-        let hay = format!(
-            "{} {} {} {}",
-            c.name,
-            c.image,
-            c.ports,
-            c.project.as_deref().unwrap_or("")
-        );
-        hay.to_ascii_lowercase().contains(query)
-    }
 }
 
 impl Render for DockerView {
@@ -194,77 +180,23 @@ impl Render for DockerView {
         let filtered: Vec<DockerContainer> = self
             .entries
             .iter()
-            .filter(|e| self.matches(e, &query))
+            .filter(|e| matches_container(self.filter, e, &query))
             .cloned()
             .collect();
-        let total_label = format!("{running} running / {} total", self.entries.len());
+        let total_label = if self.daemon_error.is_some() {
+            "Daemon unavailable".to_string()
+        } else {
+            format!("{running} running / {} total", self.entries.len())
+        };
 
-        let toolbar = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(SPACE_MD))
-            .py(px(SPACE_SM))
-            .border_b_1()
-            .border_color(theme.border_subtle)
-            .bg(theme.bg_pane_header)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACE_MD))
-                    .child(
-                        div()
-                            .text_size(px(FONT_SIZE_STATUS))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.accent_cyan)
-                            .child("Docker Containers"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(FONT_SIZE_SMALL))
-                            .text_color(theme.text_muted)
-                            .child(total_label),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(FONT_SIZE_SMALL))
-                            .text_color(theme.text_dim)
-                            .child(self.status_note.clone()),
-                    ),
-            )
-            .child({
-                let mut controls = div().flex().items_center().gap(px(SPACE_SM));
-                for (id, label, target) in [
-                    ("dk-run", "Running", DockerFilter::Running),
-                    ("dk-all", "All", DockerFilter::All),
-                    ("dk-stop", "Stopped", DockerFilter::Stopped),
-                ] {
-                    controls = controls.child(docker_filter_btn(
-                        id,
-                        label,
-                        self.filter == target,
-                        theme,
-                        cx.listener(move |t, _, _, cx| {
-                            t.filter = target;
-                            cx.notify();
-                        }),
-                    ));
-                }
-                controls
-                    .child(
-                        div()
-                            .w(px(SEARCH_INPUT_WIDTH))
-                            .child(self.search_input.clone()),
-                    )
-                    .child(docker_filter_btn(
-                        "dk-ref",
-                        "Refresh",
-                        false,
-                        theme,
-                        cx.listener(|t, _, _, cx| t.refresh(cx)),
-                    ))
-            });
+        let toolbar = render_docker_toolbar(
+            self.filter,
+            &total_label,
+            &self.status_note,
+            self.search_input.clone(),
+            theme,
+            cx,
+        );
 
         let mut root = div()
             .flex()
@@ -279,11 +211,86 @@ impl Render for DockerView {
             .bg(theme.bg_window)
             .overflow_hidden()
             .child(toolbar)
-            .child(render_docker_table(filtered, theme, cx));
+            .child(render_docker_table(
+                filtered,
+                self.daemon_error.as_deref(),
+                theme,
+                cx,
+            ));
 
         if let Some((cid, cname, logs)) = self.active_logs.clone() {
-            root = root.child(render_logs_drawer(cid, cname, logs, theme, cx));
+            root = root.child(self.render_logs_drawer(cid, cname, logs, cx));
         }
         root
+    }
+}
+
+impl DockerView {
+    fn render_logs_drawer(
+        &self,
+        cid: String,
+        cname: String,
+        logs: String,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = &self.theme;
+        let title = format!("Logs · {cname}");
+        let btns = div()
+            .flex()
+            .gap(px(SPACE_XS))
+            .child(ui_button(
+                "dk-log-ref",
+                "Refresh",
+                ButtonTone::Secondary,
+                true,
+                theme,
+                cx.listener(move |t, _, _, cx| t.load_logs(cid.clone(), cname.clone(), cx)),
+            ))
+            .child(ui_button(
+                "dk-log-close",
+                "Close",
+                ButtonTone::Ghost,
+                true,
+                theme,
+                cx.listener(|t, _, _, cx| {
+                    t.active_logs = None;
+                    cx.notify();
+                }),
+            ));
+        div()
+            .flex()
+            .flex_col()
+            .h(px(220.0))
+            .border_t_1()
+            .border_color(theme.border_cyan)
+            .bg(theme.bg_overlay)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(SPACE_MD))
+                    .py(px(SPACE_XS))
+                    .border_b_1()
+                    .border_color(theme.border_subtle)
+                    .child(
+                        div()
+                            .text_size(px(FONT_SIZE_SMALL))
+                            .text_color(theme.accent_cyan)
+                            .child(title),
+                    )
+                    .child(btns),
+            )
+            .child(
+                div()
+                    .id("dk-logs-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p(px(SPACE_SM))
+                    .text_size(px(FONT_SIZE_SMALL))
+                    .text_color(theme.text_muted)
+                    .child(logs),
+            )
     }
 }

@@ -16,6 +16,7 @@ mod pane_tile;
 mod popovers;
 mod statusbar;
 mod theme;
+mod theme_contrast;
 mod theme_presets;
 mod theme_presets_classic;
 mod theme_presets_modern;
