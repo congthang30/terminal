@@ -160,7 +160,18 @@ pub fn render_command_palette(
                 .shadow(theme.popover_shadow())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(app.palette_query.clone())
-                .child(list)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .pb(px(SPACE_XS))
+                        .border_b_1()
+                        .border_color(theme.border_subtle)
+                        .overflow_hidden()
+                        .child(list),
+                )
                 .child(
                     div()
                         .flex()

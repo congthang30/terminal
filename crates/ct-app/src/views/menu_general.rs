@@ -67,15 +67,13 @@ fn render_avatar_card(
         .flex()
         .flex_col()
         .gap(px(SPACE_SM))
-        .p(px(SPACE_MD))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
+        .pb(px(SPACE_MD))
+        .border_b_1()
         .border_color(if avatar_missing {
             theme.status_error
         } else {
             theme.border_subtle
         })
-        .bg(theme.bg_pane_header)
         .child(section_label(
             "Avatar Image Path (optional, supports ~/…)",
             theme,
@@ -108,11 +106,9 @@ fn render_font_size_card(
         .flex()
         .items_center()
         .justify_between()
-        .p(px(SPACE_MD))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
+        .pb(px(SPACE_MD))
+        .border_b_1()
         .border_color(theme.border_subtle)
-        .bg(theme.bg_pane_header)
         .child(
             div()
                 .flex()
