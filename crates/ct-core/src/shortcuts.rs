@@ -5,7 +5,7 @@ mod edit;
 
 pub use edit::{
     ShortcutBindingSpec, canonical_combo, find_shortcut_conflicts, set_shortcut_by_key,
-    shortcut_entries,
+    shortcut_entries, unbind_conflicting_omitted_defaults,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

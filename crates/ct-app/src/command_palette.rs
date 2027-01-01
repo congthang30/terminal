@@ -1,32 +1,13 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
-use ct_core::config_types::ShortcutsConfig;
-use ct_core::layout::LayoutPreset;
-use gpui::{Context, Entity, Focusable, Window, prelude::*};
+use ct_core::{config_types::ShortcutsConfig, layout::LayoutPreset};
+use gpui::{Context, Focusable, Window};
 
-use crate::app::CtTerminalApp;
-use crate::nav::{NAV_TABS, NavTabId};
-use crate::theme::{ThemeTokens, can_toggle_rail_for_viewport};
-use crate::views::text_field::InlineTextField;
-
-pub(crate) fn build_palette_query(
-    selected: &Arc<AtomicUsize>,
-    theme: &ThemeTokens,
-    cx: &mut Context<CtTerminalApp>,
-) -> Entity<InlineTextField> {
-    let sel = Arc::clone(selected);
-    cx.new(|cx| {
-        InlineTextField::new(
-            "command-palette-input",
-            "Type a command or route…",
-            theme.clone(),
-            Some(Arc::new(move |_| sel.store(0, Ordering::Release))),
-            None,
-            cx,
-        )
-    })
-}
+use crate::{
+    app::CtTerminalApp,
+    nav::{NAV_TABS, NavTabId},
+    theme::can_toggle_rail_for_viewport,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteCommand {

@@ -6,7 +6,7 @@ use serde::Serialize;
 
 pub use crate::config_types::{AppConfig, SessionState, WorkspaceProfileConfig};
 use crate::error::AppError;
-use crate::shortcuts::find_shortcut_conflicts;
+use crate::shortcuts::{find_shortcut_conflicts, unbind_conflicting_omitted_defaults};
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
 const CONFIG_FILE_NAME: &str = "config.toml";
@@ -116,8 +116,9 @@ pub(crate) fn load_or_create_config_in(dir: &Path) -> Result<AppConfig, AppError
     }
     let raw = fs::read_to_string(&path)
         .map_err(|err| AppError::Config(format!("failed to read {}: {err}", path.display())))?;
-    let config: AppConfig = toml::from_str(&raw)
+    let mut config: AppConfig = toml::from_str(&raw)
         .map_err(|err| AppError::Config(format!("invalid TOML in {}: {err}", path.display())))?;
+    unbind_conflicting_omitted_defaults(&raw, &mut config.shortcuts);
     validate_config(&config)?;
     Ok(config)
 }

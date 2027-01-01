@@ -150,11 +150,28 @@ impl CtTerminalApp {
         (level, active_bg + self.cached_busy_panes(cx))
     }
 
-    pub fn apply_theme(&mut self, theme_id: &str, cx: &mut Context<Self>) {
-        let preset = find_theme_preset(theme_id);
+    pub(crate) fn sync_shared_views_theme(&mut self, cx: &mut Context<Self>) {
+        let preset = find_theme_preset(&self.theme_id);
         let next = ThemeTokens::from_preset(preset);
         self.theme_id = preset.id.to_string();
         self.theme = next.clone();
+        self.config.theme = self.theme_id.clone();
+        let id = self.theme_id.clone();
+        self.docker_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.ports_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.agents_view
+            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
+        self.menu_view
+            .update(cx, |v, cx| v.set_theme(id, next.clone(), cx));
+        self.palette_query.update(cx, |f, cx| f.set_theme(next, cx));
+    }
+
+    pub fn apply_theme(&mut self, theme_id: &str, cx: &mut Context<Self>) {
+        self.theme_id = theme_id.to_string();
+        self.sync_shared_views_theme(cx);
+        let next = self.theme.clone();
         self.home_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.terminal_view
@@ -165,17 +182,7 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.tasks_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.docker_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.ports_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.review_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.agents_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.menu_view
-            .update(cx, |v, cx| v.set_theme(self.theme_id.clone(), next, cx));
-        self.config.theme = self.theme_id.clone();
+        self.review_view.update(cx, |v, cx| v.set_theme(next, cx));
         self.mark_session_dirty();
         cx.notify();
     }

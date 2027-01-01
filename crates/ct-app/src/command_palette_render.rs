@@ -1,14 +1,41 @@
-use std::sync::atomic::Ordering;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 
 use crate::theme::ui_px as px;
-use gpui::{Context, FontWeight, MouseButton, SharedString, Window, div, prelude::*};
+use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, Window, div, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::command_palette::filter_palette_commands;
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, RADIUS_PANEL, SPACE_LG, SPACE_MD, SPACE_SM,
-    SPACE_XS,
+    SPACE_XS, ThemeTokens,
 };
+use crate::views::text_field::InlineTextField;
+
+pub(crate) fn build_palette_query(
+    selected: &Arc<AtomicUsize>,
+    scroll_reset: &Arc<AtomicBool>,
+    theme: &ThemeTokens,
+    cx: &mut Context<CtTerminalApp>,
+) -> Entity<InlineTextField> {
+    let sel = Arc::clone(selected);
+    let reset = Arc::clone(scroll_reset);
+    cx.new(|cx| {
+        InlineTextField::new(
+            "command-palette-input",
+            "Type a command or route…",
+            theme.clone(),
+            Some(Arc::new(move |_| {
+                sel.store(0, Ordering::Release);
+                reset.store(true, Ordering::Release);
+            })),
+            None,
+            cx,
+        )
+    })
+}
 
 impl CtTerminalApp {
     pub(crate) fn handle_palette_key(
@@ -63,6 +90,9 @@ pub fn render_command_palette(
     cx: &mut Context<CtTerminalApp>,
 ) -> impl IntoElement {
     let theme = &app.theme;
+    if app.palette_scroll_reset.swap(false, Ordering::AcqRel) {
+        app.palette_scroll.scroll_to_item(0);
+    }
     let query = app.palette_query.read(cx).value().to_string();
     let items = filter_palette_commands(&query, can_toggle_rail, &app.config.shortcuts);
     let selected = app

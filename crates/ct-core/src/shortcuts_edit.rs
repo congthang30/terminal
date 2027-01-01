@@ -110,6 +110,30 @@ pub fn find_shortcut_conflicts(shortcuts: &ShortcutsConfig) -> Vec<(String, Stri
     conflicts
 }
 
+pub fn unbind_conflicting_omitted_defaults(raw_toml: &str, shortcuts: &mut ShortcutsConfig) {
+    let Ok(parsed) = raw_toml.parse::<toml::Table>() else {
+        return;
+    };
+    let tbl = parsed.get("shortcuts").and_then(toml::Value::as_table);
+    let omitted = |k: &str| !tbl.is_some_and(|t| t.contains_key(k));
+    for (key, label) in [
+        ("command_palette", "Command Palette"),
+        ("next_waiting_agent", "Next Waiting Agent"),
+    ] {
+        if omitted(key)
+            && find_shortcut_conflicts(shortcuts)
+                .iter()
+                .any(|(a, b, _)| a == label || b == label)
+        {
+            tracing::warn!(
+                key,
+                "default shortcut conflicts with existing user shortcut; unbinding"
+            );
+            set_shortcut_by_key(shortcuts, key, String::new());
+        }
+    }
+}
+
 fn spec(key: &'static str, label: &'static str, value: &str) -> ShortcutBindingSpec {
     ShortcutBindingSpec {
         key,

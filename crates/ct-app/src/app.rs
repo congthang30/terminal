@@ -8,7 +8,10 @@ use ct_core::{
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, atomic::AtomicUsize},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize},
+    },
     time::Duration,
 };
 
@@ -17,8 +20,7 @@ use crate::{
     app_nav::build_menu_view,
     app_workspaces::{WorkspaceRuntime, build_workspace_runtime},
     chrome::render_resize_strips,
-    command_palette::build_palette_query,
-    command_palette_render::render_command_palette,
+    command_palette_render::{build_palette_query, render_command_palette},
     home_view::HomeView,
     nav::{ActivePopover, NavTabId},
     popovers::render_active_popover,
@@ -48,6 +50,7 @@ pub struct CtTerminalApp {
     pub sidebar_open: bool,
     pub palette_open: bool,
     pub palette_selected: Arc<AtomicUsize>,
+    pub palette_scroll_reset: Arc<AtomicBool>,
     pub palette_scroll: gpui::ScrollHandle,
     pub palette_query: Entity<InlineTextField>,
     pub theme_id: String,
@@ -108,7 +111,10 @@ impl CtTerminalApp {
         );
         let menu_view = build_menu_view(&config, &ws.theme_id, &theme, cx);
         let palette_selected = Arc::new(AtomicUsize::new(0));
-        let palette_query = build_palette_query(&palette_selected, &theme, cx);
+        let palette_scroll_reset = Arc::new(AtomicBool::new(false));
+        let palette_scroll = gpui::ScrollHandle::new();
+        let palette_query =
+            build_palette_query(&palette_selected, &palette_scroll_reset, &theme, cx);
 
         if let Some(handle) = ws.home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
@@ -168,7 +174,8 @@ impl CtTerminalApp {
             sidebar_open: false,
             palette_open: false,
             palette_selected,
-            palette_scroll: gpui::ScrollHandle::new(),
+            palette_scroll_reset,
+            palette_scroll,
             palette_query,
             theme_id: ws.theme_id,
             theme,
@@ -196,24 +203,6 @@ impl CtTerminalApp {
             shared_runtime,
             cached_workspaces: HashMap::new(),
         }
-    }
-
-    pub(crate) fn sync_shared_views_theme(&mut self, cx: &mut Context<Self>) {
-        let preset = crate::theme_presets::find_theme_preset(&self.theme_id);
-        let next = ThemeTokens::from_preset(preset);
-        self.theme_id = preset.id.to_string();
-        self.theme = next.clone();
-        self.config.theme = self.theme_id.clone();
-        let id = self.theme_id.clone();
-        self.docker_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.ports_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.agents_view
-            .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.menu_view
-            .update(cx, |v, cx| v.set_theme(id, next.clone(), cx));
-        self.palette_query.update(cx, |f, cx| f.set_theme(next, cx));
     }
 }
 

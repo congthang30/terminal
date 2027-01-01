@@ -1,17 +1,19 @@
-use ct_core::shared_runtime::SharedStateRuntime;
 use std::sync::{Arc, Mutex};
 
-use ct_core::config_types::{SavedReviewState, WorkspaceProfileConfig};
-use ct_core::pty::PaneId;
-use ct_core::views::agents_monitor::{PaneProbeInput, PaneSurface, inspect_agent_panes};
+use ct_core::{
+    config_types::{SavedReviewState, WorkspaceProfileConfig},
+    pty::PaneId,
+    shared_runtime::SharedStateRuntime,
+    views::agents_monitor::{PaneProbeInput, PaneSurface, inspect_agent_panes},
+};
 use gpui::{Context, Entity, Window, prelude::*};
 
-use crate::app::CtTerminalApp;
-use crate::nav::NavTabId;
-use crate::theme::ThemeTokens;
-use crate::views::agents_view::AgentsView;
-use crate::views::review_view::ReviewView;
-use crate::views::tasks_view::TasksView;
+use crate::{
+    app::CtTerminalApp,
+    nav::NavTabId,
+    theme::ThemeTokens,
+    views::{agents_view::AgentsView, review_view::ReviewView, tasks_view::TasksView},
+};
 
 pub(crate) fn dirty_callback(
     session_dirty: &Arc<Mutex<bool>>,
