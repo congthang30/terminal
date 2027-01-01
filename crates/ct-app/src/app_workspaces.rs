@@ -180,8 +180,29 @@ impl CtTerminalApp {
             }
             WorkspaceSwitchDecision::LoadFresh(outgoing_key) => {
                 self.save_session_now(cx);
-                let target = load_workspace_session(&self.config, &workspace)
-                    .unwrap_or_else(|_| SessionState::for_workspace(&self.config, &workspace));
+                let target = match load_workspace_session(&self.config, &workspace) {
+                    Ok(sess) => sess,
+                    Err(err) => {
+                        tracing::error!(
+                            workspace = %workspace.name,
+                            error = %err,
+                            "failed to load workspace session; entering recovery mode"
+                        );
+                        self.session_recovery_workspaces
+                            .insert(workspace_session_slug(
+                                &workspace.name,
+                                &workspace.root_path,
+                            ));
+                        self.transient_notice = Some((
+                            format!(
+                                "Session recovery for '{}' (autosave paused): {err}",
+                                workspace.name
+                            ),
+                            std::time::Instant::now() + std::time::Duration::from_secs(6),
+                        ));
+                        SessionState::for_workspace(&self.config, &workspace)
+                    }
+                };
                 let (fresh, _) = build_workspace_runtime(
                     &self.config,
                     target,

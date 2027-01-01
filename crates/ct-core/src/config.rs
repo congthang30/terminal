@@ -14,12 +14,12 @@ use crate::shortcuts::{find_shortcut_conflicts, unbind_conflicting_omitted_defau
 #[path = "config_session.rs"]
 mod session;
 
-#[cfg(test)]
-pub(crate) use session::save_session_in;
 pub(crate) use session::{
     load_or_create_session_in, load_workspace_session_in, save_session_guarded_in,
-    workspace_session_path,
+    save_workspace_session_guarded_in,
 };
+#[cfg(test)]
+pub(crate) use session::{save_session_in, workspace_session_path};
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
 const CONFIG_FILE_NAME: &str = "config.toml";
@@ -102,10 +102,15 @@ pub fn save_session_guarded(session: &SessionState, in_recovery: bool) -> Result
 }
 
 pub fn save_workspace_session_only(session: &SessionState) -> Result<(), AppError> {
-    validate_session(session)?;
+    save_workspace_session_guarded(session, false)
+}
+
+pub fn save_workspace_session_guarded(
+    session: &SessionState,
+    in_recovery: bool,
+) -> Result<(), AppError> {
     let dir = resolve_config_dir()?;
-    let ws_path = workspace_session_path(&dir, &session.active_workspace, &session.workspace_root);
-    write_toml_atomic(&ws_path, session)
+    save_workspace_session_guarded_in(&dir, session, in_recovery)
 }
 
 pub fn resolve_avatar_path(raw: Option<&str>) -> Option<PathBuf> {

@@ -1,5 +1,7 @@
 pub(crate) use crate::app_lifecycle::build_session_state;
-use ct_core::config::{save_session_guarded, save_workspace_session_only, workspace_session_slug};
+use ct_core::config::{
+    save_session_guarded, save_workspace_session_guarded, workspace_session_slug,
+};
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
@@ -71,19 +73,23 @@ impl CtTerminalApp {
         let Some(ws) = self.cached_workspaces.remove(&key) else {
             return;
         };
-        let session = build_session_state(
-            &ws.profile_name,
-            &ws.workspace_root,
-            ws.font_size,
-            &ws.theme_id,
-            &ws.home_view,
-            &ws.terminal_view,
-            &ws.review_view,
-            ws.shared_context.clone(),
-            cx,
-        );
-        if let Err(err) = save_workspace_session_only(&session) {
-            tracing::warn!(error = %err, "failed to save unloaded workspace session");
+        let in_recovery =
+            self.is_workspace_in_session_recovery(&ws.profile_name, &ws.workspace_root);
+        if !in_recovery {
+            let session = build_session_state(
+                &ws.profile_name,
+                &ws.workspace_root,
+                ws.font_size,
+                &ws.theme_id,
+                &ws.home_view,
+                &ws.terminal_view,
+                &ws.review_view,
+                ws.shared_context.clone(),
+                cx,
+            );
+            if let Err(err) = save_workspace_session_guarded(&session, in_recovery) {
+                tracing::warn!(error = %err, "failed to save unloaded workspace session");
+            }
         }
         let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
         self.shared_runtime.unregister_workspace_panes(&prefix);
@@ -163,7 +169,9 @@ impl CtTerminalApp {
     }
 
     pub(crate) fn save_session_now(&self, cx: &gpui::App) {
-        if self.session_recovery_error.is_some() {
+        let in_recovery =
+            self.is_workspace_in_session_recovery(&self.profile_name, &self.workspace_root);
+        if in_recovery {
             return;
         }
         let session = build_session_state(
@@ -177,7 +185,7 @@ impl CtTerminalApp {
             Some(self.agents_view.read(cx).export_context_state(cx)),
             cx,
         );
-        if let Err(err) = save_session_guarded(&session, false) {
+        if let Err(err) = save_session_guarded(&session, in_recovery) {
             tracing::warn!(error = %err, "failed to save session");
         }
     }

@@ -52,14 +52,21 @@ pub(crate) fn load_or_create_session_in(
             if default_ws_path.exists() {
                 let existing = read_session_file(&default_ws_path)?;
                 let bak = unique_backup_path(dir, SESSION_FILE_NAME);
-                if let Err(err) = fs::copy(&legacy_path, &bak) {
-                    tracing::warn!(error = %err, "failed to back up corrupt session.toml");
-                }
-                if let Err(err) = write_toml_atomic(&legacy_path, &existing) {
-                    tracing::warn!(
-                        error = %err,
-                        "recovered workspace session but failed to refresh session.toml"
-                    );
+                match fs::copy(&legacy_path, &bak) {
+                    Ok(_) => {
+                        if let Err(err) = write_toml_atomic(&legacy_path, &existing) {
+                            tracing::warn!(
+                                error = %err,
+                                "recovered workspace session but failed to refresh session.toml"
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            "failed to back up corrupt session.toml; leaving original file untouched"
+                        );
+                    }
                 }
                 return Ok(existing);
             }
@@ -103,6 +110,22 @@ pub(crate) fn save_session_guarded_in(
         ));
     }
     save_session_in(dir, session)
+}
+
+pub(crate) fn save_workspace_session_guarded_in(
+    dir: &Path,
+    session: &SessionState,
+    in_recovery: bool,
+) -> Result<(), AppError> {
+    if in_recovery {
+        return Err(AppError::Validation(
+            "workspace session is in recovery mode; overwrite blocked to preserve existing file"
+                .to_string(),
+        ));
+    }
+    validate_session(session)?;
+    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
+    write_toml_atomic(&ws_path, session)
 }
 
 pub(crate) fn save_session_in(dir: &Path, session: &SessionState) -> Result<(), AppError> {

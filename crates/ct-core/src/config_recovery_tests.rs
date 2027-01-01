@@ -120,27 +120,11 @@ fn adding_workspace_while_on_b_preserves_workspace_a_and_b_sessions() {
         ..AppConfig::default()
     };
     let mut sess_a = SessionState::for_workspace(&cfg, &ws_a);
-    sess_a.panes.push(crate::config_types::SavedPaneState {
-        id: "pane-a".into(),
-        title: "Alpha Codex".into(),
-        icon: "terminal".into(),
-        watermark: "none".into(),
-        cwd: ws_a.root_path.clone(),
-        startup_cmd: None,
-        ratio: 100.0,
-    });
+    sess_a.panes.push(make_pane("pane-a", &ws_a.root_path));
     save_session_in(&dir, &sess_a).unwrap();
 
     let mut sess_b = SessionState::for_workspace(&cfg, &ws_b);
-    sess_b.panes.push(crate::config_types::SavedPaneState {
-        id: "pane-b".into(),
-        title: "Beta Agy".into(),
-        icon: "terminal".into(),
-        watermark: "none".into(),
-        cwd: ws_b.root_path.clone(),
-        startup_cmd: None,
-        ratio: 100.0,
-    });
+    sess_b.panes.push(make_pane("pane-b", &ws_b.root_path));
     save_session_in(&dir, &sess_b).unwrap();
 
     // Active runtime is B; adding C saves config (where default is still A) and saves B under B.
@@ -155,6 +139,18 @@ fn adding_workspace_while_on_b_preserves_workspace_a_and_b_sessions() {
     assert_eq!(restored_b.panes[0].id, "pane-b");
 
     fs::remove_dir_all(&dir).unwrap();
+}
+
+fn make_pane(id: &str, cwd: &str) -> crate::config_types::SavedPaneState {
+    crate::config_types::SavedPaneState {
+        id: id.into(),
+        title: id.into(),
+        icon: "terminal".into(),
+        watermark: "none".into(),
+        cwd: cwd.into(),
+        startup_cmd: None,
+        ratio: 100.0,
+    }
 }
 
 fn demo_cfg_and_session(
@@ -174,15 +170,7 @@ fn demo_cfg_and_session(
     let mut sess = SessionState::for_workspace(&cfg, &ws);
     sess.font_size = Some(font);
     sess.focused_pane_id = pane_id.to_string();
-    sess.panes.push(crate::config_types::SavedPaneState {
-        id: pane_id.into(),
-        title: "Demo Agent".into(),
-        icon: "terminal".into(),
-        watermark: "none".into(),
-        cwd: ws.root_path.clone(),
-        startup_cmd: None,
-        ratio: 100.0,
-    });
+    sess.panes.push(make_pane(pane_id, &ws.root_path));
     (cfg, ws, sess)
 }
 
@@ -257,5 +245,47 @@ fn unwritable_global_session_still_returns_valid_workspace_session() {
     let restored = load_or_create_session_in(&dir, &cfg).unwrap();
     assert_eq!(restored.font_size, Some(21));
     assert_eq!(restored.panes[0].id, "pane-keep");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn per_workspace_recovery_protects_corrupt_workspace_while_saving_healthy_workspaces() {
+    let dir = unique_temp_dir("per-ws-recovery");
+    let ws_a = WorkspaceProfileConfig {
+        name: "Alpha".to_string(),
+        root_path: "/tmp/alpha".to_string(),
+    };
+    let ws_b = WorkspaceProfileConfig {
+        name: "Beta".to_string(),
+        root_path: "/tmp/beta".to_string(),
+    };
+    let cfg = AppConfig {
+        profile_name: ws_a.name.clone(),
+        workspace_root: ws_a.root_path.clone(),
+        workspaces: vec![ws_a.clone(), ws_b.clone()],
+        ..AppConfig::default()
+    };
+    let path_a = workspace_session_path(&dir, &ws_a.name, &ws_a.root_path);
+    fs::create_dir_all(path_a.parent().unwrap()).unwrap();
+    let corrupt_a = "corrupt alpha = [";
+    fs::write(&path_a, corrupt_a).unwrap();
+
+    // Loading A fails -> A enters recovery mode; unload/autosave for A must be blocked.
+    assert!(load_workspace_session_in(&dir, &cfg, &ws_a).is_err());
+    let fallback_a = SessionState::for_workspace(&cfg, &ws_a);
+    assert!(save_workspace_session_guarded_in(&dir, &fallback_a, true).is_err());
+    assert!(save_session_guarded_in(&dir, &fallback_a, true).is_err());
+    assert_eq!(fs::read_to_string(&path_a).unwrap(), corrupt_a);
+
+    // Healthy workspace B still saves and reloads normally while A remains in recovery.
+    let mut sess_b = SessionState::for_workspace(&cfg, &ws_b);
+    sess_b.font_size = Some(19);
+    sess_b.panes.push(make_pane("pane-b", &ws_b.root_path));
+    save_workspace_session_guarded_in(&dir, &sess_b, false).unwrap();
+    let reloaded_b = load_workspace_session_in(&dir, &cfg, &ws_b).unwrap();
+    assert_eq!(reloaded_b.font_size, Some(19));
+    assert_eq!(reloaded_b.panes[0].id, "pane-b");
+    assert_eq!(fs::read_to_string(&path_a).unwrap(), corrupt_a);
+
     fs::remove_dir_all(&dir).unwrap();
 }

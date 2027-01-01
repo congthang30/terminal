@@ -7,7 +7,7 @@ use ct_core::{
 };
 use gpui::{Context, Entity, MouseButton, Window, div, prelude::*};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize},
@@ -74,7 +74,7 @@ pub struct CtTerminalApp {
     pub(crate) prior_palette_focus: Option<gpui::FocusHandle>,
     pub(crate) modal_confirm_focused: bool,
     pub(crate) config_recovery_error: Option<String>,
-    pub(crate) session_recovery_error: Option<String>,
+    pub(crate) session_recovery_workspaces: HashSet<String>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
@@ -119,6 +119,11 @@ impl CtTerminalApp {
             let msg = err.clone();
             menu_view.update(cx, |m, cx| m.set_config_load_warning(msg, cx));
         }
+        let session_recovery_workspaces = Self::initial_recovery_workspaces(
+            session_load_error.as_deref(),
+            &ws.profile_name,
+            &ws.workspace_root,
+        );
         let startup_notice = Self::startup_recovery_notice(
             config_load_error.as_deref(),
             session_load_error.as_deref(),
@@ -133,14 +138,7 @@ impl CtTerminalApp {
             handle.focus(window, cx);
         }
 
-        let mut sysstats_handle = SysStatsHandle::new();
-        let latest_stats = Arc::new(Mutex::new(sysstats_handle.snapshot()));
-        let stats_sink = Arc::clone(&latest_stats);
-        sysstats_handle.start_poller(move |snap| {
-            if let Ok(mut guard) = stats_sink.lock() {
-                *guard = snap;
-            }
-        });
+        let (sysstats_handle, latest_stats) = Self::start_sysstats();
         Self::start_background_timers(cx);
 
         let ui_scale_percent = clamp_ui_scale(config.ui_scale_percent);
@@ -181,7 +179,7 @@ impl CtTerminalApp {
             prior_palette_focus: None,
             modal_confirm_focused: false,
             config_recovery_error: config_load_error,
-            session_recovery_error: session_load_error,
+            session_recovery_workspaces,
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,

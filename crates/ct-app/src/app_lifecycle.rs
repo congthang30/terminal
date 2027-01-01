@@ -6,6 +6,33 @@ use crate::home_view::HomeView;
 use crate::views::{review_view::ReviewView, terminal_view::TerminalView};
 
 impl CtTerminalApp {
+    pub(crate) fn start_sysstats() -> (
+        ct_core::sysstats::SysStatsHandle,
+        std::sync::Arc<std::sync::Mutex<ct_core::sysstats::SysStatsSnapshot>>,
+    ) {
+        let mut handle = ct_core::sysstats::SysStatsHandle::new();
+        let latest = std::sync::Arc::new(std::sync::Mutex::new(handle.snapshot()));
+        let sink = std::sync::Arc::clone(&latest);
+        handle.start_poller(move |snap| {
+            if let Ok(mut guard) = sink.lock() {
+                *guard = snap;
+            }
+        });
+        (handle, latest)
+    }
+
+    pub(crate) fn initial_recovery_workspaces(
+        session_err: Option<&str>,
+        name: &str,
+        root: &str,
+    ) -> std::collections::HashSet<String> {
+        let mut set = std::collections::HashSet::new();
+        if session_err.is_some() {
+            set.insert(ct_core::config::workspace_session_slug(name, root));
+        }
+        set
+    }
+
     pub(crate) fn startup_recovery_notice(
         config_err: Option<&str>,
         session_err: Option<&str>,
@@ -23,11 +50,18 @@ impl CtTerminalApp {
             })
     }
 
+    pub(crate) fn is_workspace_in_session_recovery(&self, name: &str, root: &str) -> bool {
+        self.session_recovery_workspaces
+            .contains(&ct_core::config::workspace_session_slug(name, root))
+    }
+
     pub(crate) fn save_all_sessions_now(&self, cx: &App) {
-        if self.session_recovery_error.is_some() {
-            return;
-        }
         for w in self.cached_workspaces.values() {
+            let in_recovery =
+                self.is_workspace_in_session_recovery(&w.profile_name, &w.workspace_root);
+            if in_recovery {
+                continue;
+            }
             let s = build_session_state(
                 &w.profile_name,
                 &w.workspace_root,
@@ -39,7 +73,7 @@ impl CtTerminalApp {
                 w.shared_context.clone(),
                 cx,
             );
-            if let Err(e) = ct_core::config::save_workspace_session_only(&s) {
+            if let Err(e) = ct_core::config::save_workspace_session_guarded(&s, in_recovery) {
                 tracing::warn!(error = %e, "save cached failed");
             }
         }
