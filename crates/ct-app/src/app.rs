@@ -13,7 +13,7 @@ use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 use crate::app_agents::build_agents_view;
 use crate::app_nav::build_menu_view;
 use crate::app_workspaces::{WorkspaceRuntime, build_workspace_runtime};
-use crate::chrome::{render_close_confirm_modal, render_resize_strips};
+use crate::chrome::render_resize_strips;
 use crate::command_palette::build_palette_query;
 use crate::command_palette_render::render_command_palette;
 use crate::home_view::HomeView;
@@ -21,7 +21,10 @@ use crate::nav::{ActivePopover, NavTabId};
 use crate::popovers::render_active_popover;
 use crate::sidebar_rail::render_sidebar_rail;
 use crate::statusbar::{StatusbarProps, render_statusbar};
-use crate::theme::{FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X, ThemeTokens};
+use crate::theme::{
+    COMPACT_NAV_BREAKPOINT, FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X,
+    ThemeTokens,
+};
 use crate::topbar::render_topbar;
 use crate::views::agents_view::AgentsView;
 use crate::views::docker_view::DockerView;
@@ -65,6 +68,7 @@ pub struct CtTerminalApp {
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
     clock_hhmm: String,
     pub(crate) close_confirm_busy: Option<usize>,
+    pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
     pub(crate) shared_context_state: Option<SavedContextState>,
@@ -180,6 +184,7 @@ impl CtTerminalApp {
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
             close_confirm_busy: None,
+            transient_notice: None,
             pending_font_delta,
             session_dirty,
             shared_context_state: ws.shared_context,
@@ -210,12 +215,19 @@ impl CtTerminalApp {
 impl Render for CtTerminalApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport_width = f32::from(window.viewport_size().width);
+        let is_edge_to_edge = window.is_maximized() || window.is_fullscreen();
+        let can_toggle_rail = viewport_width >= COMPACT_NAV_BREAKPOINT;
         let (status_level, bg_busy) = self.compute_status(cx);
         let stats = self
             .latest_stats
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| self.sysstats_handle.snapshot());
+        let active_notice = self
+            .transient_notice
+            .as_ref()
+            .filter(|(_, ts)| ts.elapsed() < Duration::from_secs(4))
+            .map(|(msg, _)| msg.as_str());
 
         let mut body_row = div()
             .flex()
@@ -224,7 +236,7 @@ impl Render for CtTerminalApp {
             .min_w_0()
             .min_h_0()
             .overflow_hidden();
-        if self.sidebar_open && viewport_width >= 1220.0 {
+        if self.sidebar_open && can_toggle_rail {
             body_row = body_row.child(render_sidebar_rail(self, cx));
         }
         body_row = body_row.child(self.render_workspace_content());
@@ -237,9 +249,10 @@ impl Render for CtTerminalApp {
             .size_full()
             .font_family(FONT_MONO)
             .bg(self.theme.bg_window)
-            .rounded(px(RADIUS_WINDOW))
-            .border_1()
-            .border_color(self.theme.border_window_outer)
+            .rounded(px(if is_edge_to_edge { 0.0 } else { RADIUS_WINDOW }))
+            .when(!is_edge_to_edge, |el| {
+                el.border_1().border_color(self.theme.border_window_outer)
+            })
             .px(px(SPACE_INSET_X))
             .pb(px(MARGIN_BOTTOM_WINDOW))
             .overflow_hidden()
@@ -259,34 +272,25 @@ impl Render for CtTerminalApp {
                 level: status_level,
                 background_busy_count: bg_busy,
                 workspace_root: &self.workspace_root,
+                notice: active_notice,
                 stats: &stats,
                 clock_hhmm: &self.clock_hhmm,
                 viewport_width,
                 theme: &self.theme,
             }))
-            .child(render_resize_strips());
+            .when(!is_edge_to_edge, |el| el.child(render_resize_strips()));
 
         if let Some(popover) = render_active_popover(self, cx) {
             frame = frame.child(popover);
         }
         if self.palette_open {
-            frame = frame.child(render_command_palette(self, cx));
+            frame = frame.child(render_command_palette(self, can_toggle_rail, cx));
         }
         if let Some(busy_count) = self.close_confirm_busy {
-            let entity = cx.entity();
-            let entity_confirm = entity.clone();
-            frame = frame.child(render_close_confirm_modal(
+            frame = frame.child(crate::chrome::render_app_close_modal(
                 busy_count,
                 &self.theme,
-                move |_, cx| {
-                    entity.update(cx, |app, cx| {
-                        app.close_confirm_busy = None;
-                        cx.notify();
-                    });
-                },
-                move |window, cx| {
-                    entity_confirm.update(cx, |app, cx| app.force_quit(window, cx));
-                },
+                cx,
             ));
         }
         frame

@@ -20,7 +20,7 @@ impl CtTerminalApp {
             self.terminal_view
                 .update(cx, |t, cx| t.set_layout_preset(preset, window, cx));
         } else {
-            self.active_tab = NavTabId::Home;
+            self.select_tab(NavTabId::Home, window, cx);
             self.home_view
                 .update(cx, |home, cx| home.set_layout_preset(preset, window, cx));
         }

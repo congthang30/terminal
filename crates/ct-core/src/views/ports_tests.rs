@@ -45,9 +45,18 @@ fn verify_listening_port_owner_rejects_recycled_pid_or_changed_port() {
         pid: Some(4242),
         process_name: Some("node".to_string()),
         command_line: Some("node server.js".to_string()),
+        process_start_ticks: Some(123_456),
     }];
-    assert!(verify_listening_port_owner(&entries, 4242, 8080, "node").is_ok());
-    assert!(verify_listening_port_owner(&entries, 4242, 8080, "python").is_err());
-    assert!(verify_listening_port_owner(&entries, 4242, 9090, "node").is_err());
-    assert!(verify_listening_port_owner(&entries, 9999, 8080, "node").is_err());
+    assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", Some(123_456)).is_ok());
+    assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", Some(999_999)).is_err());
+    assert!(verify_listening_port_owner(&entries, 4242, 8080, "python", Some(123_456)).is_err());
+    assert!(verify_listening_port_owner(&entries, 4242, 9090, "node", Some(123_456)).is_err());
+    assert!(verify_listening_port_owner(&entries, 9999, 8080, "node", Some(123_456)).is_err());
+}
+
+#[test]
+fn parses_linux_proc_stat_start_ticks_even_with_parens_in_comm() {
+    let sample =
+        "4242 (node (v22)) S 1 4242 4242 0 -1 4194304 1 0 0 0 10 2 0 0 20 0 1 0 987654 0 0";
+    assert_eq!(parse_proc_stat_start_ticks(sample), Some(987_654));
 }

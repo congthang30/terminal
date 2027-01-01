@@ -17,7 +17,9 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         let query = self.palette_query.read(cx).value().to_string();
-        let items = filter_palette_commands(&query);
+        let can_rail =
+            f32::from(window.viewport_size().width) >= crate::theme::COMPACT_NAV_BREAKPOINT;
+        let items = filter_palette_commands(&query, can_rail);
         let max_idx = items.len().saturating_sub(1);
         let current = self.palette_selected.load(Ordering::Acquire).min(max_idx);
         self.palette_selected.store(current, Ordering::Release);
@@ -52,11 +54,12 @@ impl CtTerminalApp {
 
 pub fn render_command_palette(
     app: &CtTerminalApp,
+    can_toggle_rail: bool,
     cx: &mut Context<CtTerminalApp>,
 ) -> impl IntoElement {
     let theme = &app.theme;
     let query = app.palette_query.read(cx).value().to_string();
-    let items = filter_palette_commands(&query);
+    let items = filter_palette_commands(&query, can_toggle_rail);
     let selected = app
         .palette_selected
         .load(Ordering::Acquire)

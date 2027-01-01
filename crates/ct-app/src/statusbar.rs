@@ -31,6 +31,7 @@ pub struct StatusbarProps<'a> {
     pub level: AppStatusLevel,
     pub background_busy_count: usize,
     pub workspace_root: &'a str,
+    pub notice: Option<&'a str>,
     pub stats: &'a SysStatsSnapshot,
     pub clock_hhmm: &'a str,
     pub viewport_width: f32,
@@ -91,6 +92,14 @@ pub fn render_statusbar(props: StatusbarProps<'_>) -> impl IntoElement {
         &display_root,
         theme,
     ));
+    if let Some(notice) = props.notice {
+        left_group = left_group.child(status_divider(theme)).child(
+            div()
+                .text_color(theme.status_ready)
+                .whitespace_nowrap()
+                .child(notice.to_string()),
+        );
+    }
 
     let cpu_text = format!("{}%", props.stats.cpu_percent.round() as u32);
     let ram_text = format_ram_used(props.stats.ram_used_bytes);

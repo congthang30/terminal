@@ -47,7 +47,7 @@ pub struct PaletteItem {
     pub shortcut: &'static str,
 }
 
-pub fn all_palette_commands() -> Vec<PaletteItem> {
+pub fn all_palette_commands(can_toggle_rail: bool) -> Vec<PaletteItem> {
     let mut items: Vec<PaletteItem> = NAV_TABS
         .iter()
         .map(|t| PaletteItem {
@@ -68,13 +68,15 @@ pub fn all_palette_commands() -> Vec<PaletteItem> {
             },
         })
         .collect();
-    items.extend([
-        PaletteItem {
+    if can_toggle_rail {
+        items.push(PaletteItem {
             command: PaletteCommand::ToggleRail,
             label: "Toggle Workspace Rail".into(),
             category: "Workspace",
             shortcut: "",
-        },
+        });
+    }
+    items.extend([
         PaletteItem {
             command: PaletteCommand::OpenAgentLauncher,
             label: "Launch AI Agent / New Pane".into(),
@@ -133,9 +135,9 @@ pub fn all_palette_commands() -> Vec<PaletteItem> {
     items
 }
 
-pub fn filter_palette_commands(query: &str) -> Vec<PaletteItem> {
+pub fn filter_palette_commands(query: &str, can_toggle_rail: bool) -> Vec<PaletteItem> {
     let q = query.trim().to_ascii_lowercase();
-    let all = all_palette_commands();
+    let all = all_palette_commands(can_toggle_rail);
     if q.is_empty() {
         return all;
     }
@@ -183,7 +185,9 @@ impl CtTerminalApp {
         match cmd {
             PaletteCommand::SwitchTab(tab) => self.select_tab(tab, window, cx),
             PaletteCommand::ToggleRail => {
-                self.toggle_sidebar_rail(cx);
+                if f32::from(window.viewport_size().width) >= crate::theme::COMPACT_NAV_BREAKPOINT {
+                    self.toggle_sidebar_rail(cx);
+                }
                 self.restore_active_tab_focus(window, cx);
             }
             PaletteCommand::OpenAgentLauncher => self.handle_add_button(window, cx),
@@ -228,14 +232,24 @@ mod tests {
 
     #[test]
     fn filters_palette_commands_by_label_and_shortcut() {
-        assert!(all_palette_commands().len() >= 19);
-        let agents = filter_palette_commands("agents");
+        assert!(all_palette_commands(true).len() >= 19);
+        assert!(
+            all_palette_commands(true)
+                .iter()
+                .any(|i| i.command == PaletteCommand::ToggleRail)
+        );
+        assert!(
+            !all_palette_commands(false)
+                .iter()
+                .any(|i| i.command == PaletteCommand::ToggleRail)
+        );
+        let agents = filter_palette_commands("agents", true);
         assert!(
             agents
                 .iter()
                 .any(|i| i.command == PaletteCommand::SwitchTab(NavTabId::Agents))
         );
-        let alt0 = filter_palette_commands("alt+0");
+        let alt0 = filter_palette_commands("alt+0", false);
         assert_eq!(alt0.len(), 1);
         assert_eq!(alt0[0].command, PaletteCommand::SwitchTab(NavTabId::Menu));
     }

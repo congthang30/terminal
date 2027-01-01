@@ -111,8 +111,19 @@ impl TerminalPaneView {
         self.session.selected_text()
     }
 
-    pub fn write_text_without_enter(&mut self, text: &str) {
-        self.paste_text(text);
+    pub fn write_text_without_enter(&mut self, text: &str) -> Result<(), String> {
+        if text.is_empty() {
+            return Err("Command is empty.".to_string());
+        }
+        if self.session.is_exited() {
+            return Err("Target terminal has exited. Restart it before pasting.".to_string());
+        }
+        let bytes = wrap_paste_bytes(text, self.session.mode());
+        match self.session.enqueue_write(bytes) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("Target terminal did not accept input.".to_string()),
+            Err(err) => Err(format!("PTY write failed: {err}")),
+        }
     }
 
     pub fn current_cwd(&self) -> Option<String> {

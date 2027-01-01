@@ -26,6 +26,7 @@ pub struct PortEntry {
     pub pid: Option<u32>,
     pub process_name: Option<String>,
     pub command_line: Option<String>,
+    pub process_start_ticks: Option<u64>,
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -42,6 +43,7 @@ struct ProcessInfo {
     pid: u32,
     name: String,
     cmdline: String,
+    start_ticks: Option<u64>,
 }
 
 #[cfg(target_os = "linux")]
@@ -54,22 +56,17 @@ pub fn list_listening_ports() -> Result<Vec<PortEntry>, AppError> {
     ];
 
     let mut rows = Vec::new();
-    for (path, proto, expected_state, state_label, is_ipv6) in sources {
+    for (path, proto, expected, label, is_v6) in sources {
         if let Ok(contents) = fs::read_to_string(path) {
             rows.extend(parse_proc_net_table(
-                &contents,
-                proto,
-                expected_state,
-                state_label,
-                is_ipv6,
+                &contents, proto, expected, label, is_v6,
             ));
         }
     }
-
     let wanted_inodes: HashSet<u64> = rows
         .iter()
-        .filter(|row| row.inode > 0)
-        .map(|row| row.inode)
+        .filter(|r| r.inode > 0)
+        .map(|r| r.inode)
         .collect();
     let inode_map = scan_proc_socket_owners(&wanted_inodes);
 
@@ -85,16 +82,13 @@ pub fn list_listening_ports() -> Result<Vec<PortEntry>, AppError> {
                 pid: owner.map(|info| info.pid),
                 process_name: owner.map(|info| info.name.clone()),
                 command_line: owner.map(|info| info.cmdline.clone()),
+                process_start_ticks: owner.and_then(|info| info.start_ticks),
             }
         })
         .collect();
 
-    entries.sort_by(|left, right| {
-        left.port
-            .cmp(&right.port)
-            .then_with(|| left.protocol.cmp(&right.protocol))
-            .then_with(|| left.address.cmp(&right.address))
-    });
+    entries
+        .sort_by(|l, r| (l.port, &l.protocol, &l.address).cmp(&(r.port, &r.protocol, &r.address)));
     entries.dedup();
     Ok(entries)
 }
@@ -121,27 +115,36 @@ pub fn verify_listening_port_owner(
     pid: u32,
     expected_port: u16,
     expected_process: &str,
+    expected_start_ticks: Option<u64>,
 ) -> Result<(), AppError> {
-    let matched = entries.iter().any(|entry| {
-        entry.pid == Some(pid)
-            && entry.port == expected_port
-            && entry.process_name.as_deref().unwrap_or("system") == expected_process
+    let ok = entries.iter().any(|e| {
+        e.pid == Some(pid)
+            && e.port == expected_port
+            && e.process_name.as_deref().unwrap_or("system") == expected_process
+            && e.process_start_ticks == expected_start_ticks
     });
-    if !matched {
-        return Err(AppError::Validation(format!(
-            "PID {pid} ('{expected_process}') is no longer verified on port {expected_port}; aborted SIGTERM"
-        )));
+    if ok {
+        return Ok(());
     }
-    Ok(())
+    Err(AppError::Validation(format!(
+        "PID {pid} ('{expected_process}') is no longer verified on port {expected_port}; aborted SIGTERM"
+    )))
 }
 
 pub fn kill_verified_port_process(
     pid: u32,
     expected_port: u16,
     expected_process: &str,
+    expected_start_ticks: Option<u64>,
 ) -> Result<(), AppError> {
     let fresh = list_listening_ports()?;
-    verify_listening_port_owner(&fresh, pid, expected_port, expected_process)?;
+    verify_listening_port_owner(
+        &fresh,
+        pid,
+        expected_port,
+        expected_process,
+        expected_start_ticks,
+    )?;
     kill_process_by_pid(pid)
 }
 
@@ -184,38 +187,21 @@ fn parse_proc_net_table(
 
 #[cfg(any(target_os = "linux", test))]
 fn parse_hex_endpoint(endpoint: &str, is_ipv6: bool) -> Option<(String, u16)> {
-    let (addr_hex, port_hex) = endpoint.split_once(':')?;
+    let (hex, port_hex) = endpoint.split_once(':')?;
     let port = u16::from_str_radix(port_hex, 16).ok()?;
-    let address = if is_ipv6 {
-        parse_ipv6_hex(addr_hex)?
+    let address = if !is_ipv6 {
+        (hex.len() == 8).then_some(())?;
+        Ipv4Addr::from(u32::from_str_radix(hex, 16).ok()?.to_be()).to_string()
     } else {
-        parse_ipv4_hex(addr_hex)?
+        (hex.len() == 32).then_some(())?;
+        let mut bytes = [0u8; 16];
+        for g in 0..4 {
+            let word = u32::from_str_radix(&hex[g * 8..(g + 1) * 8], 16).ok()?;
+            bytes[g * 4..(g + 1) * 4].copy_from_slice(&word.to_ne_bytes());
+        }
+        Ipv6Addr::from(bytes).to_string()
     };
     Some((address, port))
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn parse_ipv4_hex(hex: &str) -> Option<String> {
-    if hex.len() != 8 {
-        return None;
-    }
-    let raw = u32::from_str_radix(hex, 16).ok()?;
-    Some(Ipv4Addr::from(raw.to_be()).to_string())
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn parse_ipv6_hex(hex: &str) -> Option<String> {
-    if hex.len() != 32 {
-        return None;
-    }
-    let mut bytes = [0u8; 16];
-    for group in 0..4 {
-        let slice = &hex[group * 8..(group + 1) * 8];
-        let word = u32::from_str_radix(slice, 16).ok()?;
-        let word_bytes = word.to_ne_bytes();
-        bytes[group * 4..(group + 1) * 4].copy_from_slice(&word_bytes);
-    }
-    Some(Ipv6Addr::from(bytes).to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -264,22 +250,42 @@ fn read_process_info(pid: u32, proc_path: &std::path::Path) -> ProcessInfo {
     let name = fs::read_to_string(proc_path.join("comm"))
         .map(|text| text.trim().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    let cmdline_raw = fs::read(proc_path.join("cmdline")).unwrap_or_default();
-    let cmdline_full = cmdline_raw
-        .split(|&byte| byte == 0)
-        .filter(|part| !part.is_empty())
-        .map(|part| String::from_utf8_lossy(part).into_owned())
+    let raw = fs::read(proc_path.join("cmdline")).unwrap_or_default();
+    let full = raw
+        .split(|&b| b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
         .collect::<Vec<_>>()
         .join(" ");
-    let cmdline = if cmdline_full.chars().count() > MAX_CMDLINE_LEN {
-        let truncated: String = cmdline_full.chars().take(MAX_CMDLINE_LEN).collect();
-        format!("{truncated}…")
-    } else if cmdline_full.is_empty() {
+    let cmdline = if full.chars().count() > MAX_CMDLINE_LEN {
+        format!(
+            "{}…",
+            full.chars().take(MAX_CMDLINE_LEN).collect::<String>()
+        )
+    } else if full.is_empty() {
         name.clone()
     } else {
-        cmdline_full
+        full
     };
-    ProcessInfo { pid, name, cmdline }
+    let start_ticks = fs::read_to_string(proc_path.join("stat"))
+        .ok()
+        .and_then(|s| parse_proc_stat_start_ticks(&s));
+    ProcessInfo {
+        pid,
+        name,
+        cmdline,
+        start_ticks,
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn parse_proc_stat_start_ticks(stat: &str) -> Option<u64> {
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse::<u64>()
+        .ok()
 }
 
 #[cfg(test)]

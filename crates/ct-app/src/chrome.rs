@@ -88,6 +88,28 @@ pub fn render_resize_strips() -> impl IntoElement {
     layer
 }
 
+pub fn render_app_close_modal(
+    busy_count: usize,
+    theme: &ThemeTokens,
+    cx: &mut gpui::Context<crate::app::CtTerminalApp>,
+) -> impl IntoElement {
+    let cancel_ref = cx.entity();
+    let confirm_ref = cancel_ref.clone();
+    render_close_confirm_modal(
+        busy_count,
+        theme,
+        move |_, cx| {
+            cancel_ref.update(cx, |app, cx| {
+                app.close_confirm_busy = None;
+                cx.notify();
+            });
+        },
+        move |window, cx| {
+            confirm_ref.update(cx, |app, cx| app.force_quit(window, cx));
+        },
+    )
+}
+
 pub fn render_close_confirm_modal(
     busy_count: usize,
     theme: &ThemeTokens,

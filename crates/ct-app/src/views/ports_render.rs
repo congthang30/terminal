@@ -127,6 +127,7 @@ pub(crate) fn render_ports_table(
         if let Some(pid) = entry.pid {
             let port = entry.port;
             let pname = proc_name.clone();
+            let start_ticks = entry.process_start_ticks;
             actions = actions.child(ui_button(
                 format!("pt-kill-{idx}"),
                 format!("Kill {pid}"),
@@ -134,7 +135,7 @@ pub(crate) fn render_ports_table(
                 true,
                 theme,
                 cx.listener(move |this, _, _, cx| {
-                    this.request_kill_pid(pid, port, pname.clone(), cx);
+                    this.request_kill_pid(pid, port, pname.clone(), start_ticks, cx);
                 }),
             ));
         }

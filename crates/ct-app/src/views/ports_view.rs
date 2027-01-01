@@ -25,7 +25,7 @@ pub(crate) enum ProtoFilter {
 pub struct PortsView {
     entries: Vec<PortEntry>,
     pub(crate) filter: ProtoFilter,
-    pub(crate) pending_kill: Option<(u32, u16, String)>,
+    pub(crate) pending_kill: Option<(u32, u16, String, Option<u64>)>,
     pub(crate) status_note: String,
     is_visible: bool,
     search_input: Entity<InlineTextField>,
@@ -93,8 +93,12 @@ impl PortsView {
                 .await;
             if let Err(err) = this.update(cx, |view, cx| match res {
                 Ok(list) => {
-                    if let Some((pid, port, _)) = view.pending_kill
-                        && !list.iter().any(|e| e.pid == Some(pid) && e.port == port)
+                    if let Some((pid, port, _, start_ticks)) = view.pending_kill
+                        && !list.iter().any(|e| {
+                            e.pid == Some(pid)
+                                && e.port == port
+                                && e.process_start_ticks == start_ticks
+                        })
                     {
                         view.pending_kill = None;
                     }
@@ -118,9 +122,10 @@ impl PortsView {
         pid: u32,
         port: u16,
         proc_name: String,
+        start_ticks: Option<u64>,
         cx: &mut Context<Self>,
     ) {
-        self.pending_kill = Some((pid, port, proc_name));
+        self.pending_kill = Some((pid, port, proc_name, start_ticks));
         cx.notify();
     }
 
@@ -130,13 +135,15 @@ impl PortsView {
     }
 
     pub(crate) fn confirm_kill_pid(&mut self, cx: &mut Context<Self>) {
-        let Some((pid, port, proc_name)) = self.pending_kill.take() else {
+        let Some((pid, port, proc_name, start_ticks)) = self.pending_kill.take() else {
             return;
         };
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { kill_verified_port_process(pid, port, &proc_name) })
+                .spawn(
+                    async move { kill_verified_port_process(pid, port, &proc_name, start_ticks) },
+                )
                 .await;
             if let Err(err) = this.update(cx, |view, cx| match res {
                 Ok(()) => {
@@ -243,7 +250,7 @@ impl Render for PortsView {
             .bg(theme.bg_window)
             .overflow_hidden()
             .child(toolbar);
-        if let Some((pid, port, ref proc_name)) = self.pending_kill {
+        if let Some((pid, port, ref proc_name, _)) = self.pending_kill {
             root = root.child(render_kill_confirm(pid, port, proc_name, theme, cx));
         }
         root.child(render_ports_table(filtered, theme, cx))

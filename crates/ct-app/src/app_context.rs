@@ -12,7 +12,7 @@ use gpui::{Context, Window};
 use crate::app::CtTerminalApp;
 use crate::app_context_launch::build_agent_startup_cmd;
 use crate::home_view::{NewPaneSpec, PaneClosedCallback};
-use crate::nav::{ActivePopover, NavTabId};
+use crate::nav::NavTabId;
 
 pub(crate) fn managed_pane_key(workspace_root: &str, pane_id: &str) -> String {
     format!("{}:{pane_id}", workspace_session_slug("ws", workspace_root))
@@ -136,13 +136,16 @@ impl CtTerminalApp {
         else {
             return Err("No focused Home pane. Open or focus a pane in Home first.".into());
         };
-        term.update(cx, |t, _| t.write_text_without_enter(text));
-        self.select_tab(NavTabId::Home, window, cx);
-        Ok(if label.trim().is_empty() {
+        term.update(cx, |t, _| t.write_text_without_enter(text))?;
+        let target = if label.trim().is_empty() {
             "Shell".into()
         } else {
             label
-        })
+        };
+        let notice = format!("Pasted to '{target}' (without Enter)");
+        self.transient_notice = Some((notice, std::time::Instant::now()));
+        self.select_tab(NavTabId::Home, window, cx);
+        Ok(target)
     }
 
     pub fn launch_agent_pane(
@@ -151,8 +154,7 @@ impl CtTerminalApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.active_popover = ActivePopover::None;
-        self.active_tab = NavTabId::Home;
+        self.select_tab(NavTabId::Home, window, cx);
         let ctx_target = self.agents_view.read(cx).active_context_launch_target(cx);
         let runtime_ws = self
             .agents_view
