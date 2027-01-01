@@ -29,7 +29,7 @@ mod topbar;
 mod views;
 mod workspace_picker;
 
-use ct_core::config::{load_or_create_config, load_or_create_session};
+use ct_core::config::{load_or_create_config, load_or_create_session_with_state};
 use ct_core::logging::init_logging;
 use gpui::{
     App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions,
@@ -55,14 +55,21 @@ fn main() {
             )
         }
     };
-    let (session, session_load_error) = match load_or_create_session(&config) {
-        Ok(sess) => (sess, None),
+    let session_outcome = match load_or_create_session_with_state(&config) {
+        Ok(outcome) => outcome,
         Err(err) => {
             tracing::error!(error = %err, "failed to load session; entering session recovery mode");
-            (
-                ct_core::config_types::SessionState::from_config(&config),
-                Some(err.to_string()),
-            )
+            let fallback = ct_core::config_types::SessionState::from_config(&config);
+            let slug = ct_core::config::workspace_session_slug(
+                &fallback.active_workspace,
+                &fallback.workspace_root,
+            );
+            ct_core::config::SessionLoadOutcome {
+                session: fallback,
+                global_session_protected: true,
+                recovery_workspaces: vec![slug],
+                warning: Some(format!("Session recovery mode (autosave paused): {err}")),
+            }
         }
     };
 
@@ -85,12 +92,11 @@ fn main() {
                 ..Default::default()
             };
             let cfg = config.clone();
-            let sess = session.clone();
+            let sess_out = session_outcome.clone();
             let cfg_err = config_load_error.clone();
-            let sess_err = session_load_error.clone();
             cx.open_window(options, move |window, cx| {
                 let app_entity =
-                    cx.new(|cx| CtTerminalApp::new(cfg, sess, cfg_err, sess_err, window, cx));
+                    cx.new(|cx| CtTerminalApp::new(cfg, sess_out, cfg_err, window, cx));
                 let close_ref = app_entity.clone();
                 window.on_window_should_close(cx, move |window, cx| {
                     let busy = close_ref.read(cx).total_busy_panes(cx);

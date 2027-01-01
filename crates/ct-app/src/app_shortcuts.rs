@@ -1,6 +1,6 @@
 pub(crate) use crate::app_lifecycle::build_session_state;
 use ct_core::config::{
-    save_session_guarded, save_workspace_session_guarded, workspace_session_slug,
+    save_session_with_policy, save_workspace_session_guarded, workspace_session_slug,
 };
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
@@ -185,7 +185,9 @@ impl CtTerminalApp {
             Some(self.agents_view.read(cx).export_context_state(cx)),
             cx,
         );
-        if let Err(err) = save_session_guarded(&session, in_recovery) {
+        if let Err(err) =
+            save_session_with_policy(&session, in_recovery, self.global_session_protected)
+        {
             tracing::warn!(error = %err, "failed to save session");
         }
     }

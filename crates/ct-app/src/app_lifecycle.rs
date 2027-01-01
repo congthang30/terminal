@@ -21,27 +21,13 @@ impl CtTerminalApp {
         (handle, latest)
     }
 
-    pub(crate) fn initial_recovery_workspaces(
-        session_err: Option<&str>,
-        name: &str,
-        root: &str,
-    ) -> std::collections::HashSet<String> {
-        let mut set = std::collections::HashSet::new();
-        if session_err.is_some() {
-            set.insert(ct_core::config::workspace_session_slug(name, root));
-        }
-        set
-    }
-
     pub(crate) fn startup_recovery_notice(
         config_err: Option<&str>,
-        session_err: Option<&str>,
+        session_warning: Option<&str>,
     ) -> Option<(String, std::time::Instant)> {
         config_err
             .map(|err| format!("Config error (using defaults): {err}"))
-            .or_else(|| {
-                session_err.map(|err| format!("Session recovery mode (autosave paused): {err}"))
-            })
+            .or_else(|| session_warning.map(str::to_string))
             .map(|msg| {
                 (
                     msg,

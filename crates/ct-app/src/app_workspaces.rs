@@ -152,6 +152,7 @@ impl CtTerminalApp {
             (&workspace.name, &workspace.root_path),
             |key| self.cached_workspaces.contains_key(key),
         );
+        self.transient_notice = None;
         let (outgoing_key, incoming) = match decision {
             WorkspaceSwitchDecision::AlreadyActive => {
                 cx.notify();
@@ -180,19 +181,19 @@ impl CtTerminalApp {
             }
             WorkspaceSwitchDecision::LoadFresh(outgoing_key) => {
                 self.save_session_now(cx);
+                let incoming_slug = workspace_session_slug(&workspace.name, &workspace.root_path);
                 let target = match load_workspace_session(&self.config, &workspace) {
-                    Ok(sess) => sess,
+                    Ok(sess) => {
+                        self.session_recovery_workspaces.remove(&incoming_slug);
+                        sess
+                    }
                     Err(err) => {
                         tracing::error!(
                             workspace = %workspace.name,
                             error = %err,
                             "failed to load workspace session; entering recovery mode"
                         );
-                        self.session_recovery_workspaces
-                            .insert(workspace_session_slug(
-                                &workspace.name,
-                                &workspace.root_path,
-                            ));
+                        self.session_recovery_workspaces.insert(incoming_slug);
                         self.transient_notice = Some((
                             format!(
                                 "Session recovery for '{}' (autosave paused): {err}",
@@ -216,7 +217,6 @@ impl CtTerminalApp {
         };
         // Snapshot live context state synchronously before swapping workspaces.
         self.shared_context_state = Some(self.agents_view.read(cx).export_context_state(cx));
-        self.transient_notice = None;
         let outgoing = self.swap_active_workspace(incoming);
         self.cached_workspaces.insert(outgoing_key, outgoing);
         self.sync_shared_views_theme(cx);

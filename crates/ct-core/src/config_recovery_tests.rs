@@ -69,10 +69,7 @@ command_palette = "Ctrl+Shift+P"
     assert!(load_or_create_config_in(&dir).is_err());
 
     let mut fallback = AppConfig::default();
-    fallback.workspaces.push(WorkspaceProfileConfig {
-        name: "Added".to_string(),
-        root_path: "/tmp/added".to_string(),
-    });
+    fallback.workspaces.push(ws_cfg("Added", "/tmp/added"));
     // Unconfirmed write (e.g. Add Workspace or unconfirmed Save) must fail and preserve disk file.
     assert!(save_config_guarded_in(&dir, &fallback, true, false).is_err());
     assert_eq!(fs::read_to_string(&cfg_path).unwrap(), broken_toml);
@@ -98,21 +95,21 @@ command_palette = "Ctrl+Shift+P"
     fs::remove_dir_all(&dir).unwrap();
 }
 
+fn ws_cfg(name: &str, root: &str) -> WorkspaceProfileConfig {
+    WorkspaceProfileConfig {
+        name: name.to_string(),
+        root_path: root.to_string(),
+    }
+}
+
 #[test]
 fn adding_workspace_while_on_b_preserves_workspace_a_and_b_sessions() {
     let dir = unique_temp_dir("ws-isolation");
-    let ws_a = WorkspaceProfileConfig {
-        name: "Alpha".to_string(),
-        root_path: "/tmp/alpha".to_string(),
-    };
-    let ws_b = WorkspaceProfileConfig {
-        name: "Beta".to_string(),
-        root_path: "/tmp/beta".to_string(),
-    };
-    let ws_c = WorkspaceProfileConfig {
-        name: "Gamma".to_string(),
-        root_path: "/tmp/gamma".to_string(),
-    };
+    let (ws_a, ws_b, ws_c) = (
+        ws_cfg("Alpha", "/tmp/alpha"),
+        ws_cfg("Beta", "/tmp/beta"),
+        ws_cfg("Gamma", "/tmp/gamma"),
+    );
     let mut cfg = AppConfig {
         profile_name: ws_a.name.clone(),
         workspace_root: ws_a.root_path.clone(),
@@ -157,10 +154,7 @@ fn demo_cfg_and_session(
     pane_id: &str,
     font: u16,
 ) -> (AppConfig, WorkspaceProfileConfig, SessionState) {
-    let ws = WorkspaceProfileConfig {
-        name: "Demo".to_string(),
-        root_path: "/tmp/demo".to_string(),
-    };
+    let ws = ws_cfg("Demo", "/tmp/demo");
     let cfg = AppConfig {
         profile_name: ws.name.clone(),
         workspace_root: ws.root_path.clone(),
@@ -206,7 +200,7 @@ fn corrupted_workspace_session_when_global_missing_returns_error_without_overwri
 
     // Recovery mode guard must block autosave from overwriting the corrupt session file.
     let fallback = SessionState::from_config(&cfg);
-    assert!(save_session_guarded_in(&dir, &fallback, true).is_err());
+    assert!(save_session_with_policy_in(&dir, &fallback, true, false).is_err());
     assert_eq!(fs::read_to_string(&ws_path).unwrap(), corrupt);
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -251,14 +245,7 @@ fn unwritable_global_session_still_returns_valid_workspace_session() {
 #[test]
 fn per_workspace_recovery_protects_corrupt_workspace_while_saving_healthy_workspaces() {
     let dir = unique_temp_dir("per-ws-recovery");
-    let ws_a = WorkspaceProfileConfig {
-        name: "Alpha".to_string(),
-        root_path: "/tmp/alpha".to_string(),
-    };
-    let ws_b = WorkspaceProfileConfig {
-        name: "Beta".to_string(),
-        root_path: "/tmp/beta".to_string(),
-    };
+    let (ws_a, ws_b) = (ws_cfg("Alpha", "/tmp/alpha"), ws_cfg("Beta", "/tmp/beta"));
     let cfg = AppConfig {
         profile_name: ws_a.name.clone(),
         workspace_root: ws_a.root_path.clone(),
@@ -269,23 +256,44 @@ fn per_workspace_recovery_protects_corrupt_workspace_while_saving_healthy_worksp
     fs::create_dir_all(path_a.parent().unwrap()).unwrap();
     let corrupt_a = "corrupt alpha = [";
     fs::write(&path_a, corrupt_a).unwrap();
-
-    // Loading A fails -> A enters recovery mode; unload/autosave for A must be blocked.
     assert!(load_workspace_session_in(&dir, &cfg, &ws_a).is_err());
     let fallback_a = SessionState::for_workspace(&cfg, &ws_a);
     assert!(save_workspace_session_guarded_in(&dir, &fallback_a, true).is_err());
-    assert!(save_session_guarded_in(&dir, &fallback_a, true).is_err());
+    assert!(save_session_with_policy_in(&dir, &fallback_a, true, false).is_err());
     assert_eq!(fs::read_to_string(&path_a).unwrap(), corrupt_a);
-
-    // Healthy workspace B still saves and reloads normally while A remains in recovery.
+    let global_path = dir.join(SESSION_FILE_NAME);
+    let protected_global = "protected global = [";
+    fs::write(&global_path, protected_global).unwrap();
     let mut sess_b = SessionState::for_workspace(&cfg, &ws_b);
     sess_b.font_size = Some(19);
     sess_b.panes.push(make_pane("pane-b", &ws_b.root_path));
-    save_workspace_session_guarded_in(&dir, &sess_b, false).unwrap();
+    save_session_with_policy_in(&dir, &sess_b, false, true).unwrap();
     let reloaded_b = load_workspace_session_in(&dir, &cfg, &ws_b).unwrap();
-    assert_eq!(reloaded_b.font_size, Some(19));
-    assert_eq!(reloaded_b.panes[0].id, "pane-b");
+    assert_eq!(
+        (reloaded_b.font_size, reloaded_b.panes[0].id.as_str()),
+        (Some(19), "pane-b")
+    );
+    assert_eq!(fs::read_to_string(&global_path).unwrap(), protected_global);
     assert_eq!(fs::read_to_string(&path_a).unwrap(), corrupt_a);
+
+    // Valid global session for B recovers corrupted local sessions/B.toml before switching to C.
+    let mut valid_b = SessionState::for_workspace(&cfg, &ws_b);
+    valid_b.font_size = Some(22);
+    valid_b
+        .panes
+        .push(make_pane("pane-b-valid", &ws_b.root_path));
+    write_toml_atomic(&global_path, &valid_b).unwrap();
+    let path_b = workspace_session_path(&dir, &ws_b.name, &ws_b.root_path);
+    fs::write(&path_b, "corrupt local b = [").unwrap();
+    let recovered = load_or_create_session_with_state_in(&dir, &cfg).unwrap();
+    assert_eq!(recovered.session.panes[0].id, "pane-b-valid");
+    assert_eq!(recovered.session.font_size, Some(22));
+    assert!(!recovered.global_session_protected);
+    assert!(recovered.recovery_workspaces.is_empty());
+    assert_eq!(
+        load_workspace_session_in(&dir, &cfg, &ws_b).unwrap().panes[0].id,
+        "pane-b-valid"
+    );
 
     fs::remove_dir_all(&dir).unwrap();
 }

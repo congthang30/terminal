@@ -7,15 +7,23 @@ use crate::config_types::{
 };
 use crate::error::AppError;
 
+#[derive(Debug, Clone)]
+pub struct SessionLoadOutcome {
+    pub session: SessionState,
+    pub global_session_protected: bool,
+    pub recovery_workspaces: Vec<String>,
+    pub warning: Option<String>,
+}
+
 pub(crate) fn workspace_session_path(dir: &Path, name: &str, root_path: &str) -> PathBuf {
     let slug = workspace_session_slug(name, root_path);
     dir.join(SESSIONS_DIR_NAME).join(format!("{slug}.toml"))
 }
 
-pub(crate) fn load_or_create_session_in(
+pub(crate) fn load_or_create_session_with_state_in(
     dir: &Path,
     config: &AppConfig,
-) -> Result<SessionState, AppError> {
+) -> Result<SessionLoadOutcome, AppError> {
     let legacy_path = dir.join(SESSION_FILE_NAME);
     let default_ws_path = workspace_session_path(dir, &config.profile_name, &config.workspace_root);
     if !legacy_path.exists() {
@@ -27,52 +35,124 @@ pub(crate) fn load_or_create_session_in(
                     "restored workspace session but failed to refresh session.toml"
                 );
             }
-            return Ok(existing);
+            return Ok(healthy_outcome(existing));
         }
         let initial = SessionState::from_config(config);
         save_session_in(dir, &initial)?;
-        return Ok(initial);
+        return Ok(healthy_outcome(initial));
     }
     match read_session_file(&legacy_path) {
-        Ok(legacy) => {
-            let ws_path =
-                workspace_session_path(dir, &legacy.active_workspace, &legacy.workspace_root);
-            if ws_path.exists() {
-                return read_session_file(&ws_path);
-            }
-            if let Err(err) = write_toml_atomic(&ws_path, &legacy) {
-                tracing::warn!(
-                    error = %err,
-                    "failed to migrate legacy session to per-workspace file"
-                );
-            }
-            Ok(legacy)
-        }
+        Ok(legacy) => recover_from_valid_global(dir, &legacy_path, legacy),
         Err(legacy_err) => {
-            if default_ws_path.exists() {
-                let existing = read_session_file(&default_ws_path)?;
-                let bak = unique_backup_path(dir, SESSION_FILE_NAME);
-                match fs::copy(&legacy_path, &bak) {
-                    Ok(_) => {
-                        if let Err(err) = write_toml_atomic(&legacy_path, &existing) {
-                            tracing::warn!(
-                                error = %err,
-                                "recovered workspace session but failed to refresh session.toml"
-                            );
-                        }
-                    }
-                    Err(err) => {
-                        tracing::warn!(
-                            error = %err,
-                            "failed to back up corrupt session.toml; leaving original file untouched"
-                        );
-                    }
-                }
-                return Ok(existing);
-            }
-            Err(legacy_err)
+            recover_from_corrupt_global(dir, &legacy_path, &default_ws_path, legacy_err)
         }
     }
+}
+
+fn recover_from_valid_global(
+    dir: &Path,
+    _legacy_path: &Path,
+    legacy: SessionState,
+) -> Result<SessionLoadOutcome, AppError> {
+    let slug = workspace_session_slug(&legacy.active_workspace, &legacy.workspace_root);
+    let ws_path = workspace_session_path(dir, &legacy.active_workspace, &legacy.workspace_root);
+    if !ws_path.exists() {
+        if let Err(err) = write_toml_atomic(&ws_path, &legacy) {
+            tracing::warn!(error = %err, "failed to migrate legacy session to per-workspace file");
+        }
+        return Ok(healthy_outcome(legacy));
+    }
+    match read_session_file(&ws_path) {
+        Ok(ws) => Ok(healthy_outcome(ws)),
+        Err(ws_err) => {
+            let ws_name = ws_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| format!("{slug}.toml"));
+            let bak = unique_backup_path(ws_path.parent().unwrap_or(dir), &ws_name);
+            match fs::copy(&ws_path, &bak) {
+                Ok(_) if write_toml_atomic(&ws_path, &legacy).is_ok() => Ok(SessionLoadOutcome {
+                    session: legacy,
+                    global_session_protected: false,
+                    recovery_workspaces: Vec::new(),
+                    warning: Some(format!(
+                        "Recovered corrupted workspace session from session.toml ({ws_err})."
+                    )),
+                }),
+                _ => Ok(SessionLoadOutcome {
+                    session: legacy,
+                    global_session_protected: true,
+                    recovery_workspaces: vec![slug],
+                    warning: Some(format!(
+                        "Workspace session corrupted ({ws_err}); using session.toml in RAM with writes protected."
+                    )),
+                }),
+            }
+        }
+    }
+}
+
+fn recover_from_corrupt_global(
+    dir: &Path,
+    legacy_path: &Path,
+    default_ws_path: &Path,
+    legacy_err: AppError,
+) -> Result<SessionLoadOutcome, AppError> {
+    if !default_ws_path.exists() {
+        return Err(legacy_err);
+    }
+    let existing = read_session_file(default_ws_path)?;
+    let bak = unique_backup_path(dir, SESSION_FILE_NAME);
+    match fs::copy(legacy_path, &bak) {
+        Ok(_) => {
+            if let Err(err) = write_toml_atomic(legacy_path, &existing) {
+                tracing::warn!(
+                    error = %err,
+                    "recovered workspace session but failed to refresh session.toml"
+                );
+            }
+            Ok(SessionLoadOutcome {
+                session: existing,
+                global_session_protected: false,
+                recovery_workspaces: Vec::new(),
+                warning: Some(
+                    "Recovered workspace session after backing up corrupt session.toml.".into(),
+                ),
+            })
+        }
+        Err(err) => {
+            tracing::warn!(
+                error = %err,
+                "failed to back up corrupt session.toml; protecting global session from overwrite"
+            );
+            Ok(SessionLoadOutcome {
+                session: existing,
+                global_session_protected: true,
+                recovery_workspaces: Vec::new(),
+                warning: Some(
+                    "Corrupt session.toml could not be backed up; global session writes paused."
+                        .into(),
+                ),
+            })
+        }
+    }
+}
+
+fn healthy_outcome(session: SessionState) -> SessionLoadOutcome {
+    SessionLoadOutcome {
+        session,
+        global_session_protected: false,
+        recovery_workspaces: Vec::new(),
+        warning: None,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_or_create_session_in(
+    dir: &Path,
+    config: &AppConfig,
+) -> Result<SessionState, AppError> {
+    load_or_create_session_with_state_in(dir, config).map(|o| o.session)
 }
 
 pub(crate) fn load_workspace_session_in(
@@ -98,18 +178,25 @@ pub(crate) fn load_workspace_session_in(
     Ok(fresh)
 }
 
-pub(crate) fn save_session_guarded_in(
+pub(crate) fn save_session_with_policy_in(
     dir: &Path,
     session: &SessionState,
-    in_recovery: bool,
+    ws_in_recovery: bool,
+    global_protected: bool,
 ) -> Result<(), AppError> {
-    if in_recovery {
+    if ws_in_recovery {
         return Err(AppError::Validation(
             "session is in recovery mode; autosave blocked to preserve existing session file"
                 .to_string(),
         ));
     }
-    save_session_in(dir, session)
+    validate_session(session)?;
+    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
+    write_toml_atomic(&ws_path, session)?;
+    if !global_protected {
+        write_toml_atomic(&dir.join(SESSION_FILE_NAME), session)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn save_workspace_session_guarded_in(
@@ -117,22 +204,11 @@ pub(crate) fn save_workspace_session_guarded_in(
     session: &SessionState,
     in_recovery: bool,
 ) -> Result<(), AppError> {
-    if in_recovery {
-        return Err(AppError::Validation(
-            "workspace session is in recovery mode; overwrite blocked to preserve existing file"
-                .to_string(),
-        ));
-    }
-    validate_session(session)?;
-    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
-    write_toml_atomic(&ws_path, session)
+    save_session_with_policy_in(dir, session, in_recovery, true)
 }
 
 pub(crate) fn save_session_in(dir: &Path, session: &SessionState) -> Result<(), AppError> {
-    validate_session(session)?;
-    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
-    write_toml_atomic(&ws_path, session)?;
-    write_toml_atomic(&dir.join(SESSION_FILE_NAME), session)
+    save_session_with_policy_in(dir, session, false, false)
 }
 
 fn read_session_file(path: &Path) -> Result<SessionState, AppError> {

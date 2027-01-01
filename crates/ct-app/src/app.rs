@@ -1,5 +1,6 @@
 use ct_core::{
-    config_types::{AppConfig, SavedContextState, SessionState},
+    config::SessionLoadOutcome,
+    config_types::{AppConfig, SavedContextState},
     pty::platform::local_clock_hhmm,
     shared_runtime::SharedStateRuntime,
     sysstats::{SysStatsHandle, SysStatsSnapshot},
@@ -74,6 +75,7 @@ pub struct CtTerminalApp {
     pub(crate) prior_palette_focus: Option<gpui::FocusHandle>,
     pub(crate) modal_confirm_focused: bool,
     pub(crate) config_recovery_error: Option<String>,
+    pub(crate) global_session_protected: bool,
     pub(crate) session_recovery_workspaces: HashSet<String>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
@@ -86,15 +88,20 @@ pub struct CtTerminalApp {
 impl CtTerminalApp {
     pub fn new(
         config: AppConfig,
-        session: SessionState,
+        session_outcome: SessionLoadOutcome,
         config_load_error: Option<String>,
-        session_load_error: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let session_dirty = Arc::new(Mutex::new(false));
         let pending_font_delta = Arc::new(Mutex::new(0i8));
         let shared_runtime = crate::app_context::make_shared_runtime();
+        let SessionLoadOutcome {
+            session,
+            global_session_protected,
+            recovery_workspaces,
+            warning: session_warning,
+        } = session_outcome;
 
         let (ws, theme) = build_workspace_runtime(
             &config,
@@ -119,15 +126,8 @@ impl CtTerminalApp {
             let msg = err.clone();
             menu_view.update(cx, |m, cx| m.set_config_load_warning(msg, cx));
         }
-        let session_recovery_workspaces = Self::initial_recovery_workspaces(
-            session_load_error.as_deref(),
-            &ws.profile_name,
-            &ws.workspace_root,
-        );
-        let startup_notice = Self::startup_recovery_notice(
-            config_load_error.as_deref(),
-            session_load_error.as_deref(),
-        );
+        let startup_notice =
+            Self::startup_recovery_notice(config_load_error.as_deref(), session_warning.as_deref());
         let palette_selected = Arc::new(AtomicUsize::new(0));
         let palette_scroll_reset = Arc::new(AtomicBool::new(false));
         let palette_scroll = gpui::ScrollHandle::new();
@@ -179,7 +179,8 @@ impl CtTerminalApp {
             prior_palette_focus: None,
             modal_confirm_focused: false,
             config_recovery_error: config_load_error,
-            session_recovery_workspaces,
+            global_session_protected,
+            session_recovery_workspaces: recovery_workspaces.into_iter().collect(),
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,

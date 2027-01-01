@@ -14,12 +14,13 @@ use crate::shortcuts::{find_shortcut_conflicts, unbind_conflicting_omitted_defau
 #[path = "config_session.rs"]
 mod session;
 
+pub use session::SessionLoadOutcome;
+#[cfg(test)]
+pub(crate) use session::{load_or_create_session_in, save_session_in, workspace_session_path};
 pub(crate) use session::{
-    load_or_create_session_in, load_workspace_session_in, save_session_guarded_in,
+    load_or_create_session_with_state_in, load_workspace_session_in, save_session_with_policy_in,
     save_workspace_session_guarded_in,
 };
-#[cfg(test)]
-pub(crate) use session::{save_session_in, workspace_session_path};
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
 const CONFIG_FILE_NAME: &str = "config.toml";
@@ -81,7 +82,14 @@ pub(crate) fn save_config_guarded_in(
 
 pub fn load_or_create_session(config: &AppConfig) -> Result<SessionState, AppError> {
     let dir = resolve_config_dir()?;
-    load_or_create_session_in(&dir, config)
+    load_or_create_session_with_state_in(&dir, config).map(|o| o.session)
+}
+
+pub fn load_or_create_session_with_state(
+    config: &AppConfig,
+) -> Result<SessionLoadOutcome, AppError> {
+    let dir = resolve_config_dir()?;
+    load_or_create_session_with_state_in(&dir, config)
 }
 
 pub fn load_workspace_session(
@@ -93,12 +101,16 @@ pub fn load_workspace_session(
 }
 
 pub fn save_session(session: &SessionState) -> Result<(), AppError> {
-    save_session_guarded(session, false)
+    save_session_with_policy(session, false, false)
 }
 
-pub fn save_session_guarded(session: &SessionState, in_recovery: bool) -> Result<(), AppError> {
+pub fn save_session_with_policy(
+    session: &SessionState,
+    ws_in_recovery: bool,
+    global_protected: bool,
+) -> Result<(), AppError> {
     let dir = resolve_config_dir()?;
-    save_session_guarded_in(&dir, session, in_recovery)
+    save_session_with_policy_in(&dir, session, ws_in_recovery, global_protected)
 }
 
 pub fn save_workspace_session_only(session: &SessionState) -> Result<(), AppError> {
