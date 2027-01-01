@@ -8,6 +8,8 @@ pub struct AppConfig {
     pub avatar_path: Option<String>,
     pub workspace_root: String,
     pub font_size: u16,
+    #[serde(default = "default_ui_scale_percent")]
+    pub ui_scale_percent: u16,
     pub theme: String,
     pub force_dom_renderer: bool,
     pub workspaces: Vec<WorkspaceProfileConfig>,
@@ -181,6 +183,10 @@ fn default_next_waiting_agent() -> String {
     "Ctrl+Shift+A".to_string()
 }
 
+fn default_ui_scale_percent() -> u16 {
+    100
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         let root = default_workspace_root();
@@ -190,6 +196,7 @@ impl Default for AppConfig {
             avatar_path: None,
             workspace_root: root.clone(),
             font_size: 13,
+            ui_scale_percent: default_ui_scale_percent(),
             theme: "nord".to_string(),
             force_dom_renderer: false,
             workspaces: vec![WorkspaceProfileConfig {

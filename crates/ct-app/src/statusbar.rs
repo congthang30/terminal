@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::sysstats::SysStatsSnapshot;
-use gpui::{div, prelude::*, px, svg};
+use gpui::{div, prelude::*, svg};
 
 use crate::theme::{
     COMPACT_NAV_BREAKPOINT, FONT_SIZE_SMALL, GAP_PANE_STATUSBAR, GAP_STATUS_ITEMS, ICON_SM,

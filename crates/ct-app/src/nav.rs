@@ -1,4 +1,5 @@
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::theme::{

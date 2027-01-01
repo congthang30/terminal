@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{div, prelude::*};
 
 use crate::theme::{FONT_SIZE_SMALL, FONT_SIZE_STATUS, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens};
 

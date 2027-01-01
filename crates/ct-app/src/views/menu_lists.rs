@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::config_types::WorkspaceProfileConfig;
-use gpui::{Context, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, SharedString, div, prelude::*};
 
 use crate::theme::{FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens};
 use crate::views::menu_general::{action_btn, hint_text, section_label};

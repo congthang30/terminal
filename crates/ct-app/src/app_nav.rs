@@ -8,7 +8,9 @@ use gpui::{Context, Entity, Window, prelude::*};
 use crate::app::CtTerminalApp;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::statusbar::AppStatusLevel;
-use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
+use crate::theme::{
+    MAX_TERM_FONT_SIZE, MAX_UI_SCALE_PERCENT, MIN_TERM_FONT_SIZE, MIN_UI_SCALE_PERCENT, ThemeTokens,
+};
 use crate::theme_presets::find_theme_preset;
 use crate::views::menu_view::MenuView;
 
@@ -182,6 +184,9 @@ impl CtTerminalApp {
         let theme_changed = next.theme != self.theme_id;
         let next_font = next.font_size.clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
         let font_changed = next_font != self.font_size;
+        self.ui_scale_percent = next
+            .ui_scale_percent
+            .clamp(MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT);
         self.profile_name = next.profile_name.clone();
         self.workspace_root = next.workspace_root.clone();
         self.home_view.update(cx, |h, cx| {

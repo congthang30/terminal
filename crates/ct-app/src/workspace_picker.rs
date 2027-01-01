@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use crate::theme::ui_px as px;
 use ct_core::config::save_config;
 use ct_core::config_types::WorkspaceProfileConfig;
-use gpui::{Context, MouseButton, PathPromptOptions, Window, div, prelude::*, px};
+use gpui::{Context, MouseButton, PathPromptOptions, Window, div, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::nav::ActivePopover;

@@ -1,6 +1,7 @@
+use crate::theme::ui_px as px;
 use gpui::{
     App, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 use crate::theme::{

@@ -1,41 +1,40 @@
-use ct_core::shared_runtime::SharedStateRuntime;
-use std::collections::HashMap;
-use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-use ct_core::config_types::{AppConfig, SavedContextState, SessionState};
-use ct_core::pty::platform::local_clock_hhmm;
-use ct_core::sysstats::{SysStatsHandle, SysStatsSnapshot};
-use ct_core::views::agents::AgentCliPreset;
-use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
-
-use crate::app_agents::build_agents_view;
-use crate::app_nav::build_menu_view;
-use crate::app_workspaces::{WorkspaceRuntime, build_workspace_runtime};
-use crate::chrome::render_resize_strips;
-use crate::command_palette::build_palette_query;
-use crate::command_palette_render::render_command_palette;
-use crate::home_view::HomeView;
-use crate::nav::{ActivePopover, NavTabId};
-use crate::popovers::render_active_popover;
-use crate::sidebar_rail::render_sidebar_rail;
-use crate::statusbar::{StatusbarProps, render_statusbar};
-use crate::theme::{
-    COMPACT_NAV_BREAKPOINT, FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X,
-    ThemeTokens,
+use ct_core::{
+    config_types::{AppConfig, SavedContextState, SessionState},
+    pty::platform::local_clock_hhmm,
+    shared_runtime::SharedStateRuntime,
+    sysstats::{SysStatsHandle, SysStatsSnapshot},
+    views::agents::AgentCliPreset,
 };
-use crate::topbar::render_topbar;
-use crate::views::agents_view::AgentsView;
-use crate::views::docker_view::DockerView;
-use crate::views::files_view::FilesView;
-use crate::views::git_view::GitView;
-use crate::views::menu_view::MenuView;
-use crate::views::ports_view::PortsView;
-use crate::views::review_view::ReviewView;
-use crate::views::tasks_view::TasksView;
-use crate::views::terminal_view::TerminalView;
-use crate::views::text_field::InlineTextField;
+use gpui::{Context, Entity, MouseButton, Window, div, prelude::*};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, atomic::AtomicUsize},
+    time::Duration,
+};
+
+use crate::{
+    app_agents::build_agents_view,
+    app_nav::build_menu_view,
+    app_workspaces::{WorkspaceRuntime, build_workspace_runtime},
+    chrome::render_resize_strips,
+    command_palette::build_palette_query,
+    command_palette_render::render_command_palette,
+    home_view::HomeView,
+    nav::{ActivePopover, NavTabId},
+    popovers::render_active_popover,
+    sidebar_rail::render_sidebar_rail,
+    statusbar::{StatusbarProps, render_statusbar},
+    theme::{
+        COMPACT_NAV_BREAKPOINT, FONT_MONO, MARGIN_BOTTOM_WINDOW, RADIUS_WINDOW, SPACE_INSET_X,
+        ThemeTokens, clamp_ui_scale, effective_viewport_width, rem_size_for_scale, ui_px as px,
+    },
+    topbar::render_topbar,
+    views::{
+        agents_view::AgentsView, docker_view::DockerView, files_view::FilesView, git_view::GitView,
+        menu_view::MenuView, ports_view::PortsView, review_view::ReviewView, tasks_view::TasksView,
+        terminal_view::TerminalView, text_field::InlineTextField,
+    },
+};
 
 const STATUS_POLL_TICK: Duration = Duration::from_secs(1);
 const SESSION_DEBOUNCE_TICK: Duration = Duration::from_millis(350);
@@ -53,6 +52,7 @@ pub struct CtTerminalApp {
     pub theme_id: String,
     pub theme: ThemeTokens,
     pub font_size: u16,
+    pub ui_scale_percent: u16,
     pub agent_presets: Vec<AgentCliPreset>,
     pub home_view: Entity<HomeView>,
     pub files_view: Entity<FilesView>,
@@ -156,6 +156,8 @@ impl CtTerminalApp {
         })
         .detach();
 
+        let ui_scale_percent = clamp_ui_scale(config.ui_scale_percent);
+        window.set_rem_size(rem_size_for_scale(ui_scale_percent));
         Self {
             config,
             profile_name: ws.profile_name,
@@ -169,6 +171,7 @@ impl CtTerminalApp {
             theme_id: ws.theme_id,
             theme,
             font_size: ws.font_size,
+            ui_scale_percent,
             agent_presets: Vec::new(),
             home_view: ws.home_view,
             files_view: ws.files_view,
@@ -214,7 +217,9 @@ impl CtTerminalApp {
 
 impl Render for CtTerminalApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport_width = f32::from(window.viewport_size().width);
+        window.set_rem_size(rem_size_for_scale(self.ui_scale_percent));
+        let raw_w = f32::from(window.viewport_size().width);
+        let viewport_width = effective_viewport_width(raw_w, self.ui_scale_percent);
         let is_edge_to_edge = window.is_maximized() || window.is_fullscreen();
         let can_toggle_rail = viewport_width >= COMPACT_NAV_BREAKPOINT;
         let (status_level, bg_busy) = self.compute_status(cx);
@@ -227,7 +232,7 @@ impl Render for CtTerminalApp {
             .transient_notice
             .as_ref()
             .filter(|(_, ts)| ts.elapsed() < Duration::from_secs(4))
-            .map(|(msg, _)| msg.as_str());
+            .map(|(m, _)| m.as_str());
 
         let mut body_row = div()
             .flex()
@@ -241,7 +246,7 @@ impl Render for CtTerminalApp {
         }
         body_row = body_row.child(self.render_workspace_content());
 
-        let mut frame = div()
+        div()
             .id("window-frame")
             .relative()
             .flex()
@@ -278,21 +283,13 @@ impl Render for CtTerminalApp {
                 viewport_width,
                 theme: &self.theme,
             }))
-            .when(!is_edge_to_edge, |el| el.child(render_resize_strips()));
-
-        if let Some(popover) = render_active_popover(self, cx) {
-            frame = frame.child(popover);
-        }
-        if self.palette_open {
-            frame = frame.child(render_command_palette(self, can_toggle_rail, cx));
-        }
-        if let Some(busy_count) = self.close_confirm_busy {
-            frame = frame.child(crate::chrome::render_app_close_modal(
-                busy_count,
-                &self.theme,
-                cx,
-            ));
-        }
-        frame
+            .when(!is_edge_to_edge, |el| el.child(render_resize_strips()))
+            .when_some(render_active_popover(self, cx), |el, pop| el.child(pop))
+            .when(self.palette_open, |el| {
+                el.child(render_command_palette(self, can_toggle_rail, cx))
+            })
+            .when_some(self.close_confirm_busy, |el, busy| {
+                el.child(crate::chrome::render_app_close_modal(busy, &self.theme, cx))
+            })
     }
 }

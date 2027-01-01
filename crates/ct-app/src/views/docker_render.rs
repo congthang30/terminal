@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::views::docker::{ContainerAction, DockerContainer};
-use gpui::{Context, Entity, FontWeight, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, SEARCH_INPUT_WIDTH, SPACE_MD, SPACE_SM, SPACE_XS,

@@ -1,4 +1,5 @@
-use gpui::{CursorStyle, MouseButton, ResizeEdge, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{CursorStyle, MouseButton, ResizeEdge, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_STATUS, MODAL_WIDTH, RADIUS_CONTROL, RADIUS_PANEL,

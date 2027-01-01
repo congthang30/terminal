@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use crate::theme::ui_px as px;
 use gpui::{
     App, Context, FocusHandle, Focusable, KeyDownEvent, MouseButton, SharedString, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 use crate::theme::{

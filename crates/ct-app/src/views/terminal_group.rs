@@ -1,6 +1,7 @@
+use crate::theme::ui_px as px;
 use ct_core::pty::PaneId;
 use ct_terminal_view::TerminalPaneView;
-use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_STATUS, PANE_HEADER_HEIGHT, RADIUS_CONTROL, SPACE_SM,

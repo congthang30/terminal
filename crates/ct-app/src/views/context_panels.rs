@@ -1,4 +1,5 @@
-use gpui::{ClipboardItem, Context, FontWeight, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{ClipboardItem, Context, FontWeight, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,

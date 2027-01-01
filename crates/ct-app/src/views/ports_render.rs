@@ -1,6 +1,7 @@
+use crate::theme::ui_px as px;
 use ct_core::opener::open_external_url;
 use ct_core::views::ports::PortEntry;
-use gpui::{Context, FontWeight, div, prelude::*, px};
+use gpui::{Context, FontWeight, div, prelude::*};
 
 use crate::theme::{FONT_SIZE_SMALL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens};
 use crate::views::ports_view::{PortsView, ProtoFilter};

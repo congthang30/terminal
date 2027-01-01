@@ -3,12 +3,12 @@ use std::collections::{HashMap, HashSet};
 use ct_core::views::files::{FileEntry, FilePreview, list_directory, read_file_preview};
 use gpui::{
     ClipboardItem, Context, Entity, MouseButton, MouseMoveEvent, MouseUpEvent, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 use crate::theme::{
     FILES_SIDEBAR_DEFAULT, FILES_SIDEBAR_MAX, FILES_SIDEBAR_MIN, FONT_SIZE_SMALL, FONT_SIZE_STATUS,
-    RADIUS_PANEL, SPACE_MD, SPACE_SM, ThemeTokens,
+    RADIUS_PANEL, SPACE_MD, SPACE_SM, ThemeTokens, ui_px as px,
 };
 use crate::views::files_preview::{format_file_size, format_relative_path, render_preview_body};
 use crate::views::files_tree::{files_toolbar_btn, render_files_sidebar, render_files_splitter};

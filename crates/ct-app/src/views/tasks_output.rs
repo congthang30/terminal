@@ -1,4 +1,5 @@
-use gpui::{FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{FontWeight, MouseButton, SharedString, div, prelude::*};
 
 use crate::theme::{
     CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,

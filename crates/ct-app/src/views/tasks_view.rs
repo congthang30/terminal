@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+const TASK_NOTICE_TTL: Duration = Duration::from_secs(4);
 
 use ct_core::views::tasks::{
     ProjectTask, TaskRunOutcome, TaskSource, discover_workspace_tasks, run_project_task,
@@ -30,7 +33,7 @@ pub struct TasksView {
     pub(crate) selected_task_id: Option<String>,
     pub(crate) runs: HashMap<String, TaskRunState>,
     pub(crate) is_scanning: bool,
-    pub(crate) status_notice: Option<String>,
+    pub(crate) status_notice: Option<(String, Instant)>,
     pub(crate) error_message: Option<String>,
     pub(crate) theme: ThemeTokens,
     pub(crate) on_send_to_pane: SendToPaneCallback,
@@ -80,7 +83,13 @@ impl TasksView {
         self.workspace_root = root;
         self.selected_task_id = None;
         self.runs.clear();
+        self.status_notice = None;
+        self.error_message = None;
         self.rescan(cx);
+    }
+
+    pub(crate) fn active_status_notice(&self) -> Option<&str> {
+        active_notice_if_fresh(self.status_notice.as_ref(), Instant::now())
     }
 
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
@@ -200,7 +209,10 @@ impl TasksView {
         match cb(command, window, cx) {
             Ok(target) => {
                 self.error_message = None;
-                self.status_notice = Some(format!("Pasted command to '{target}' (without Enter)."));
+                self.status_notice = Some((
+                    format!("Pasted command to '{target}' (without Enter)."),
+                    Instant::now(),
+                ));
             }
             Err(msg) => {
                 self.status_notice = None;
@@ -211,8 +223,36 @@ impl TasksView {
     }
 }
 
+pub(crate) fn active_notice_if_fresh(
+    notice: Option<&(String, Instant)>,
+    now: Instant,
+) -> Option<&str> {
+    let (msg, created_at) = notice?;
+    (now.saturating_duration_since(*created_at) < TASK_NOTICE_TTL).then_some(msg.as_str())
+}
+
 impl Render for TasksView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         render_tasks_view(self, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_notice_expires_after_ttl() {
+        let now = Instant::now();
+        let fresh = (String::from("Pasted"), now);
+        assert_eq!(active_notice_if_fresh(Some(&fresh), now), Some("Pasted"));
+        assert_eq!(
+            active_notice_if_fresh(Some(&fresh), now + Duration::from_secs(3)),
+            Some("Pasted")
+        );
+        assert_eq!(
+            active_notice_if_fresh(Some(&fresh), now + TASK_NOTICE_TTL),
+            None
+        );
     }
 }

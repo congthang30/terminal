@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{Context, FontWeight, MouseButton, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_SMALL, RADIUS_CONTROL, RADIUS_PANEL, SPACE_LG, SPACE_MD, SPACE_SM,

@@ -14,6 +14,8 @@ const SESSION_FILE_NAME: &str = "session.toml";
 const SESSIONS_DIR_NAME: &str = "sessions";
 const MIN_FONT_SIZE: u16 = 8;
 const MAX_FONT_SIZE: u16 = 48;
+const MIN_UI_SCALE_PERCENT: u16 = 80;
+const MAX_UI_SCALE_PERCENT: u16 = 150;
 
 pub fn load_or_create_config() -> Result<AppConfig, AppError> {
     let dir = resolve_config_dir()?;
@@ -210,6 +212,12 @@ pub fn validate_config(config: &AppConfig) -> Result<(), AppError> {
         return Err(AppError::Validation(format!(
             "font_size {} must be between {MIN_FONT_SIZE} and {MAX_FONT_SIZE}",
             config.font_size
+        )));
+    }
+    if !(MIN_UI_SCALE_PERCENT..=MAX_UI_SCALE_PERCENT).contains(&config.ui_scale_percent) {
+        return Err(AppError::Validation(format!(
+            "ui_scale_percent {} must be between {MIN_UI_SCALE_PERCENT} and {MAX_UI_SCALE_PERCENT}",
+            config.ui_scale_percent
         )));
     }
     if let Some(raw_avatar) = config.avatar_path.as_deref()

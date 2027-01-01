@@ -1,4 +1,5 @@
-use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{Context, FontWeight, MouseButton, div, prelude::*};
 
 use crate::theme::{FONT_SIZE_SMALL, FONT_SIZE_STATUS, SPACE_MD, SPACE_SM, ThemeTokens};
 use crate::views::context_reader::render_agent_selector_row;

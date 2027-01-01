@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use crate::theme::ui_px as px;
 use ct_core::config_types::ShortcutsConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset, compute_layout_plan, cycle_focus_index};
 use ct_core::pty::PaneId;
 use ct_terminal_view::{TerminalLaunchConfig, TerminalPaneCallbacks, TerminalPaneView};
-use gpui::{Context, Entity, FocusHandle, Focusable, MouseButton, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FocusHandle, Focusable, MouseButton, Window, div, prelude::*};
 
 use crate::home_layout::render_home_layout_body;
 use crate::pane_tile::{HomePaneRecord, PaneTileRenderArgs, render_home_pane_tile};

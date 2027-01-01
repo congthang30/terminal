@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
+use crate::theme::ui_px as px;
 use ct_core::syntax::{SyntaxTokenKind, tokenize_code};
 use ct_core::views::files::FilePreview;
-use gpui::{Hsla, StyledText, div, img, prelude::*, px};
+use gpui::{Hsla, StyledText, div, img, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,

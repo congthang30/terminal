@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use crate::theme::ui_px as px;
 use ct_core::config_types::AppConfig;
 use ct_core::shortcuts::shortcut_entries;
-use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, Window, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_SMALL, RADIUS_CONTROL, RADIUS_PANEL, SPACE_LG, SPACE_MD, SPACE_SM,

@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::context::EntryKind;
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*};
 
 use crate::theme::{FONT_SIZE_SMALL, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens};
 use crate::views::context_render::ctx_btn;

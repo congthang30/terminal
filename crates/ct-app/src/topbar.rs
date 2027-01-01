@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::config::resolve_avatar_path;
-use gpui::{Context, FontWeight, MouseButton, MouseDownEvent, div, img, prelude::*, px, svg};
+use gpui::{Context, FontWeight, MouseButton, MouseDownEvent, div, img, prelude::*, svg};
 
 use crate::app::CtTerminalApp;
 use crate::assets::AVATAR_PLACEHOLDER_PATH;

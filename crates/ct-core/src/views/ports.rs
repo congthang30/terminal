@@ -117,11 +117,16 @@ pub fn verify_listening_port_owner(
     expected_process: &str,
     expected_start_ticks: Option<u64>,
 ) -> Result<(), AppError> {
+    let Some(expected_ticks) = expected_start_ticks else {
+        return Err(AppError::Validation(format!(
+            "cannot verify start time for PID {pid} ('{expected_process}') on port {expected_port}; aborted SIGTERM"
+        )));
+    };
     let ok = entries.iter().any(|e| {
         e.pid == Some(pid)
             && e.port == expected_port
             && e.process_name.as_deref().unwrap_or("system") == expected_process
-            && e.process_start_ticks == expected_start_ticks
+            && e.process_start_ticks == Some(expected_ticks)
     });
     if ok {
         return Ok(());

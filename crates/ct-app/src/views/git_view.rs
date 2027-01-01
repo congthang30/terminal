@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::views::git::{GitOverview, load_overview};
-use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, Window, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens,

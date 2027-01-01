@@ -1,7 +1,8 @@
+use crate::theme::ui_px as px;
 use ct_core::views::git::GitOverview;
 use ct_core::views::git_parse::{GitBranchItem, GitCommitItem, GitFileChange};
 use gpui::{
-    Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px,
+    Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*,
 };
 
 use crate::theme::{

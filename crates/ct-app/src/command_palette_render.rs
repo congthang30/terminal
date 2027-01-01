@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use gpui::{Context, FontWeight, MouseButton, SharedString, Window, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{Context, FontWeight, MouseButton, SharedString, Window, div, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::command_palette::filter_palette_commands;

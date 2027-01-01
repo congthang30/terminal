@@ -49,9 +49,26 @@ fn verify_listening_port_owner_rejects_recycled_pid_or_changed_port() {
     }];
     assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", Some(123_456)).is_ok());
     assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", Some(999_999)).is_err());
+    assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", None).is_err());
     assert!(verify_listening_port_owner(&entries, 4242, 8080, "python", Some(123_456)).is_err());
     assert!(verify_listening_port_owner(&entries, 4242, 9090, "node", Some(123_456)).is_err());
     assert!(verify_listening_port_owner(&entries, 9999, 8080, "node", Some(123_456)).is_err());
+}
+
+#[test]
+fn verify_listening_port_owner_rejects_unknown_start_ticks() {
+    let entries = vec![PortEntry {
+        protocol: "TCP".to_string(),
+        address: "127.0.0.1".to_string(),
+        port: 8080,
+        state: "LISTEN".to_string(),
+        pid: Some(4242),
+        process_name: Some("node".to_string()),
+        command_line: Some("node server.js".to_string()),
+        process_start_ticks: None,
+    }];
+    assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", None).is_err());
+    assert!(verify_listening_port_owner(&entries, 4242, 8080, "node", Some(123_456)).is_err());
 }
 
 #[test]

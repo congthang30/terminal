@@ -1,7 +1,8 @@
+use crate::theme::ui_px as px;
 use ct_core::config_types::SavedPaneState;
 use ct_core::pty::PaneId;
 use ct_terminal_view::TerminalPaneView;
-use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*, px, svg};
+use gpui::{Context, Entity, FontWeight, MouseButton, SharedString, div, prelude::*, svg};
 
 use crate::assets::{pane_icon_asset, watermark_icon_asset};
 use crate::home_view::HomeView;

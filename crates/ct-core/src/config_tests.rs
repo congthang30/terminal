@@ -107,6 +107,7 @@ ratio = 100.0
 
     let cfg = load_or_create_config_in(&dir).unwrap();
     assert_eq!(cfg.shortcuts.zoom_in, "Ctrl+=");
+    assert_eq!(cfg.ui_scale_percent, 100);
     let sess = load_or_create_session_in(&dir, &cfg).unwrap();
     assert_eq!(sess.panes[0].title, "Antigravity CLI");
     assert_eq!(sess.panes[0].startup_cmd.as_deref(), Some("agy"));
@@ -207,6 +208,14 @@ fn validate_config_rejects_invalid_fields_and_shortcut_conflicts() {
 
     cfg = AppConfig::default();
     cfg.font_size = 64;
+    assert!(validate_config(&cfg).is_err());
+
+    cfg = AppConfig::default();
+    cfg.ui_scale_percent = 70;
+    assert!(validate_config(&cfg).is_err());
+
+    cfg = AppConfig::default();
+    cfg.ui_scale_percent = 160;
     assert!(validate_config(&cfg).is_err());
 
     cfg = AppConfig::default();

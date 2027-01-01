@@ -1,7 +1,8 @@
 use std::time::Duration;
 
+use crate::theme::ui_px as px;
 use ct_core::views::ports::{PortEntry, kill_verified_port_process, list_listening_ports};
-use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, Window, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_PANEL, SEARCH_INPUT_WIDTH, SPACE_MD, SPACE_SM,

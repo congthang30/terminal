@@ -6,7 +6,7 @@ use gpui::{Context, KeyDownEvent, Window};
 
 use crate::app::CtTerminalApp;
 use crate::nav::{ActivePopover, NavTabId};
-use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE};
+use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, clamp_ui_scale, step_ui_scale};
 
 impl CtTerminalApp {
     pub fn apply_layout_preset(
@@ -102,14 +102,15 @@ impl CtTerminalApp {
         let next = (i32::from(self.font_size) + i32::from(delta))
             .clamp(i32::from(MIN_TERM_FONT_SIZE), i32::from(MAX_TERM_FONT_SIZE))
             as u16;
-        if next == self.font_size {
+        let next_scale = step_ui_scale(self.ui_scale_percent, delta);
+        if next == self.font_size && next_scale == self.ui_scale_percent {
             return;
         }
         self.font_size = next;
-        self.home_view
-            .update(cx, |home, cx| home.set_font_size(next, cx));
+        self.ui_scale_percent = next_scale;
+        self.home_view.update(cx, |h, cx| h.set_font_size(next, cx));
         self.terminal_view
-            .update(cx, |term, cx| term.set_font_size(next, cx));
+            .update(cx, |t, cx| t.set_font_size(next, cx));
         self.mark_session_dirty();
         cx.notify();
     }
@@ -233,6 +234,7 @@ impl CtTerminalApp {
                     .font_size
                     .clamp(MIN_TERM_FONT_SIZE, MAX_TERM_FONT_SIZE);
                 self.font_size = target;
+                self.ui_scale_percent = clamp_ui_scale(self.config.ui_scale_percent);
                 self.home_view
                     .update(cx, |h, cx| h.set_font_size(target, cx));
                 self.terminal_view

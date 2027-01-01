@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
+use crate::theme::ui_px as px;
 use ct_core::shortcuts::{find_shortcut_conflicts, shortcut_entries};
-use gpui::{Context, FontWeight, MouseButton, div, prelude::*, px};
+use gpui::{Context, FontWeight, MouseButton, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,

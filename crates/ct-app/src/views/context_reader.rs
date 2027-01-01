@@ -1,6 +1,7 @@
+use crate::theme::ui_px as px;
 use ct_core::context::ContextClock;
 use ct_core::shared_runtime::AgentInstanceRecord;
-use gpui::{Context, div, prelude::*, px};
+use gpui::{Context, div, prelude::*};
 
 use crate::theme::{CONTROL_HEIGHT, FONT_SIZE_SMALL, SPACE_SM, ThemeTokens};
 use crate::views::context_render::ctx_btn;

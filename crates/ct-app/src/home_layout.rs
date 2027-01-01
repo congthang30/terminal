@@ -1,7 +1,8 @@
+use crate::theme::ui_px as px;
 use ct_core::layout::{LayoutPlan, LayoutPreset};
 use gpui::{
     Context, CursorStyle, FontWeight, MouseButton, MouseDownEvent, SharedString, div, prelude::*,
-    px, relative,
+    relative,
 };
 
 use crate::home_view::{ActiveDrag, HomeView, NewPaneSpec};

@@ -1,10 +1,12 @@
+use crate::theme::ui_px as px;
 use ct_core::config::resolve_avatar_path;
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, img, prelude::*, px};
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, img, prelude::*};
 
 use crate::assets::AVATAR_PLACEHOLDER_PATH;
 use crate::theme::{
     AVATAR_PREVIEW_SIZE, CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE,
-    MIN_TERM_FONT_SIZE, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens,
+    MAX_UI_SCALE_PERCENT, MIN_TERM_FONT_SIZE, MIN_UI_SCALE_PERCENT, RADIUS_AVATAR, RADIUS_CONTROL,
+    SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens, UI_SCALE_SETTINGS_STEP,
 };
 use crate::views::menu_view::MenuView;
 
@@ -40,7 +42,8 @@ pub(crate) fn render_general_section(
                 .max_w(px(720.0))
                 .gap(px(SPACE_MD))
                 .child(render_avatar_card(view, avatar_img, avatar_missing, theme))
-                .child(render_font_size_card(view.draft.font_size, theme, cx)),
+                .child(render_font_size_card(view.draft.font_size, theme, cx))
+                .child(render_ui_scale_card(view.draft.ui_scale_percent, theme, cx)),
         )
 }
 
@@ -140,6 +143,72 @@ fn render_font_size_card(
                     theme,
                     cx.listener(|this, _, _, cx| {
                         this.draft.font_size = (this.draft.font_size + 1).min(MAX_TERM_FONT_SIZE);
+                        cx.notify();
+                    }),
+                )),
+        )
+}
+
+fn render_ui_scale_card(
+    ui_scale_percent: u16,
+    theme: &ThemeTokens,
+    cx: &mut Context<MenuView>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .pb(px(SPACE_MD))
+        .border_b_1()
+        .border_color(theme.border_subtle)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(section_label("Default UI Zoom Scale", theme))
+                .child(hint_text(
+                    format!(
+                        "Range {MIN_UI_SCALE_PERCENT}%–{MAX_UI_SCALE_PERCENT}% (Ctrl+= / Ctrl+- zooms both UI and terminal)."
+                    ),
+                    theme,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SPACE_SM))
+                .child(action_btn(
+                    "ui-scale-dec",
+                    "−",
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.draft.ui_scale_percent = this
+                            .draft
+                            .ui_scale_percent
+                            .saturating_sub(UI_SCALE_SETTINGS_STEP)
+                            .max(MIN_UI_SCALE_PERCENT);
+                        cx.notify();
+                    }),
+                ))
+                .child(
+                    div()
+                        .w(px(56.0))
+                        .text_center()
+                        .text_size(px(FONT_SIZE_STATUS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.accent_cyan_bright)
+                        .child(format!("{ui_scale_percent}%")),
+                )
+                .child(action_btn(
+                    "ui-scale-inc",
+                    "+",
+                    theme,
+                    cx.listener(|this, _, _, cx| {
+                        this.draft.ui_scale_percent = (this.draft.ui_scale_percent
+                            + UI_SCALE_SETTINGS_STEP)
+                            .min(MAX_UI_SCALE_PERCENT);
                         cx.notify();
                     }),
                 )),

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
+use crate::theme::ui_px as px;
 use ct_core::views::agents_monitor::{AgentPaneSnapshot, AgentStatus, PaneSurface, SourceFidelity};
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*};
 
 use crate::theme::{
     CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_MD,

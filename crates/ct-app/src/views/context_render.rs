@@ -1,4 +1,5 @@
-use gpui::{Context, MouseButton, SharedString, div, prelude::*, px};
+use crate::theme::ui_px as px;
+use gpui::{Context, MouseButton, SharedString, div, prelude::*};
 
 use crate::theme::{FONT_SIZE_SMALL, RADIUS_CONTROL, SPACE_LG, SPACE_SM, ThemeTokens};
 use crate::views::context_advanced_render::render_advanced_panel;

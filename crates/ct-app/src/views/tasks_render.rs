@@ -1,5 +1,6 @@
+use crate::theme::ui_px as px;
 use ct_core::views::tasks::{ProjectTask, TaskSource};
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*};
 
 use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, RADIUS_PANEL, SPACE_LG,
@@ -44,7 +45,7 @@ pub(crate) fn render_tasks_view(view: &TasksView, cx: &mut Context<TasksView>) -
             err.clone(),
             theme,
         )));
-    } else if let Some(ref ok) = view.status_notice {
+    } else if let Some(ok) = view.active_status_notice() {
         root = root.child(
             div()
                 .px(px(SPACE_LG))
@@ -54,7 +55,7 @@ pub(crate) fn render_tasks_view(view: &TasksView, cx: &mut Context<TasksView>) -
                 .bg(theme.bg_success_surface)
                 .text_size(px(FONT_SIZE_SMALL))
                 .text_color(theme.status_ready)
-                .child(ok.clone()),
+                .child(ok.to_string()),
         );
     }
     root.child(

@@ -1,6 +1,7 @@
+use crate::theme::ui_px as px;
 use ct_core::layout::LayoutPreset;
 use ct_core::views::agents::AgentCliPreset;
-use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, svg};
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, svg};
 
 use crate::app::CtTerminalApp;
 use crate::assets::pane_icon_asset;

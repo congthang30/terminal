@@ -58,6 +58,36 @@ pub const FONT_SIZE_STATUS: f32 = 12.5;
 pub const FONT_SIZE_SMALL: f32 = 12.0;
 pub const MIN_TERM_FONT_SIZE: u16 = 8;
 pub const MAX_TERM_FONT_SIZE: u16 = 32;
+pub const MIN_UI_SCALE_PERCENT: u16 = 80;
+pub const MAX_UI_SCALE_PERCENT: u16 = 150;
+pub const UI_SCALE_STEP_PERCENT: u16 = 5;
+pub const UI_SCALE_SETTINGS_STEP: u16 = 10;
+
+/// Converts a 100%-scale pixel length into `Rems` so the app UI scales with `Window::set_rem_size`.
+#[inline]
+pub fn ui_px(px_at_100: f32) -> gpui::Rems {
+    gpui::rems(px_at_100 / 16.0)
+}
+
+pub fn clamp_ui_scale(ui_scale_percent: u16) -> u16 {
+    ui_scale_percent.clamp(MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT)
+}
+
+pub fn step_ui_scale(current: u16, delta: i16) -> u16 {
+    let next = i32::from(current) + i32::from(delta) * i32::from(UI_SCALE_STEP_PERCENT);
+    next.clamp(
+        i32::from(MIN_UI_SCALE_PERCENT),
+        i32::from(MAX_UI_SCALE_PERCENT),
+    ) as u16
+}
+
+pub fn rem_size_for_scale(ui_scale_percent: u16) -> gpui::Pixels {
+    px(16.0 * f32::from(clamp_ui_scale(ui_scale_percent)) / 100.0)
+}
+
+pub fn effective_viewport_width(raw_width: f32, ui_scale_percent: u16) -> f32 {
+    raw_width * 100.0 / f32::from(clamp_ui_scale(ui_scale_percent))
+}
 
 pub const POPOVER_MIN_WIDTH: f32 = 200.0;
 pub const MODAL_WIDTH: f32 = 420.0;
@@ -250,5 +280,19 @@ impl ThemeTokens {
             banner_text: self.accent_cyan_bright,
             ansi: self.ansi,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_scale_clamps_rem_size_and_effective_viewport_width() {
+        assert_eq!(f32::from(rem_size_for_scale(100)), 16.0);
+        assert_eq!(f32::from(rem_size_for_scale(50)), 12.8);
+        assert_eq!(f32::from(rem_size_for_scale(200)), 24.0);
+        assert!((effective_viewport_width(1600.0, 100) - 1600.0).abs() < 0.01);
+        assert!((effective_viewport_width(1500.0, 150) - 1000.0).abs() < 0.01);
     }
 }

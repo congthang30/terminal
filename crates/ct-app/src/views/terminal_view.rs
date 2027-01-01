@@ -1,12 +1,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::theme::ui_px as px;
 use ct_core::config_types::{SavedTerminalViewState, ShortcutsConfig};
 use ct_core::layout::{
     FocusDirection, LayoutPreset, compute_layout_plan, cycle_focus_index, normalize_ratios,
 };
 use ct_core::pty::PaneId;
-use gpui::{Context, FocusHandle, Focusable, MouseButton, Window, div, prelude::*, px};
+use gpui::{Context, FocusHandle, Focusable, MouseButton, Window, div, prelude::*};
 
 use crate::home_view::StateChangedCallback;
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, RADIUS_PANEL, ThemeTokens};

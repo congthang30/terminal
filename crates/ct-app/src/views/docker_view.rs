@@ -1,9 +1,10 @@
 use std::time::Duration;
 
+use crate::theme::ui_px as px;
 use ct_core::views::docker::{
     ContainerAction, DockerContainer, fetch_container_logs, list_containers, run_container_action,
 };
-use gpui::{Context, Entity, Window, div, prelude::*, px};
+use gpui::{Context, Entity, Window, div, prelude::*};
 
 use crate::theme::{FONT_SIZE_SMALL, RADIUS_PANEL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens};
 use crate::views::docker_render::{matches_container, render_docker_table, render_docker_toolbar};

@@ -198,6 +198,7 @@ impl CtTerminalApp {
         };
         // Snapshot live context state synchronously before swapping workspaces.
         self.shared_context_state = Some(self.agents_view.read(cx).export_context_state(cx));
+        self.transient_notice = None;
         let outgoing = self.swap_active_workspace(incoming);
         self.cached_workspaces.insert(outgoing_key, outgoing);
         self.sync_shared_views_theme(cx);
