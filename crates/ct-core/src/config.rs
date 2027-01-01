@@ -135,6 +135,12 @@ pub(crate) fn load_or_create_session_in(
 ) -> Result<SessionState, AppError> {
     let legacy_path = dir.join(SESSION_FILE_NAME);
     if !legacy_path.exists() {
+        let ws_path = workspace_session_path(dir, &config.profile_name, &config.workspace_root);
+        if ws_path.exists() {
+            let existing = read_session_file(&ws_path)?;
+            write_toml_atomic(&legacy_path, &existing)?;
+            return Ok(existing);
+        }
         let initial = SessionState::from_config(config);
         save_session_in(dir, &initial)?;
         return Ok(initial);
