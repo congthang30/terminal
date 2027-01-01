@@ -171,10 +171,6 @@ impl TerminalView {
         cx.notify();
     }
 
-    pub fn set_workspace_root(&mut self, root: String) {
-        self.workspace_root = root;
-    }
-
     pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
         let palette = theme.to_terminal_palette();
         self.theme = theme;

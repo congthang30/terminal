@@ -9,6 +9,12 @@ use crate::app::CtTerminalApp;
 use crate::nav::ActivePopover;
 use crate::theme::{FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens};
 
+#[derive(Debug, Clone)]
+pub(crate) enum PendingConfigAction {
+    SaveSettings,
+    AddAndSwitchWorkspace(WorkspaceProfileConfig),
+}
+
 pub(crate) fn workspace_name_from_path(path: &Path, existing: &[WorkspaceProfileConfig]) -> String {
     let base = path
         .file_name()
@@ -108,15 +114,27 @@ impl CtTerminalApp {
         };
         let mut next_cfg = self.config.clone();
         next_cfg.workspaces.push(ws.clone());
-        if self.request_save_config(next_cfg, cx) {
-            self.switch_workspace(ws, window, cx);
-        }
+        self.request_save_config(
+            next_cfg,
+            PendingConfigAction::AddAndSwitchWorkspace(ws),
+            Some(window),
+            cx,
+        );
     }
 
     /// Centralized config write guard: blocks unconfirmed overwrites in recovery mode.
-    pub fn request_save_config(&mut self, next: AppConfig, cx: &mut Context<Self>) -> bool {
+    pub fn request_save_config(
+        &mut self,
+        next: AppConfig,
+        action: PendingConfigAction,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.config_recovery_error.is_some() {
-            self.pending_config_overwrite = Some(next);
+            self.pending_config_overwrite = Some((next, action));
+            if let Some(win) = window {
+                self.modal_focus.focus(win, cx);
+            }
             self.menu_view.update(cx, |m, cx| {
                 m.set_status_banner(
                     true,
@@ -129,7 +147,13 @@ impl CtTerminalApp {
         }
         match save_config_guarded(&next, false, false) {
             Ok(_) => {
-                self.finish_config_save(next, "Saved to config.toml and applied live.".into(), cx);
+                self.finish_config_save(
+                    next,
+                    action,
+                    "Saved to config.toml and applied live.".into(),
+                    window,
+                    cx,
+                );
                 true
             }
             Err(err) => {
@@ -142,43 +166,65 @@ impl CtTerminalApp {
         }
     }
 
-    pub fn cancel_config_overwrite(&mut self, cx: &mut Context<Self>) {
+    pub fn cancel_config_overwrite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_config_overwrite = None;
+        self.restore_active_tab_focus(window, cx);
         cx.notify();
     }
 
-    pub fn confirm_config_overwrite(&mut self, cx: &mut Context<Self>) {
-        let Some(next) = self.pending_config_overwrite.take() else {
+    pub fn confirm_config_overwrite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((next, action)) = self.pending_config_overwrite.take() else {
             return;
         };
         match save_config_guarded(&next, true, true) {
             Ok(bak) => {
                 self.config_recovery_error = None;
-                let msg = if bak.is_some() {
-                    "Backed up original config.toml.bak and saved settings.".to_string()
-                } else {
-                    "Saved to config.toml and applied live.".to_string()
+                let msg = match bak
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                {
+                    Some(name) => format!("Backed up {name} and saved settings."),
+                    None => "Saved to config.toml and applied live.".to_string(),
                 };
                 self.transient_notice = Some((msg.clone(), std::time::Instant::now()));
-                self.finish_config_save(next, msg, cx);
+                self.finish_config_save(next, action, msg, Some(window), cx);
             }
             Err(err) => {
                 let msg = format!("Overwrite failed (recovery mode kept): {err}");
                 self.transient_notice = Some((msg.clone(), std::time::Instant::now()));
                 self.menu_view
                     .update(cx, |m, cx| m.set_status_banner(true, msg, cx));
+                self.restore_active_tab_focus(window, cx);
                 cx.notify();
             }
         }
     }
 
-    fn finish_config_save(&mut self, next: AppConfig, banner: String, cx: &mut Context<Self>) {
+    fn finish_config_save(
+        &mut self,
+        next: AppConfig,
+        action: PendingConfigAction,
+        banner: String,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         let workspaces = next.workspaces.clone();
         self.apply_saved_config(next.clone(), cx);
         self.menu_view.update(cx, |m, cx| {
             m.sync_workspaces(workspaces, cx);
             m.mark_config_saved(next, banner, cx);
         });
+        match action {
+            PendingConfigAction::AddAndSwitchWorkspace(ws) => {
+                if let Some(win) = window {
+                    self.switch_workspace(ws, win, cx);
+                }
+            }
+            PendingConfigAction::SaveSettings => {
+                if let Some(win) = window {
+                    self.restore_active_tab_focus(win, cx);
+                }
+            }
+        }
     }
 
     pub(crate) fn start_background_timers(cx: &mut Context<Self>) {

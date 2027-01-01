@@ -44,7 +44,12 @@ pub(crate) fn build_menu_view(
                 // WHY: defer avoids re-entrantly borrowing MenuView while save_draft holds &mut self.
                 cx.defer(move |cx| {
                     if let Err(err) = weak.update(cx, |app, cx| {
-                        app.request_save_config(next_cfg, cx);
+                        app.request_save_config(
+                            next_cfg,
+                            crate::workspace_picker::PendingConfigAction::SaveSettings,
+                            None,
+                            cx,
+                        );
                     }) {
                         tracing::debug!(error = %err, "config save dropped");
                     }
@@ -194,25 +199,12 @@ impl CtTerminalApp {
         self.ui_scale_percent = next
             .ui_scale_percent
             .clamp(MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT);
-        self.profile_name = next.profile_name.clone();
-        self.workspace_root = next.workspace_root.clone();
-        self.home_view.update(cx, |h, cx| {
-            h.set_workspace_root(next.workspace_root.clone());
-            h.set_shortcuts(next.shortcuts.clone(), cx);
-        });
-        self.terminal_view.update(cx, |t, cx| {
-            t.set_workspace_root(next.workspace_root.clone());
-            t.set_shortcuts(next.shortcuts.clone(), cx);
-        });
-        self.files_view.update(cx, |v, cx| {
-            v.set_workspace_root(next.workspace_root.clone(), cx)
-        });
-        self.git_view.update(cx, |v, cx| {
-            v.set_workspace_root(next.workspace_root.clone(), cx)
-        });
-        self.tasks_view.update(cx, |v, cx| {
-            v.set_workspace_root(next.workspace_root.clone(), cx)
-        });
+        // WHY: keep active runtime workspace identity (profile_name/workspace_root) intact
+        // so saving Settings or adding a Workspace never relabels the active workspace's session.
+        self.home_view
+            .update(cx, |h, cx| h.set_shortcuts(next.shortcuts.clone(), cx));
+        self.terminal_view
+            .update(cx, |t, cx| t.set_shortcuts(next.shortcuts.clone(), cx));
         self.review_view
             .update(cx, |v, cx| v.set_workspaces(next.workspaces.clone(), cx));
         self.config = next;

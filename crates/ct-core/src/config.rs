@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::config_types::unique_backup_path;
 pub use crate::config_types::{
     AppConfig, SessionState, WorkspaceProfileConfig, workspace_session_slug,
 };
@@ -52,7 +53,7 @@ pub(crate) fn save_config_guarded_in(
     }
     let path = dir.join(CONFIG_FILE_NAME);
     let backup_path = if in_recovery && path.exists() {
-        let bak = dir.join("config.toml.bak");
+        let bak = unique_backup_path(dir, CONFIG_FILE_NAME);
         fs::copy(&path, &bak).map_err(|err| {
             AppError::Config(format!(
                 "failed to back up {} to {}: {err}",

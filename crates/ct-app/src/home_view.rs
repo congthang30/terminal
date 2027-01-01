@@ -153,10 +153,6 @@ impl HomeView {
         cx.notify();
     }
 
-    pub fn set_workspace_root(&mut self, next_root: String) {
-        self.workspace_root = next_root;
-    }
-
     pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
         let palette = theme.to_terminal_palette();
         self.theme = theme;

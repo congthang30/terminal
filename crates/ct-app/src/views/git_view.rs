@@ -52,13 +52,6 @@ impl GitView {
         view
     }
 
-    pub fn set_workspace_root(&mut self, next_root: String, cx: &mut Context<Self>) {
-        self.workspace_root = next_root;
-        self.selected = None;
-        self.diff_text.clear();
-        self.refresh(cx);
-    }
-
     pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
         self.theme = theme.clone();
         self.commit_input.update(cx, |i, cx| i.set_theme(theme, cx));

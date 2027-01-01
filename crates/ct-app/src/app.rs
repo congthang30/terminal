@@ -69,8 +69,10 @@ pub struct CtTerminalApp {
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
     pub(crate) clock_hhmm: String,
     pub(crate) close_confirm_busy: Option<usize>,
+    pub(crate) modal_focus: gpui::FocusHandle,
     pub(crate) config_recovery_error: Option<String>,
-    pub(crate) pending_config_overwrite: Option<AppConfig>,
+    pub(crate) pending_config_overwrite:
+        Option<(AppConfig, crate::workspace_picker::PendingConfigAction)>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
@@ -173,6 +175,7 @@ impl CtTerminalApp {
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
             close_confirm_busy: None,
+            modal_focus: cx.focus_handle(),
             config_recovery_error: config_load_error,
             pending_config_overwrite: None,
             transient_notice: startup_notice,
@@ -188,6 +191,11 @@ impl CtTerminalApp {
 impl Render for CtTerminalApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(rem_size_for_scale(self.ui_scale_percent));
+        if (self.pending_config_overwrite.is_some() || self.close_confirm_busy.is_some())
+            && !self.modal_focus.is_focused(window)
+        {
+            self.modal_focus.focus(window, cx);
+        }
         let raw_w = f32::from(window.viewport_size().width);
         let viewport_width = effective_viewport_width(raw_w, self.ui_scale_percent);
         let is_edge_to_edge = window.is_maximized() || window.is_fullscreen();
@@ -259,7 +267,12 @@ impl Render for CtTerminalApp {
                 el.child(render_command_palette(self, can_toggle_rail, cx))
             })
             .when_some(self.close_confirm_busy, |el, busy| {
-                el.child(crate::chrome::render_app_close_modal(busy, &self.theme, cx))
+                el.child(crate::chrome::render_app_close_modal(
+                    busy,
+                    &self.modal_focus,
+                    &self.theme,
+                    cx,
+                ))
             })
             .when(self.pending_config_overwrite.is_some(), |el| {
                 let err = self
@@ -268,6 +281,7 @@ impl Render for CtTerminalApp {
                     .unwrap_or("invalid config");
                 el.child(crate::chrome::render_config_overwrite_modal(
                     err,
+                    &self.modal_focus,
                     &self.theme,
                     cx,
                 ))

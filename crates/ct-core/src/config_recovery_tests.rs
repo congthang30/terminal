@@ -76,15 +76,83 @@ command_palette = "Ctrl+Shift+P"
     // Unconfirmed write (e.g. Add Workspace or unconfirmed Save) must fail and preserve disk file.
     assert!(save_config_guarded_in(&dir, &fallback, true, false).is_err());
     assert_eq!(fs::read_to_string(&cfg_path).unwrap(), broken_toml);
-    assert!(!dir.join("config.toml.bak").exists());
 
-    // Confirmed overwrite backs up original config.toml before atomic save.
-    let bak = save_config_guarded_in(&dir, &fallback, true, true)
+    // Confirmed overwrite creates a timestamped backup before atomic save.
+    let bak1 = save_config_guarded_in(&dir, &fallback, true, true)
         .unwrap()
-        .expect("backup path should be created");
-    assert_eq!(fs::read_to_string(&bak).unwrap(), broken_toml);
+        .expect("first backup path should be created");
+    assert_eq!(fs::read_to_string(&bak1).unwrap(), broken_toml);
     let reloaded = load_or_create_config_in(&dir).unwrap();
     assert_eq!(reloaded.workspaces.len(), fallback.workspaces.len());
+
+    // A second consecutive recovery must NOT overwrite the first backup.
+    let second_broken = "not valid toml = [";
+    fs::write(&cfg_path, second_broken).unwrap();
+    let bak2 = save_config_guarded_in(&dir, &fallback, true, true)
+        .unwrap()
+        .expect("second backup path should be created");
+    assert_ne!(bak1, bak2);
+    assert_eq!(fs::read_to_string(&bak1).unwrap(), broken_toml);
+    assert_eq!(fs::read_to_string(&bak2).unwrap(), second_broken);
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn adding_workspace_while_on_b_preserves_workspace_a_and_b_sessions() {
+    let dir = unique_temp_dir("ws-isolation");
+    let ws_a = WorkspaceProfileConfig {
+        name: "Alpha".to_string(),
+        root_path: "/tmp/alpha".to_string(),
+    };
+    let ws_b = WorkspaceProfileConfig {
+        name: "Beta".to_string(),
+        root_path: "/tmp/beta".to_string(),
+    };
+    let ws_c = WorkspaceProfileConfig {
+        name: "Gamma".to_string(),
+        root_path: "/tmp/gamma".to_string(),
+    };
+    let mut cfg = AppConfig {
+        profile_name: ws_a.name.clone(),
+        workspace_root: ws_a.root_path.clone(),
+        workspaces: vec![ws_a.clone(), ws_b.clone()],
+        ..AppConfig::default()
+    };
+    let mut sess_a = SessionState::for_workspace(&cfg, &ws_a);
+    sess_a.panes.push(crate::config_types::SavedPaneState {
+        id: "pane-a".into(),
+        title: "Alpha Codex".into(),
+        icon: "terminal".into(),
+        watermark: "none".into(),
+        cwd: ws_a.root_path.clone(),
+        startup_cmd: None,
+        ratio: 100.0,
+    });
+    save_session_in(&dir, &sess_a).unwrap();
+
+    let mut sess_b = SessionState::for_workspace(&cfg, &ws_b);
+    sess_b.panes.push(crate::config_types::SavedPaneState {
+        id: "pane-b".into(),
+        title: "Beta Agy".into(),
+        icon: "terminal".into(),
+        watermark: "none".into(),
+        cwd: ws_b.root_path.clone(),
+        startup_cmd: None,
+        ratio: 100.0,
+    });
+    save_session_in(&dir, &sess_b).unwrap();
+
+    // Active runtime is B; adding C saves config (where default is still A) and saves B under B.
+    cfg.workspaces.push(ws_c.clone());
+    save_config_guarded_in(&dir, &cfg, false, false).unwrap();
+    save_session_in(&dir, &sess_b).unwrap();
+    let _sess_c = load_workspace_session_in(&dir, &cfg, &ws_c).unwrap();
+
+    let restored_a = load_workspace_session_in(&dir, &cfg, &ws_a).unwrap();
+    let restored_b = load_workspace_session_in(&dir, &cfg, &ws_b).unwrap();
+    assert_eq!(restored_a.panes[0].id, "pane-a");
+    assert_eq!(restored_b.panes[0].id, "pane-b");
 
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -278,3 +278,21 @@ pub fn workspace_session_slug(name: &str, root_path: &str) -> String {
     }
     format!("{short}-{hash:08x}")
 }
+
+pub(crate) fn unique_backup_path(dir: &std::path::Path, file_name: &str) -> std::path::PathBuf {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let first = dir.join(format!("{file_name}.bak.{ts}"));
+    if !first.exists() {
+        return first;
+    }
+    for n in 1u32..10_000 {
+        let candidate = dir.join(format!("{file_name}.bak.{ts}-{n}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dir.join(format!("{file_name}.bak.{ts}-overflow"))
+}

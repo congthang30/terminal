@@ -61,17 +61,6 @@ impl FilesView {
         view
     }
 
-    pub fn set_workspace_root(&mut self, next_root: String, cx: &mut Context<Self>) {
-        self.workspace_root = next_root;
-        self.selected_path = None;
-        self.selected_ext = None;
-        self.preview = None;
-        self.preview_error = None;
-        self.expanded_dirs.clear();
-        self.dir_cache.clear();
-        self.refresh_root(cx);
-    }
-
     pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
         self.theme = theme.clone();
         self.search_input.update(cx, |i, cx| i.set_theme(theme, cx));

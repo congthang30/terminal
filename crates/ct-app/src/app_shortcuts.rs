@@ -31,6 +31,7 @@ impl CtTerminalApp {
         let busy = self.total_busy_panes(cx);
         if busy > 0 {
             self.close_confirm_busy = Some(busy);
+            self.modal_focus.focus(window, cx);
             cx.notify();
             return;
         }
@@ -186,16 +187,11 @@ impl CtTerminalApp {
             self.handle_palette_key(ks.key.as_str(), window, cx);
             return;
         }
-        if ks.key == "escape" {
-            if self.pending_config_overwrite.is_some() {
-                self.cancel_config_overwrite(cx);
-            } else if self.close_confirm_busy.is_some() {
-                self.close_confirm_busy = None;
-            } else if self.active_popover != ActivePopover::None {
-                self.active_popover = ActivePopover::None;
-            } else {
-                return;
-            }
+        if self.handle_modal_key(ks.key.as_str(), window, cx) {
+            return;
+        }
+        if ks.key == "escape" && self.active_popover != ActivePopover::None {
+            self.active_popover = ActivePopover::None;
             cx.stop_propagation();
             cx.notify();
             return;

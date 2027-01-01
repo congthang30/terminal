@@ -79,15 +79,6 @@ impl TasksView {
         cx.notify();
     }
 
-    pub fn set_workspace_root(&mut self, root: String, cx: &mut Context<Self>) {
-        self.workspace_root = root;
-        self.selected_task_id = None;
-        self.runs.clear();
-        self.status_notice = None;
-        self.error_message = None;
-        self.rescan(cx);
-    }
-
     pub(crate) fn active_status_notice(&self) -> Option<&str> {
         active_notice_if_fresh(self.status_notice.as_ref(), Instant::now())
     }

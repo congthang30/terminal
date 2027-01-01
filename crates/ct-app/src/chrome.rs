@@ -91,31 +91,9 @@ pub fn render_resize_strips() -> impl IntoElement {
 
 pub fn render_app_close_modal(
     busy_count: usize,
+    modal_focus: &gpui::FocusHandle,
     theme: &ThemeTokens,
     cx: &mut gpui::Context<crate::app::CtTerminalApp>,
-) -> impl IntoElement {
-    let cancel_ref = cx.entity();
-    let confirm_ref = cancel_ref.clone();
-    render_close_confirm_modal(
-        busy_count,
-        theme,
-        move |_, cx| {
-            cancel_ref.update(cx, |app, cx| {
-                app.close_confirm_busy = None;
-                cx.notify();
-            });
-        },
-        move |window, cx| {
-            confirm_ref.update(cx, |app, cx| app.force_quit(window, cx));
-        },
-    )
-}
-
-pub fn render_close_confirm_modal(
-    busy_count: usize,
-    theme: &ThemeTokens,
-    on_cancel: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
-    on_confirm: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     let noun = if busy_count == 1 {
         "pane has"
@@ -125,96 +103,72 @@ pub fn render_close_confirm_modal(
     let body = format!(
         "{busy_count} {noun} an active foreground process. Close ct-terminal and terminate them?"
     );
-
-    div()
-        .id("close-confirm-backdrop")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.bg_backdrop)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(SPACE_MD))
-                .w(px(MODAL_WIDTH))
-                .p(px(SPACE_XL))
-                .rounded(px(RADIUS_PANEL))
-                .bg(theme.bg_overlay)
-                .border_1()
-                .border_color(theme.border_focused)
-                .shadow(theme.popover_shadow())
-                .child(
-                    div()
-                        .text_size(px(FONT_SIZE_PROFILE))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.text_primary)
-                        .child("Active processes running"),
-                )
-                .child(
-                    div()
-                        .text_size(px(FONT_SIZE_STATUS))
-                        .text_color(theme.text_muted)
-                        .child(body),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(SPACE_SM))
-                        .pt(px(SPACE_SM))
-                        .child(
-                            div()
-                                .id("modal-cancel")
-                                .px(px(SPACE_LG))
-                                .py(px(SPACE_SM))
-                                .rounded(px(RADIUS_CONTROL))
-                                .border_1()
-                                .border_color(theme.border_subtle)
-                                .text_color(theme.text_primary)
-                                .text_size(px(FONT_SIZE_STATUS))
-                                .cursor_pointer()
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    on_cancel(window, cx);
-                                })
-                                .child("Cancel"),
-                        )
-                        .child(
-                            div()
-                                .id("modal-confirm")
-                                .px(px(SPACE_LG))
-                                .py(px(SPACE_SM))
-                                .rounded(px(RADIUS_CONTROL))
-                                .border_1()
-                                .border_color(theme.status_error)
-                                .bg(theme.bg_danger_surface)
-                                .text_color(theme.text_primary)
-                                .text_size(px(FONT_SIZE_STATUS))
-                                .cursor_pointer()
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    on_confirm(window, cx);
-                                })
-                                .child("Close anyway"),
-                        ),
-                ),
-        )
+    let cancel_ref = cx.entity();
+    let confirm_ref = cancel_ref.clone();
+    render_confirm_dialog(
+        "close-confirm",
+        "Active processes running",
+        body,
+        "Close anyway",
+        modal_focus,
+        theme,
+        move |window, cx| {
+            cancel_ref.update(cx, |app, cx| {
+                app.close_confirm_busy = None;
+                app.restore_active_tab_focus(window, cx);
+                cx.notify();
+            });
+        },
+        move |window, cx| {
+            confirm_ref.update(cx, |app, cx| app.force_quit(window, cx));
+        },
+    )
 }
 
 pub fn render_config_overwrite_modal(
     recovery_err: &str,
+    modal_focus: &gpui::FocusHandle,
     theme: &ThemeTokens,
-    cx: &mut Context<crate::app::CtTerminalApp>,
+    cx: &mut gpui::Context<crate::app::CtTerminalApp>,
 ) -> impl IntoElement {
     let body = format!(
-        "config.toml failed to load ({recovery_err}). Overwriting will save a backup to config.toml.bak first."
+        "config.toml failed to load ({recovery_err}). Overwriting will save a timestamped backup first."
     );
+    let cancel_ref = cx.entity();
+    let confirm_ref = cancel_ref.clone();
+    render_confirm_dialog(
+        "cfg-overwrite",
+        "Overwrite broken config.toml?",
+        body,
+        "Backup & Overwrite",
+        modal_focus,
+        theme,
+        move |window, cx| {
+            cancel_ref.update(cx, |app, cx| app.cancel_config_overwrite(window, cx));
+        },
+        move |window, cx| {
+            confirm_ref.update(cx, |app, cx| app.confirm_config_overwrite(window, cx));
+        },
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shared focus-trapped confirmation dialog helper"
+)]
+fn render_confirm_dialog(
+    id_prefix: &'static str,
+    title: &'static str,
+    body: String,
+    confirm_label: &'static str,
+    modal_focus: &gpui::FocusHandle,
+    theme: &ThemeTokens,
+    on_cancel: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+    on_confirm: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
     div()
-        .id("config-overwrite-backdrop")
+        .id(format!("{id_prefix}-backdrop"))
+        .track_focus(modal_focus)
         .absolute()
         .inset_0()
         .flex()
@@ -239,7 +193,7 @@ pub fn render_config_overwrite_modal(
                         .text_size(px(FONT_SIZE_PROFILE))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text_primary)
-                        .child("Overwrite broken config.toml?"),
+                        .child(title),
                 )
                 .child(
                     div()
@@ -255,7 +209,7 @@ pub fn render_config_overwrite_modal(
                         .pt(px(SPACE_SM))
                         .child(
                             div()
-                                .id("cfg-overwrite-cancel")
+                                .id(format!("{id_prefix}-cancel"))
                                 .px(px(SPACE_LG))
                                 .py(px(SPACE_SM))
                                 .rounded(px(RADIUS_CONTROL))
@@ -264,18 +218,15 @@ pub fn render_config_overwrite_modal(
                                 .text_color(theme.text_primary)
                                 .text_size(px(FONT_SIZE_STATUS))
                                 .cursor_pointer()
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.cancel_config_overwrite(cx);
-                                    }),
-                                )
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    on_cancel(window, cx);
+                                })
                                 .child("Cancel"),
                         )
                         .child(
                             div()
-                                .id("cfg-overwrite-confirm")
+                                .id(format!("{id_prefix}-confirm"))
                                 .px(px(SPACE_LG))
                                 .py(px(SPACE_SM))
                                 .rounded(px(RADIUS_CONTROL))
@@ -285,15 +236,45 @@ pub fn render_config_overwrite_modal(
                                 .text_color(theme.text_primary)
                                 .text_size(px(FONT_SIZE_STATUS))
                                 .cursor_pointer()
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.confirm_config_overwrite(cx);
-                                    }),
-                                )
-                                .child("Backup & Overwrite"),
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    on_confirm(window, cx);
+                                })
+                                .child(confirm_label),
                         ),
                 ),
         )
+}
+
+impl crate::app::CtTerminalApp {
+    pub(crate) fn handle_modal_key(
+        &mut self,
+        key: &str,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> bool {
+        if self.pending_config_overwrite.is_some() {
+            cx.stop_propagation();
+            match key {
+                "escape" => self.cancel_config_overwrite(window, cx),
+                "enter" => self.confirm_config_overwrite(window, cx),
+                _ => {}
+            }
+            return true;
+        }
+        if self.close_confirm_busy.is_some() {
+            cx.stop_propagation();
+            match key {
+                "escape" => {
+                    self.close_confirm_busy = None;
+                    self.restore_active_tab_focus(window, cx);
+                    cx.notify();
+                }
+                "enter" => self.force_quit(window, cx),
+                _ => {}
+            }
+            return true;
+        }
+        false
+    }
 }
