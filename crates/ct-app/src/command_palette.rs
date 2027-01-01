@@ -1,8 +1,31 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use ct_core::layout::LayoutPreset;
-use gpui::{Context, Focusable, Window};
+use gpui::{Context, Entity, Focusable, Window, prelude::*};
 
 use crate::app::CtTerminalApp;
 use crate::nav::{NAV_TABS, NavTabId};
+use crate::theme::ThemeTokens;
+use crate::views::text_field::InlineTextField;
+
+pub(crate) fn build_palette_query(
+    selected: &Arc<AtomicUsize>,
+    theme: &ThemeTokens,
+    cx: &mut Context<CtTerminalApp>,
+) -> Entity<InlineTextField> {
+    let sel = Arc::clone(selected);
+    cx.new(|cx| {
+        InlineTextField::new(
+            "command-palette-input",
+            "Type a command or route…",
+            theme.clone(),
+            Some(Arc::new(move |_| sel.store(0, Ordering::Release))),
+            None,
+            cx,
+        )
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteCommand {
@@ -128,7 +151,7 @@ pub fn filter_palette_commands(query: &str) -> Vec<PaletteItem> {
 impl CtTerminalApp {
     pub fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_open = !self.palette_open;
-        self.palette_selected = 0;
+        self.palette_selected.store(0, Ordering::Release);
         self.palette_query.update(cx, |f, cx| f.clear(cx));
         if self.palette_open {
             let handle = self.palette_query.read(cx).focus_handle(cx);
@@ -144,7 +167,7 @@ impl CtTerminalApp {
             return;
         }
         self.palette_open = false;
-        self.palette_selected = 0;
+        self.palette_selected.store(0, Ordering::Release);
         self.restore_active_tab_focus(window, cx);
         cx.notify();
     }
@@ -156,15 +179,24 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         self.palette_open = false;
-        self.palette_selected = 0;
+        self.palette_selected.store(0, Ordering::Release);
         match cmd {
             PaletteCommand::SwitchTab(tab) => self.select_tab(tab, window, cx),
-            PaletteCommand::ToggleRail => self.toggle_sidebar_rail(cx),
+            PaletteCommand::ToggleRail => {
+                self.toggle_sidebar_rail(cx);
+                self.restore_active_tab_focus(window, cx);
+            }
             PaletteCommand::OpenAgentLauncher => self.handle_add_button(window, cx),
             PaletteCommand::ApplyLayout(preset) => self.apply_layout_preset(preset, window, cx),
             PaletteCommand::NextWaitingAgent => self.jump_to_next_waiting_agent(window, cx),
-            PaletteCommand::FontZoomIn => self.adjust_font_size(1, cx),
-            PaletteCommand::FontZoomOut => self.adjust_font_size(-1, cx),
+            PaletteCommand::FontZoomIn => {
+                self.adjust_font_size(1, cx);
+                self.restore_active_tab_focus(window, cx);
+            }
+            PaletteCommand::FontZoomOut => {
+                self.adjust_font_size(-1, cx);
+                self.restore_active_tab_focus(window, cx);
+            }
             PaletteCommand::FontZoomReset => {
                 let target = self.config.font_size.clamp(
                     crate::theme::MIN_TERM_FONT_SIZE,
@@ -172,6 +204,7 @@ impl CtTerminalApp {
                 );
                 let delta = (i32::from(target) - i32::from(self.font_size)) as i16;
                 self.adjust_font_size(delta, cx);
+                self.restore_active_tab_focus(window, cx);
             }
         }
         cx.notify();

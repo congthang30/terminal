@@ -5,6 +5,7 @@ use crate::theme::{
     FONT_SIZE_PROFILE, FONT_SIZE_SMALL, FONT_SIZE_STATUS, RADIUS_CONTROL, RADIUS_PANEL, SPACE_LG,
     SPACE_MD, SPACE_SM, SPACE_XS, STATUS_DOT_SIZE, ThemeTokens,
 };
+use crate::views::primitives::{NoticeTone, ui_notice};
 use crate::views::tasks_output::{pill_btn, render_output_panel};
 use crate::views::tasks_view::{TaskRunState, TasksView};
 
@@ -23,7 +24,7 @@ pub(crate) fn render_tasks_view(view: &TasksView, cx: &mut Context<TasksView>) -
     let list_col = render_task_list(view, theme, cx);
     let output_col = render_output_panel(view, theme);
 
-    div()
+    let mut root = div()
         .flex()
         .flex_col()
         .flex_1()
@@ -35,16 +36,36 @@ pub(crate) fn render_tasks_view(view: &TasksView, cx: &mut Context<TasksView>) -
         .border_color(theme.border_unfocused)
         .bg(theme.bg_window)
         .overflow_hidden()
-        .child(header)
-        .child(
+        .child(header);
+    if let Some(ref err) = view.error_message {
+        root = root.child(div().px(px(SPACE_MD)).pt(px(SPACE_SM)).child(ui_notice(
+            NoticeTone::Error,
+            "Task action failed",
+            err.clone(),
+            theme,
+        )));
+    } else if let Some(ref ok) = view.status_notice {
+        root = root.child(
             div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .child(list_col)
-                .child(output_col),
-        )
+                .px(px(SPACE_LG))
+                .py(px(SPACE_XS))
+                .border_b_1()
+                .border_color(theme.border_subtle)
+                .bg(theme.bg_success_surface)
+                .text_size(px(FONT_SIZE_SMALL))
+                .text_color(theme.status_ready)
+                .child(ok.clone()),
+        );
+    }
+    root.child(
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(list_col)
+            .child(output_col),
+    )
 }
 
 fn render_header(

@@ -95,12 +95,7 @@ impl InlineTextField {
             return;
         }
         if ks.modifiers.control && ks.key == "backspace" {
-            let trimmed_len = self.value.trim_end().len();
-            let cut = self.value[..trimmed_len]
-                .rfind(char::is_whitespace)
-                .map(|idx| idx + 1)
-                .unwrap_or(0);
-            self.value.truncate(cut);
+            delete_last_word(&mut self.value);
             if let Some(cb) = &self.on_change {
                 cb(self.value.clone());
             }
@@ -112,8 +107,8 @@ impl InlineTextField {
             "enter" => {
                 if let Some(cb) = &self.on_submit {
                     cb(self.value.clone());
+                    cx.stop_propagation();
                 }
-                cx.stop_propagation();
             }
             "backspace" => {
                 self.value.pop();
@@ -201,5 +196,36 @@ impl Render for InlineTextField {
                 }),
             )
             .child(display)
+    }
+}
+
+pub(crate) fn delete_last_word(value: &mut String) {
+    let trimmed = value.trim_end();
+    let cut = trimmed
+        .char_indices()
+        .rev()
+        .find(|&(_, ch)| ch.is_whitespace())
+        .map(|(idx, ch)| idx + ch.len_utf8())
+        .unwrap_or(0);
+    value.truncate(cut);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::delete_last_word;
+
+    #[test]
+    fn delete_last_word_handles_multibyte_unicode_whitespace_safely() {
+        let mut s = "hello\u{3000}world".to_string();
+        delete_last_word(&mut s);
+        assert_eq!(s, "hello\u{3000}");
+
+        let mut nbsp = "Tiếng\u{00a0}Việt  ".to_string();
+        delete_last_word(&mut nbsp);
+        assert_eq!(nbsp, "Tiếng\u{00a0}");
+
+        let mut single = "onlyword".to_string();
+        delete_last_word(&mut single);
+        assert_eq!(single, "");
     }
 }

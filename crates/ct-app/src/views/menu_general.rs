@@ -48,7 +48,7 @@ pub(crate) fn render_general_section(
                 ))
                 .child(field_card(
                     "Header Title",
-                    "Saved application title in config (applies live).",
+                    "Saved application title in config (hidden in compact titlebar).",
                     view.title_input.clone(),
                     theme,
                 ))

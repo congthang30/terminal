@@ -30,6 +30,7 @@ pub struct TasksView {
     pub(crate) selected_task_id: Option<String>,
     pub(crate) runs: HashMap<String, TaskRunState>,
     pub(crate) is_scanning: bool,
+    pub(crate) status_notice: Option<String>,
     pub(crate) error_message: Option<String>,
     pub(crate) theme: ThemeTokens,
     pub(crate) on_send_to_pane: SendToPaneCallback,
@@ -60,6 +61,7 @@ impl TasksView {
             selected_task_id: None,
             runs: HashMap::new(),
             is_scanning: false,
+            status_notice: None,
             error_message: None,
             theme,
             on_send_to_pane,
@@ -196,8 +198,14 @@ impl TasksView {
     ) {
         let cb = Arc::clone(&self.on_send_to_pane);
         match cb(command, window, cx) {
-            Ok(_) => self.error_message = None,
-            Err(msg) => self.error_message = Some(msg),
+            Ok(target) => {
+                self.error_message = None;
+                self.status_notice = Some(format!("Pasted command to '{target}' (without Enter)."));
+            }
+            Err(msg) => {
+                self.status_notice = None;
+                self.error_message = Some(msg);
+            }
         }
         cx.notify();
     }

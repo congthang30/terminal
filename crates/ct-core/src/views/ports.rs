@@ -116,6 +116,35 @@ pub fn kill_process_by_pid(pid: u32) -> Result<(), AppError> {
     Ok(())
 }
 
+pub fn verify_listening_port_owner(
+    entries: &[PortEntry],
+    pid: u32,
+    expected_port: u16,
+    expected_process: &str,
+) -> Result<(), AppError> {
+    let matched = entries.iter().any(|entry| {
+        entry.pid == Some(pid)
+            && entry.port == expected_port
+            && entry.process_name.as_deref().unwrap_or("system") == expected_process
+    });
+    if !matched {
+        return Err(AppError::Validation(format!(
+            "PID {pid} ('{expected_process}') is no longer verified on port {expected_port}; aborted SIGTERM"
+        )));
+    }
+    Ok(())
+}
+
+pub fn kill_verified_port_process(
+    pid: u32,
+    expected_port: u16,
+    expected_process: &str,
+) -> Result<(), AppError> {
+    let fresh = list_listening_ports()?;
+    verify_listening_port_owner(&fresh, pid, expected_port, expected_process)?;
+    kill_process_by_pid(pid)
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn parse_proc_net_table(
     contents: &str,
@@ -254,41 +283,5 @@ fn read_process_info(pid: u32, proc_path: &std::path::Path) -> ProcessInfo {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::TcpListener;
-
-    use super::*;
-
-    #[test]
-    fn parses_ipv4_and_ipv6_proc_net_endpoints() {
-        assert_eq!(
-            parse_hex_endpoint("0100007F:058C", false),
-            Some(("127.0.0.1".to_string(), 1420))
-        );
-        assert_eq!(
-            parse_hex_endpoint("00000000:0050", false),
-            Some(("0.0.0.0".to_string(), 80))
-        );
-        assert_eq!(
-            parse_hex_endpoint("00000000000000000000000000000000:0BBA", true),
-            Some(("::".to_string(), 3002))
-        );
-        assert_eq!(
-            parse_hex_endpoint("00000000000000000000000001000000:058C", true),
-            Some(("::1".to_string(), 1420))
-        );
-    }
-
-    #[test]
-    fn detects_live_ephemeral_tcp_listener_with_current_pid() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let bound_port = listener.local_addr().unwrap().port();
-        let ports = list_listening_ports().unwrap();
-        let found = ports
-            .iter()
-            .find(|entry| entry.port == bound_port && entry.protocol == "TCP");
-        assert!(found.is_some(), "expected bound port {bound_port} in list");
-        assert_eq!(found.unwrap().pid, Some(std::process::id()));
-        drop(listener);
-    }
-}
+#[path = "ports_tests.rs"]
+mod tests;

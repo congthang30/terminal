@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use ct_core::views::ports::{PortEntry, kill_process_by_pid, list_listening_ports};
+use ct_core::views::ports::{PortEntry, kill_verified_port_process, list_listening_ports};
 use gpui::{Context, Entity, FontWeight, Window, div, prelude::*, px};
 
 use crate::theme::{
@@ -130,30 +130,17 @@ impl PortsView {
     }
 
     pub(crate) fn confirm_kill_pid(&mut self, cx: &mut Context<Self>) {
-        let Some((pid, port, _)) = self.pending_kill.take() else {
+        let Some((pid, port, proc_name)) = self.pending_kill.take() else {
             return;
         };
-        if !self
-            .entries
-            .iter()
-            .any(|e| e.pid == Some(pid) && e.port == port)
-        {
-            self.status_note = format!("Target PID {pid} on port {port} is no longer listening.");
-            cx.notify();
-            return;
-        }
-        self.kill_pid(pid, cx);
-    }
-
-    pub(crate) fn kill_pid(&mut self, pid: u32, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { kill_process_by_pid(pid) })
+                .spawn(async move { kill_verified_port_process(pid, port, &proc_name) })
                 .await;
             if let Err(err) = this.update(cx, |view, cx| match res {
                 Ok(()) => {
-                    view.status_note = format!("Sent SIGTERM to PID {pid}");
+                    view.status_note = format!("Sent SIGTERM to PID {pid} (port {port})");
                     view.refresh(cx);
                 }
                 Err(err) => {

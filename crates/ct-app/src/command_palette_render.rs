@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use gpui::{Context, FontWeight, MouseButton, SharedString, Window, div, prelude::*, px};
 
 use crate::app::CtTerminalApp;
@@ -16,6 +18,9 @@ impl CtTerminalApp {
     ) {
         let query = self.palette_query.read(cx).value().to_string();
         let items = filter_palette_commands(&query);
+        let max_idx = items.len().saturating_sub(1);
+        let current = self.palette_selected.load(Ordering::Acquire).min(max_idx);
+        self.palette_selected.store(current, Ordering::Release);
         match key {
             "escape" => {
                 cx.stop_propagation();
@@ -23,19 +28,20 @@ impl CtTerminalApp {
             }
             "up" => {
                 cx.stop_propagation();
-                self.palette_selected = self.palette_selected.saturating_sub(1);
+                self.palette_selected
+                    .store(current.saturating_sub(1), Ordering::Release);
                 cx.notify();
             }
             "down" => {
                 cx.stop_propagation();
-                if self.palette_selected + 1 < items.len() {
-                    self.palette_selected += 1;
+                if current < max_idx {
+                    self.palette_selected.store(current + 1, Ordering::Release);
                 }
                 cx.notify();
             }
             "enter" => {
                 cx.stop_propagation();
-                if let Some(item) = items.get(self.palette_selected) {
+                if let Some(item) = items.get(current) {
                     self.execute_palette_command(item.command, window, cx);
                 }
             }
@@ -51,7 +57,10 @@ pub fn render_command_palette(
     let theme = &app.theme;
     let query = app.palette_query.read(cx).value().to_string();
     let items = filter_palette_commands(&query);
-    let selected = app.palette_selected.min(items.len().saturating_sub(1));
+    let selected = app
+        .palette_selected
+        .load(Ordering::Acquire)
+        .min(items.len().saturating_sub(1));
 
     let mut list = div()
         .id("palette-list-scroll")

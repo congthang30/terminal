@@ -5,9 +5,9 @@ use crate::app::CtTerminalApp;
 use crate::assets::AVATAR_PLACEHOLDER_PATH;
 use crate::nav::{NavTabId, render_nav_strip};
 use crate::theme::{
-    AVATAR_SIZE, FONT_SIZE_PROFILE, FONT_SIZE_TAB, GAP_TOPBAR_ACTIONS, ICON_LG, ICON_MD,
-    RADIUS_AVATAR, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS, TOPBAR_DIVIDER_HEIGHT,
-    TOPBAR_HEIGHT, ThemeTokens,
+    AVATAR_SIZE, COMPACT_NAV_BREAKPOINT, FONT_SIZE_PROFILE, FONT_SIZE_TAB, GAP_TOPBAR_ACTIONS,
+    ICON_LG, ICON_MD, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS,
+    TOPBAR_DIVIDER_HEIGHT, TOPBAR_HEIGHT, ThemeTokens,
 };
 
 pub fn render_topbar(
@@ -23,7 +23,7 @@ pub fn render_topbar(
         .bg(theme.border_subtle)
         .flex_shrink_0();
     let nav_strip = render_nav_strip(app, viewport_width, theme, cx);
-    let actions = render_topbar_actions(app, theme, cx);
+    let actions = render_topbar_actions(app, viewport_width, theme, cx);
 
     div()
         .id("topbar-drag-region")
@@ -94,53 +94,57 @@ fn render_profile_trigger(
 
 fn render_topbar_actions(
     app: &CtTerminalApp,
+    viewport_width: f32,
     theme: &ThemeTokens,
     cx: &mut Context<CtTerminalApp>,
 ) -> impl IntoElement + use<> {
     let rail_active = app.sidebar_open;
+    let show_rail_btn = viewport_width >= COMPACT_NAV_BREAKPOINT;
     div()
         .flex()
         .items_center()
         .gap(px(GAP_TOPBAR_ACTIONS))
         .ml_auto()
         .flex_shrink_0()
-        .child(
-            div()
-                .id("topbar-rail")
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(28.0))
-                .px(px(8.0))
-                .rounded(px(RADIUS_CONTROL))
-                .border_1()
-                .border_color(if rail_active {
-                    theme.border_focused
-                } else {
-                    theme.border_subtle
-                })
-                .bg(if rail_active {
-                    theme.bg_active_surface
-                } else {
-                    gpui::transparent_black()
-                })
-                .cursor_pointer()
-                .text_size(px(FONT_SIZE_TAB))
-                .text_color(if rail_active {
-                    theme.text_primary
-                } else {
-                    theme.text_muted
-                })
-                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_sidebar_rail(cx);
-                    }),
-                )
-                .child("Rail"),
-        )
+        .when(show_rail_btn, |el| {
+            el.child(
+                div()
+                    .id("topbar-rail")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .rounded(px(RADIUS_CONTROL))
+                    .border_1()
+                    .border_color(if rail_active {
+                        theme.border_focused
+                    } else {
+                        theme.border_subtle
+                    })
+                    .bg(if rail_active {
+                        theme.bg_active_surface
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .cursor_pointer()
+                    .text_size(px(FONT_SIZE_TAB))
+                    .text_color(if rail_active {
+                        theme.text_primary
+                    } else {
+                        theme.text_muted
+                    })
+                    .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_sidebar_rail(cx);
+                        }),
+                    )
+                    .child("Rail"),
+            )
+        })
         .child(
             div()
                 .id("topbar-cmd")

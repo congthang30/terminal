@@ -166,11 +166,6 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         let ks = &event.keystroke;
-        if ks.modifiers.control && ks.modifiers.shift && ks.key.eq_ignore_ascii_case("p") {
-            cx.stop_propagation();
-            self.toggle_command_palette(window, cx);
-            return;
-        }
         if self.palette_open {
             self.handle_palette_key(ks.key.as_str(), window, cx);
             return;
@@ -255,6 +250,7 @@ impl CtTerminalApp {
             ShortcutAction::View9 => self.select_tab(NavTabId::Agents, window, cx),
             ShortcutAction::View0 => self.select_tab(NavTabId::Menu, window, cx),
             ShortcutAction::NextWaitingAgent => self.jump_to_next_waiting_agent(window, cx),
+            ShortcutAction::CommandPalette => self.toggle_command_palette(window, cx),
         }
         cx.notify();
     }

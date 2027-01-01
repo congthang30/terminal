@@ -66,3 +66,15 @@ Không phát sinh regression rõ rệt về startup, RSS hoặc idle CPU trong m
 - **Chưa kiểm chứng trên thiết bị thật:** Native Wayland HiDPI (`1.25×`/`2×`), gõ tiếng Việt Telex qua `ibus-unikey`, screen reader AT-SPI, provider waiting thực tế và auto-load skill trong phiên Claude Code.
 - **Skill discovery đã xác minh:** Phiên **Agy Neon** hiện tại tự nhận và nạp đủ **5/5** skill (`gpui`, `gpui-component`, `gpui-kit`, `gpui-kit-design-guides`, `impeccable`) từ `.agent/skills/`.
 - **Rollback:** Toàn bộ thay đổi chỉ nằm trong `crates/ct-app/src/` và tài liệu `docs/ui-redesign/` + `PLAN.md`, chia theo commit nhỏ từng nhóm milestone (`64b88cf`..HEAD). Có thể revert riêng từng commit mà không ảnh hưởng SQLite, `config.toml`, `session.toml` hay `ct-core`.
+
+## 6. Khắc phục toàn bộ 7/7 phát hiện từ Codex Independent Review
+
+| ID | Mức | Root cause đã xác nhận | Cách sửa & Regression test |
+| --- | --- | --- | --- |
+| P1-01 | P1 | `Ctrl+Shift+P` chưa nằm trong `ct_core::shortcuts::match_global_shortcut` nên `TerminalPaneView::on_key_down` mã hóa thành `0x10` (`Ctrl+P`) đẩy xuống PTY. | Thêm `ShortcutAction::CommandPalette` vào `match_global_shortcut` (`shortcuts.rs`) để terminal nhường phím trước khi encode; thêm unit test `command_palette_matches_ctrl_shift_p_without_capturing_plain_ctrl_p`. |
+| P1-02 | P1 | `InlineTextField` luôn `stop_propagation()` khi nhấn Enter dù `on_submit` là `None`, chặn Enter của Command Palette; `palette_selected` không reset khi gõ filter. | Chỉ `stop_propagation()` trên Enter khi `on_submit.is_some()`; chuyển `palette_selected` sang `Arc<AtomicUsize>` reset về `0` trên `on_change` + clamp theo `items.len()` + khôi phục focus sau mọi lệnh non-tab. |
+| P1-03 | P1 | `Ctrl+Backspace` dùng `idx + 1` trên `.rfind(char::is_whitespace)` gây panic `is_char_boundary` với khoảng trắng Unicode nhiều byte (`U+3000`, `U+00A0`). | Tách `delete_last_word` dùng `char_indices().rev()` + `ch.len_utf8()`; thêm unit test `delete_last_word_handles_multibyte_unicode_whitespace_safely`. |
+| P1-04 | P1 | `PortsView::confirm_kill_pid` chỉ đối chiếu danh sách cache trong RAM trước khi gửi SIGTERM. | Thêm `verify_listening_port_owner` + `kill_verified_port_process` trong `ct-core/src/views/ports.rs` đọc lại `/proc` trực tiếp trên background thread và xác minh khớp `(pid, port, process_name)` ngay trước khi gửi SIGTERM; thêm unit test `verify_listening_port_owner_rejects_recycled_pid_or_changed_port`. |
+| P2-01 | P2 | `TasksView` lưu `error_message` nhưng `tasks_render.rs` không render thông báo lỗi/thành công. | Thêm `status_notice` trên `TasksView` và render cả `error_message` (`ui_notice`) lẫn `status_notice` ngay dưới thanh tiêu đề Tasks. |
+| P2-02 | P2 | Nút `Rail` vẫn hiện và bấm được ở `< 1220px` dù sidebar bị ẩn dưới `1220px`. | Ẩn nút `Rail` trong `topbar.rs` khi `viewport_width < COMPACT_NAV_BREAKPOINT` (`1220px`). |
+| P2-03 | P2 | `Settings → General` ghi `"applies live"` cho `Header Title` dù compact titlebar không hiển thị. | Cập nhật nhãn rõ ràng `"Saved application title in config (hidden in compact titlebar)."` |

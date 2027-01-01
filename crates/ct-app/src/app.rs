@@ -1,5 +1,6 @@
 use ct_core::shared_runtime::SharedStateRuntime;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use crate::app_agents::build_agents_view;
 use crate::app_nav::build_menu_view;
 use crate::app_workspaces::{WorkspaceRuntime, build_workspace_runtime};
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
+use crate::command_palette::build_palette_query;
 use crate::command_palette_render::render_command_palette;
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
@@ -43,7 +45,7 @@ pub struct CtTerminalApp {
     pub active_popover: ActivePopover,
     pub sidebar_open: bool,
     pub palette_open: bool,
-    pub palette_selected: usize,
+    pub palette_selected: Arc<AtomicUsize>,
     pub palette_query: Entity<InlineTextField>,
     pub theme_id: String,
     pub theme: ThemeTokens,
@@ -100,16 +102,8 @@ impl CtTerminalApp {
             cx,
         );
         let menu_view = build_menu_view(&config, &ws.theme_id, &theme, cx);
-        let palette_query = cx.new(|cx| {
-            InlineTextField::new(
-                "command-palette-input",
-                "Type a command or route…",
-                theme.clone(),
-                None,
-                None,
-                cx,
-            )
-        });
+        let palette_selected = Arc::new(AtomicUsize::new(0));
+        let palette_query = build_palette_query(&palette_selected, &theme, cx);
 
         if let Some(handle) = ws.home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
@@ -166,7 +160,7 @@ impl CtTerminalApp {
             active_popover: ActivePopover::None,
             sidebar_open: false,
             palette_open: false,
-            palette_selected: 0,
+            palette_selected,
             palette_query,
             theme_id: ws.theme_id,
             theme,

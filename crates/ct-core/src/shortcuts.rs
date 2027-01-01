@@ -29,6 +29,7 @@ pub enum ShortcutAction {
     View9,
     View0,
     NextWaitingAgent,
+    CommandPalette,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,9 @@ pub fn match_global_shortcut(
     }
     if is_zoom_plus_alias(input, &shortcuts.zoom_in) {
         return Some(ShortcutAction::ZoomIn);
+    }
+    if matches_shortcut_binding(input, "Ctrl+Shift+P") {
+        return Some(ShortcutAction::CommandPalette);
     }
     None
 }
@@ -274,5 +278,22 @@ mod tests {
             },
             &custom.copy
         ));
+    }
+
+    #[test]
+    fn command_palette_matches_ctrl_shift_p_without_capturing_plain_ctrl_p() {
+        let d = ShortcutsConfig::default();
+        let kp = |shift| KeyInput {
+            key: "p",
+            ctrl: true,
+            shift,
+            alt: false,
+            meta: false,
+        };
+        assert_eq!(
+            match_global_shortcut(kp(true), &d),
+            Some(ShortcutAction::CommandPalette)
+        );
+        assert_eq!(match_global_shortcut(kp(false), &d), None);
     }
 }
