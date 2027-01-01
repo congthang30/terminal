@@ -1,0 +1,14 @@
+diff --git a/crates/ct-core/tests/runtime_sync_deleted.rs b/crates/ct-core/tests/runtime_sync_deleted.rs
+index 085ce53..ff6a207 100644
+--- a/crates/ct-core/tests/runtime_sync_deleted.rs
++++ b/crates/ct-core/tests/runtime_sync_deleted.rs
+@@ -39,5 +39,9 @@ fn sync_skips_deleted_conversation_and_continues_with_other_sessions() {
+     let report = sync(&mut store);
+     assert_eq!(report.failed_sessions, 0, "{report:?}");
+     assert_eq!(report.inserted_messages, 1);
++    let replay = sync(&mut store);
++    assert_eq!(replay.failed_sessions, 0, "{replay:?}");
++    assert_eq!(replay.inserted_messages, 0);
++    assert_eq!(replay.duplicate_messages, 1);
+     assert_still_deleted(&conn, id);
+ }
