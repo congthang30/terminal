@@ -1,5 +1,5 @@
 use ct_core::config_types::AppConfig;
-use gpui::{Context, Window};
+use gpui::{Context, FocusHandle, Focusable, Window};
 
 use crate::app::CtTerminalApp;
 use crate::nav::ActivePopover;
@@ -58,7 +58,27 @@ pub(crate) fn decide_modal_key(key: &str, confirm_focused: bool) -> ModalKeyOutc
     }
 }
 
+pub(crate) fn should_capture_prior_focus(
+    candidate: &FocusHandle,
+    modal_focus: &FocusHandle,
+    palette_focus: &FocusHandle,
+) -> bool {
+    candidate != modal_focus && candidate != palette_focus
+}
+
 impl CtTerminalApp {
+    pub(crate) fn capture_prior_focus_if_eligible(&mut self, window: &Window, cx: &gpui::App) {
+        if self.prior_modal_focus.is_some() {
+            return;
+        }
+        let palette_focus = self.palette_query.read(cx).focus_handle(cx);
+        if let Some(focused) = window.focused(cx)
+            && should_capture_prior_focus(&focused, &self.modal_focus, &palette_focus)
+        {
+            self.prior_modal_focus = Some(focused);
+        }
+    }
+
     pub(crate) fn open_modal(
         &mut self,
         modal: ActiveModal,
@@ -70,7 +90,7 @@ impl CtTerminalApp {
         self.modal_confirm_focused = false;
         if let Some(win) = window {
             if self.active_modal.is_none() {
-                self.prior_modal_focus = win.focused(cx);
+                self.capture_prior_focus_if_eligible(win, cx);
             }
             self.modal_focus.focus(win, cx);
         }

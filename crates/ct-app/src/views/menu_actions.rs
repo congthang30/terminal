@@ -65,8 +65,12 @@ impl MenuView {
         workspaces: Vec<WorkspaceProfileConfig>,
         cx: &mut Context<Self>,
     ) {
-        self.saved_config.workspaces = workspaces.clone();
-        self.draft.workspaces = workspaces;
+        merge_external_workspaces(
+            &self.saved_config.workspaces,
+            &mut self.draft.workspaces,
+            &workspaces,
+        );
+        self.saved_config.workspaces = workspaces;
         cx.notify();
     }
 
@@ -138,5 +142,55 @@ impl MenuView {
         }
         self.status_banner = Some((false, "Reverted unsaved changes.".into()));
         cx.notify();
+    }
+}
+
+pub(crate) fn merge_external_workspaces(
+    prev_saved: &[WorkspaceProfileConfig],
+    draft: &mut Vec<WorkspaceProfileConfig>,
+    next_saved: &[WorkspaceProfileConfig],
+) {
+    for ws in next_saved {
+        let is_new = !prev_saved.iter().any(|p| p.root_path == ws.root_path);
+        if is_new && !draft.iter().any(|d| d.root_path == ws.root_path) {
+            draft.push(ws.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ws(name: &str, root: &str) -> WorkspaceProfileConfig {
+        WorkspaceProfileConfig {
+            name: name.to_string(),
+            root_path: root.to_string(),
+        }
+    }
+
+    #[test]
+    fn merge_external_workspaces_preserves_unsaved_draft_edits_and_deletions() {
+        let prev_saved = vec![ws("A", "/a"), ws("B", "/b")];
+        let mut draft = vec![ws("A", "/a"), ws("Draft", "/draft")];
+        let next_saved = vec![ws("A", "/a"), ws("B", "/b"), ws("C", "/c")];
+        merge_external_workspaces(&prev_saved, &mut draft, &next_saved);
+        assert_eq!(
+            draft,
+            vec![ws("A", "/a"), ws("Draft", "/draft"), ws("C", "/c")]
+        );
+
+        // Duplicate root path already in draft is not duplicated.
+        let next_dup = vec![
+            ws("A", "/a"),
+            ws("B", "/b"),
+            ws("C", "/c"),
+            ws("DraftDup", "/draft"),
+        ];
+        merge_external_workspaces(&next_saved, &mut draft, &next_dup);
+        assert_eq!(
+            draft,
+            vec![ws("A", "/a"), ws("Draft", "/draft"), ws("C", "/c")]
+        );
     }
 }

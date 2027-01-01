@@ -193,9 +193,7 @@ impl Render for CtTerminalApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(rem_size_for_scale(self.ui_scale_percent));
         if self.active_modal.is_some() && !self.modal_focus.is_focused(window) {
-            if self.prior_modal_focus.is_none() {
-                self.prior_modal_focus = window.focused(cx);
-            }
+            self.capture_prior_focus_if_eligible(window, cx);
             self.modal_focus.focus(window, cx);
         }
         let raw_w = f32::from(window.viewport_size().width);
@@ -213,6 +211,11 @@ impl Render for CtTerminalApp {
             .as_ref()
             .filter(|(_, ts)| ts.elapsed() < Duration::from_secs(4))
             .map(|(m, _)| m.as_str());
+
+        let active_modal_kind = self.active_modal.as_ref().map(|modal| match modal {
+            crate::modal_keys::ActiveModal::CloseWindow { busy_count } => Some(*busy_count),
+            crate::modal_keys::ActiveModal::ConfigOverwrite { .. } => None,
+        });
 
         let mut body_row = div()
             .flex()
@@ -268,17 +271,15 @@ impl Render for CtTerminalApp {
             .when(self.palette_open, |el| {
                 el.child(render_command_palette(self, can_toggle_rail, cx))
             })
-            .when_some(self.active_modal.clone(), |el, modal| match modal {
-                crate::modal_keys::ActiveModal::CloseWindow { busy_count } => {
-                    el.child(crate::chrome::render_app_close_modal(
-                        busy_count,
-                        &self.modal_focus,
-                        self.modal_confirm_focused,
-                        &self.theme,
-                        cx,
-                    ))
-                }
-                crate::modal_keys::ActiveModal::ConfigOverwrite { .. } => {
+            .when_some(active_modal_kind, |el, kind| match kind {
+                Some(busy_count) => el.child(crate::chrome::render_app_close_modal(
+                    busy_count,
+                    &self.modal_focus,
+                    self.modal_confirm_focused,
+                    &self.theme,
+                    cx,
+                )),
+                None => {
                     let err = self
                         .config_recovery_error
                         .as_deref()
