@@ -6,6 +6,46 @@ use crate::home_view::HomeView;
 use crate::views::{review_view::ReviewView, terminal_view::TerminalView};
 
 impl CtTerminalApp {
+    pub(crate) fn startup_recovery_notice(
+        config_err: Option<&str>,
+        session_err: Option<&str>,
+    ) -> Option<(String, std::time::Instant)> {
+        config_err
+            .map(|err| format!("Config error (using defaults): {err}"))
+            .or_else(|| {
+                session_err.map(|err| format!("Session recovery mode (autosave paused): {err}"))
+            })
+            .map(|msg| {
+                (
+                    msg,
+                    std::time::Instant::now() + std::time::Duration::from_secs(6),
+                )
+            })
+    }
+
+    pub(crate) fn save_all_sessions_now(&self, cx: &App) {
+        if self.session_recovery_error.is_some() {
+            return;
+        }
+        for w in self.cached_workspaces.values() {
+            let s = build_session_state(
+                &w.profile_name,
+                &w.workspace_root,
+                w.font_size,
+                &w.theme_id,
+                &w.home_view,
+                &w.terminal_view,
+                &w.review_view,
+                w.shared_context.clone(),
+                cx,
+            );
+            if let Err(e) = ct_core::config::save_workspace_session_only(&s) {
+                tracing::warn!(error = %e, "save cached failed");
+            }
+        }
+        self.save_session_now(cx);
+    }
+
     pub(crate) fn start_background_timers(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let mut tick_count: u64 = 0;

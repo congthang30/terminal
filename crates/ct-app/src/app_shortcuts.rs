@@ -1,5 +1,5 @@
 pub(crate) use crate::app_lifecycle::build_session_state;
-use ct_core::config::{save_session, save_workspace_session_only, workspace_session_slug};
+use ct_core::config::{save_session_guarded, save_workspace_session_only, workspace_session_slug};
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
@@ -163,6 +163,9 @@ impl CtTerminalApp {
     }
 
     pub(crate) fn save_session_now(&self, cx: &gpui::App) {
+        if self.session_recovery_error.is_some() {
+            return;
+        }
         let session = build_session_state(
             &self.profile_name,
             &self.workspace_root,
@@ -174,7 +177,7 @@ impl CtTerminalApp {
             Some(self.agents_view.read(cx).export_context_state(cx)),
             cx,
         );
-        if let Err(err) = save_session(&session) {
+        if let Err(err) = save_session_guarded(&session, false) {
             tracing::warn!(error = %err, "failed to save session");
         }
     }

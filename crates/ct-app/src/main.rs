@@ -55,8 +55,16 @@ fn main() {
             )
         }
     };
-    let session = load_or_create_session(&config)
-        .unwrap_or_else(|_| ct_core::config_types::SessionState::from_config(&config));
+    let (session, session_load_error) = match load_or_create_session(&config) {
+        Ok(sess) => (sess, None),
+        Err(err) => {
+            tracing::error!(error = %err, "failed to load session; entering session recovery mode");
+            (
+                ct_core::config_types::SessionState::from_config(&config),
+                Some(err.to_string()),
+            )
+        }
+    };
 
     application()
         .with_assets(EmbeddedAssets)
@@ -79,8 +87,10 @@ fn main() {
             let cfg = config.clone();
             let sess = session.clone();
             let cfg_err = config_load_error.clone();
+            let sess_err = session_load_error.clone();
             cx.open_window(options, move |window, cx| {
-                let app_entity = cx.new(|cx| CtTerminalApp::new(cfg, sess, cfg_err, window, cx));
+                let app_entity =
+                    cx.new(|cx| CtTerminalApp::new(cfg, sess, cfg_err, sess_err, window, cx));
                 let close_ref = app_entity.clone();
                 window.on_window_should_close(cx, move |window, cx| {
                     let busy = close_ref.read(cx).total_busy_panes(cx);

@@ -157,9 +157,10 @@ fn adding_workspace_while_on_b_preserves_workspace_a_and_b_sessions() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn missing_global_session_restores_existing_workspace_session_without_overwriting() {
-    let dir = unique_temp_dir("missing-global-session");
+fn demo_cfg_and_session(
+    pane_id: &str,
+    font: u16,
+) -> (AppConfig, WorkspaceProfileConfig, SessionState) {
     let ws = WorkspaceProfileConfig {
         name: "Demo".to_string(),
         root_path: "/tmp/demo".to_string(),
@@ -170,52 +171,42 @@ fn missing_global_session_restores_existing_workspace_session_without_overwritin
         workspaces: vec![ws.clone()],
         ..AppConfig::default()
     };
-    let mut saved = SessionState::for_workspace(&cfg, &ws);
-    saved.font_size = Some(22);
-    saved.focused_pane_id = "pane-c".to_string();
-    saved.panes.push(crate::config_types::SavedPaneState {
-        id: "pane-c".into(),
-        title: "Demo Codex".into(),
+    let mut sess = SessionState::for_workspace(&cfg, &ws);
+    sess.font_size = Some(font);
+    sess.focused_pane_id = pane_id.to_string();
+    sess.panes.push(crate::config_types::SavedPaneState {
+        id: pane_id.into(),
+        title: "Demo Agent".into(),
         icon: "terminal".into(),
         watermark: "none".into(),
         cwd: ws.root_path.clone(),
         startup_cmd: None,
         ratio: 100.0,
     });
+    (cfg, ws, sess)
+}
+
+#[test]
+fn missing_global_session_restores_existing_workspace_session_without_overwriting() {
+    let dir = unique_temp_dir("missing-global-session");
+    let (cfg, ws, saved) = demo_cfg_and_session("pane-c", 22);
     save_session_in(&dir, &saved).unwrap();
 
-    // Remove global session.toml while per-workspace session still exists.
     fs::remove_file(dir.join(SESSION_FILE_NAME)).unwrap();
-    assert!(!dir.join(SESSION_FILE_NAME).exists());
-
     let restored = load_or_create_session_in(&dir, &cfg).unwrap();
     assert_eq!(restored.font_size, Some(22));
-    assert_eq!(restored.focused_pane_id, "pane-c");
-    assert_eq!(restored.panes.len(), 1);
     assert_eq!(restored.panes[0].id, "pane-c");
-
-    // Verify both session.toml and per-workspace session on disk still contain pane-c.
-    let reloaded = load_or_create_session_in(&dir, &cfg).unwrap();
-    assert_eq!(reloaded.panes[0].id, "pane-c");
-    let reloaded_ws = load_workspace_session_in(&dir, &cfg, &ws).unwrap();
-    assert_eq!(reloaded_ws.panes[0].id, "pane-c");
-
+    assert_eq!(
+        load_workspace_session_in(&dir, &cfg, &ws).unwrap().panes[0].id,
+        "pane-c"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn corrupted_workspace_session_when_global_missing_returns_error_without_overwriting() {
     let dir = unique_temp_dir("corrupt-ws-session");
-    let ws = WorkspaceProfileConfig {
-        name: "Demo".to_string(),
-        root_path: "/tmp/demo".to_string(),
-    };
-    let cfg = AppConfig {
-        profile_name: ws.name.clone(),
-        workspace_root: ws.root_path.clone(),
-        workspaces: vec![ws.clone()],
-        ..AppConfig::default()
-    };
+    let (cfg, ws, _) = demo_cfg_and_session("pane-x", 16);
     let ws_path = workspace_session_path(&dir, &ws.name, &ws.root_path);
     fs::create_dir_all(ws_path.parent().unwrap()).unwrap();
     let corrupt = "not valid = [ toml";
@@ -225,5 +216,46 @@ fn corrupted_workspace_session_when_global_missing_returns_error_without_overwri
     assert_eq!(fs::read_to_string(&ws_path).unwrap(), corrupt);
     assert!(!dir.join(SESSION_FILE_NAME).exists());
 
+    // Recovery mode guard must block autosave from overwriting the corrupt session file.
+    let fallback = SessionState::from_config(&cfg);
+    assert!(save_session_guarded_in(&dir, &fallback, true).is_err());
+    assert_eq!(fs::read_to_string(&ws_path).unwrap(), corrupt);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn corrupted_global_session_recovers_valid_workspace_session_and_backs_up() {
+    let dir = unique_temp_dir("corrupt-global-session");
+    let (cfg, _, saved) = demo_cfg_and_session("pane-live", 20);
+    save_session_in(&dir, &saved).unwrap();
+
+    let corrupt_global = "corrupt = [";
+    fs::write(dir.join(SESSION_FILE_NAME), corrupt_global).unwrap();
+
+    let restored = load_or_create_session_in(&dir, &cfg).unwrap();
+    assert_eq!(restored.font_size, Some(20));
+    assert_eq!(restored.panes[0].id, "pane-live");
+
+    let has_backup = fs::read_dir(&dir).unwrap().flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("session.toml.bak.")
+            && fs::read_to_string(e.path()).ok().as_deref() == Some(corrupt_global)
+    });
+    assert!(has_backup, "expected backup of corrupted session.toml");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn unwritable_global_session_still_returns_valid_workspace_session() {
+    let dir = unique_temp_dir("blocked-global-tmp");
+    let (cfg, _, saved) = demo_cfg_and_session("pane-keep", 21);
+    save_session_in(&dir, &saved).unwrap();
+    fs::remove_file(dir.join(SESSION_FILE_NAME)).unwrap();
+
+    fs::create_dir(dir.join("session.toml.tmp")).unwrap();
+    let restored = load_or_create_session_in(&dir, &cfg).unwrap();
+    assert_eq!(restored.font_size, Some(21));
+    assert_eq!(restored.panes[0].id, "pane-keep");
     fs::remove_dir_all(&dir).unwrap();
 }

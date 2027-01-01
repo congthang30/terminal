@@ -74,6 +74,7 @@ pub struct CtTerminalApp {
     pub(crate) prior_palette_focus: Option<gpui::FocusHandle>,
     pub(crate) modal_confirm_focused: bool,
     pub(crate) config_recovery_error: Option<String>,
+    pub(crate) session_recovery_error: Option<String>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
@@ -87,6 +88,7 @@ impl CtTerminalApp {
         config: AppConfig,
         session: SessionState,
         config_load_error: Option<String>,
+        session_load_error: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -117,12 +119,10 @@ impl CtTerminalApp {
             let msg = err.clone();
             menu_view.update(cx, |m, cx| m.set_config_load_warning(msg, cx));
         }
-        let startup_notice = config_load_error.as_ref().map(|err| {
-            (
-                format!("Config error (using defaults): {err}"),
-                std::time::Instant::now() + Duration::from_secs(6),
-            )
-        });
+        let startup_notice = Self::startup_recovery_notice(
+            config_load_error.as_deref(),
+            session_load_error.as_deref(),
+        );
         let palette_selected = Arc::new(AtomicUsize::new(0));
         let palette_scroll_reset = Arc::new(AtomicBool::new(false));
         let palette_scroll = gpui::ScrollHandle::new();
@@ -181,6 +181,7 @@ impl CtTerminalApp {
             prior_palette_focus: None,
             modal_confirm_focused: false,
             config_recovery_error: config_load_error,
+            session_recovery_error: session_load_error,
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,

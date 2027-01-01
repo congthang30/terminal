@@ -11,10 +11,20 @@ pub use crate::config_types::{
 use crate::error::AppError;
 use crate::shortcuts::{find_shortcut_conflicts, unbind_conflicting_omitted_defaults};
 
+#[path = "config_session.rs"]
+mod session;
+
+#[cfg(test)]
+pub(crate) use session::save_session_in;
+pub(crate) use session::{
+    load_or_create_session_in, load_workspace_session_in, save_session_guarded_in,
+    workspace_session_path,
+};
+
 const CONFIG_DIR_NAME: &str = "ct-terminal";
 const CONFIG_FILE_NAME: &str = "config.toml";
-const SESSION_FILE_NAME: &str = "session.toml";
-const SESSIONS_DIR_NAME: &str = "sessions";
+pub(crate) const SESSION_FILE_NAME: &str = "session.toml";
+pub(crate) const SESSIONS_DIR_NAME: &str = "sessions";
 const MIN_FONT_SIZE: u16 = 8;
 const MAX_FONT_SIZE: u16 = 48;
 const MIN_UI_SCALE_PERCENT: u16 = 80;
@@ -83,9 +93,12 @@ pub fn load_workspace_session(
 }
 
 pub fn save_session(session: &SessionState) -> Result<(), AppError> {
-    validate_session(session)?;
+    save_session_guarded(session, false)
+}
+
+pub fn save_session_guarded(session: &SessionState, in_recovery: bool) -> Result<(), AppError> {
     let dir = resolve_config_dir()?;
-    save_session_in(&dir, session)
+    save_session_guarded_in(&dir, session, in_recovery)
 }
 
 pub fn save_workspace_session_only(session: &SessionState) -> Result<(), AppError> {
@@ -108,11 +121,6 @@ pub fn resolve_avatar_path(raw: Option<&str>) -> Option<PathBuf> {
     expanded.is_file().then_some(expanded)
 }
 
-fn workspace_session_path(dir: &Path, name: &str, root_path: &str) -> PathBuf {
-    let slug = workspace_session_slug(name, root_path);
-    dir.join(SESSIONS_DIR_NAME).join(format!("{slug}.toml"))
-}
-
 pub(crate) fn load_or_create_config_in(dir: &Path) -> Result<AppConfig, AppError> {
     let path = dir.join(CONFIG_FILE_NAME);
     if !path.exists() {
@@ -127,71 +135,6 @@ pub(crate) fn load_or_create_config_in(dir: &Path) -> Result<AppConfig, AppError
     unbind_conflicting_omitted_defaults(&raw, &mut config.shortcuts);
     validate_config(&config)?;
     Ok(config)
-}
-
-pub(crate) fn load_or_create_session_in(
-    dir: &Path,
-    config: &AppConfig,
-) -> Result<SessionState, AppError> {
-    let legacy_path = dir.join(SESSION_FILE_NAME);
-    if !legacy_path.exists() {
-        let ws_path = workspace_session_path(dir, &config.profile_name, &config.workspace_root);
-        if ws_path.exists() {
-            let existing = read_session_file(&ws_path)?;
-            write_toml_atomic(&legacy_path, &existing)?;
-            return Ok(existing);
-        }
-        let initial = SessionState::from_config(config);
-        save_session_in(dir, &initial)?;
-        return Ok(initial);
-    }
-    let legacy = read_session_file(&legacy_path)?;
-    let ws_path = workspace_session_path(dir, &legacy.active_workspace, &legacy.workspace_root);
-    if ws_path.exists() {
-        return read_session_file(&ws_path);
-    }
-    // Auto-migrate legacy global session.toml into per-workspace session storage.
-    write_toml_atomic(&ws_path, &legacy)?;
-    Ok(legacy)
-}
-
-pub(crate) fn load_workspace_session_in(
-    dir: &Path,
-    config: &AppConfig,
-    workspace: &WorkspaceProfileConfig,
-) -> Result<SessionState, AppError> {
-    let ws_path = workspace_session_path(dir, &workspace.name, &workspace.root_path);
-    if ws_path.exists() {
-        return read_session_file(&ws_path);
-    }
-    let legacy_path = dir.join(SESSION_FILE_NAME);
-    if legacy_path.exists()
-        && let Ok(legacy) = read_session_file(&legacy_path)
-        && legacy.active_workspace == workspace.name
-        && legacy.workspace_root == workspace.root_path
-    {
-        write_toml_atomic(&ws_path, &legacy)?;
-        return Ok(legacy);
-    }
-    let fresh = SessionState::for_workspace(config, workspace);
-    write_toml_atomic(&ws_path, &fresh)?;
-    Ok(fresh)
-}
-
-pub(crate) fn save_session_in(dir: &Path, session: &SessionState) -> Result<(), AppError> {
-    validate_session(session)?;
-    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
-    write_toml_atomic(&ws_path, session)?;
-    write_toml_atomic(&dir.join(SESSION_FILE_NAME), session)
-}
-
-fn read_session_file(path: &Path) -> Result<SessionState, AppError> {
-    let raw = fs::read_to_string(path)
-        .map_err(|err| AppError::Config(format!("failed to read {}: {err}", path.display())))?;
-    let session: SessionState = toml::from_str(&raw)
-        .map_err(|err| AppError::Config(format!("invalid TOML in {}: {err}", path.display())))?;
-    validate_session(&session)?;
-    Ok(session)
 }
 
 pub(crate) fn write_toml_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), AppError> {
@@ -263,7 +206,7 @@ pub fn validate_config(config: &AppConfig) -> Result<(), AppError> {
     Ok(())
 }
 
-fn validate_session(session: &SessionState) -> Result<(), AppError> {
+pub(crate) fn validate_session(session: &SessionState) -> Result<(), AppError> {
     let valid_presets = ["columns", "grid-2x2", "main-stack", "single"];
     if !valid_presets.contains(&session.layout_preset.as_str()) {
         return Err(AppError::Validation(format!(

@@ -2,9 +2,7 @@ use ct_core::shared_runtime::SharedStateRuntime;
 use std::mem;
 use std::sync::{Arc, Mutex};
 
-use ct_core::config::{
-    load_workspace_session, save_workspace_session_only, workspace_session_slug,
-};
+use ct_core::config::{load_workspace_session, workspace_session_slug};
 use ct_core::config_types::{AppConfig, SavedContextState, SessionState, WorkspaceProfileConfig};
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Window, prelude::*};
@@ -13,7 +11,6 @@ use crate::app::CtTerminalApp;
 use crate::app_agents::{build_review_view, build_tasks_view, dirty_callback, font_delta_callback};
 use crate::app_context::pane_closed_callback;
 use crate::app_context_restore::prepare_restored_panes_for_runtime;
-use crate::app_shortcuts::build_session_state;
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
@@ -246,26 +243,6 @@ impl CtTerminalApp {
                     + w.terminal_view.read(cx).busy_pane_count(cx)
             })
             .sum()
-    }
-
-    pub(crate) fn save_all_sessions_now(&self, cx: &gpui::App) {
-        for w in self.cached_workspaces.values() {
-            let s = build_session_state(
-                &w.profile_name,
-                &w.workspace_root,
-                w.font_size,
-                &w.theme_id,
-                &w.home_view,
-                &w.terminal_view,
-                &w.review_view,
-                w.shared_context.clone(),
-                cx,
-            );
-            if let Err(e) = save_workspace_session_only(&s) {
-                tracing::warn!(error = %e, "save cached failed");
-            }
-        }
-        self.save_session_now(cx);
     }
 
     pub(crate) fn terminate_cached_workspaces(&mut self, cx: &mut Context<Self>) {
