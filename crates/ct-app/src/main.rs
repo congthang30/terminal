@@ -3,6 +3,7 @@ mod app_agents;
 mod app_context;
 mod app_context_launch;
 mod app_context_restore;
+mod app_lifecycle;
 mod app_nav;
 mod app_shortcuts;
 mod app_workspaces;

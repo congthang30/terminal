@@ -131,13 +131,14 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.config_recovery_error.is_some() {
-            self.palette_open = false;
-            self.active_popover = ActivePopover::None;
-            self.modal_confirm_focused = false;
-            self.pending_config_overwrite = Some((next, action));
-            if let Some(win) = window {
-                self.modal_focus.focus(win, cx);
-            }
+            self.open_modal(
+                crate::modal_keys::ActiveModal::ConfigOverwrite {
+                    config: Box::new(next),
+                    action,
+                },
+                window,
+                cx,
+            );
             self.menu_view.update(cx, |m, cx| {
                 m.set_status_banner(
                     true,
@@ -145,7 +146,6 @@ impl CtTerminalApp {
                     cx,
                 );
             });
-            cx.notify();
             return false;
         }
         match save_config_guarded(&next, false, false) {
@@ -170,16 +170,18 @@ impl CtTerminalApp {
     }
 
     pub fn cancel_config_overwrite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pending_config_overwrite = None;
-        self.modal_confirm_focused = false;
-        self.restore_active_tab_focus(window, cx);
-        cx.notify();
+        self.close_modal_and_restore_focus(window, cx);
     }
 
     pub fn confirm_config_overwrite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((next, action)) = self.pending_config_overwrite.take() else {
+        let Some(crate::modal_keys::ActiveModal::ConfigOverwrite {
+            config: next_box,
+            action,
+        }) = self.active_modal.take()
+        else {
             return;
         };
+        let next = *next_box;
         self.modal_confirm_focused = false;
         match save_config_guarded(&next, true, true) {
             Ok(bak) => {
@@ -198,7 +200,7 @@ impl CtTerminalApp {
                 self.transient_notice = Some((msg.clone(), std::time::Instant::now()));
                 self.menu_view
                     .update(cx, |m, cx| m.set_status_banner(true, msg, cx));
-                self.restore_active_tab_focus(window, cx);
+                self.restore_focus_after_modal(window, cx);
                 cx.notify();
             }
         }
@@ -215,14 +217,13 @@ impl CtTerminalApp {
         let workspaces = next.workspaces.clone();
         match action {
             PendingConfigAction::AddAndSwitchWorkspace(ws) => {
-                // WHY: adding a workspace must NOT reset active font_size or ui_scale_percent.
-                self.config = next.clone();
+                // WHY: adding a workspace must NOT reset active font/zoom OR unsaved Settings draft.
+                self.config = next;
                 self.review_view
                     .update(cx, |v, cx| v.set_workspaces(workspaces.clone(), cx));
-                self.menu_view.update(cx, |m, cx| {
-                    m.sync_workspaces(workspaces, cx);
-                    m.mark_config_saved(next, banner, cx);
-                });
+                self.menu_view
+                    .update(cx, |m, cx| m.sync_workspaces(workspaces, cx));
+                self.prior_modal_focus = None;
                 if let Some(win) = window {
                     self.switch_workspace(ws, win, cx);
                 }
@@ -234,7 +235,7 @@ impl CtTerminalApp {
                     m.mark_config_saved(next, banner, cx);
                 });
                 if let Some(win) = window {
-                    self.restore_active_tab_focus(win, cx);
+                    self.restore_focus_after_modal(win, cx);
                 }
             }
         }

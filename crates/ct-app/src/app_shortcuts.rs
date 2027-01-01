@@ -1,4 +1,4 @@
-pub(crate) use crate::modal_keys::build_session_state;
+pub(crate) use crate::app_lifecycle::build_session_state;
 use ct_core::config::{save_session, save_workspace_session_only, workspace_session_slug};
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
@@ -31,19 +31,18 @@ impl CtTerminalApp {
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let busy = self.total_busy_panes(cx);
         if busy > 0 {
-            self.palette_open = false;
-            self.active_popover = ActivePopover::None;
-            self.modal_confirm_focused = false;
-            self.close_confirm_busy = Some(busy);
-            self.modal_focus.focus(window, cx);
-            cx.notify();
+            self.open_modal(
+                crate::modal_keys::ActiveModal::CloseWindow { busy_count: busy },
+                Some(window),
+                cx,
+            );
             return;
         }
         self.force_quit(window, cx);
     }
 
     pub fn force_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_confirm_busy = None;
+        self.active_modal = None;
         self.save_all_sessions_now(cx);
         self.shared_runtime.unregister_all_managed_panes();
         self.shared_runtime.shutdown();
@@ -187,10 +186,8 @@ impl CtTerminalApp {
         cx: &mut Context<Self>,
     ) {
         let ks = &event.keystroke;
-        let modal_open =
-            self.pending_config_overwrite.is_some() || self.close_confirm_busy.is_some();
         match crate::modal_keys::active_overlay_dispatch_layer(
-            modal_open,
+            self.active_modal.is_some(),
             self.palette_open,
             self.active_popover != ActivePopover::None,
         ) {

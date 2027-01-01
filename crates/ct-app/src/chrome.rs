@@ -116,10 +116,7 @@ pub fn render_app_close_modal(
         theme,
         move |window, cx| {
             cancel_ref.update(cx, |app, cx| {
-                app.close_confirm_busy = None;
-                app.modal_confirm_focused = false;
-                app.restore_active_tab_focus(window, cx);
-                cx.notify();
+                app.close_modal_and_restore_focus(window, cx);
             });
         },
         move |window, cx| {

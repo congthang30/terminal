@@ -68,12 +68,11 @@ pub struct CtTerminalApp {
     pub(crate) sysstats_handle: SysStatsHandle,
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
     pub(crate) clock_hhmm: String,
-    pub(crate) close_confirm_busy: Option<usize>,
+    pub(crate) active_modal: Option<crate::modal_keys::ActiveModal>,
     pub(crate) modal_focus: gpui::FocusHandle,
+    pub(crate) prior_modal_focus: Option<gpui::FocusHandle>,
     pub(crate) modal_confirm_focused: bool,
     pub(crate) config_recovery_error: Option<String>,
-    pub(crate) pending_config_overwrite:
-        Option<(AppConfig, crate::workspace_picker::PendingConfigAction)>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
@@ -175,11 +174,11 @@ impl CtTerminalApp {
             sysstats_handle,
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
-            close_confirm_busy: None,
+            active_modal: None,
             modal_focus: cx.focus_handle(),
+            prior_modal_focus: None,
             modal_confirm_focused: false,
             config_recovery_error: config_load_error,
-            pending_config_overwrite: None,
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,
@@ -193,9 +192,10 @@ impl CtTerminalApp {
 impl Render for CtTerminalApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(rem_size_for_scale(self.ui_scale_percent));
-        if (self.pending_config_overwrite.is_some() || self.close_confirm_busy.is_some())
-            && !self.modal_focus.is_focused(window)
-        {
+        if self.active_modal.is_some() && !self.modal_focus.is_focused(window) {
+            if self.prior_modal_focus.is_none() {
+                self.prior_modal_focus = window.focused(cx);
+            }
             self.modal_focus.focus(window, cx);
         }
         let raw_w = f32::from(window.viewport_size().width);
@@ -268,27 +268,29 @@ impl Render for CtTerminalApp {
             .when(self.palette_open, |el| {
                 el.child(render_command_palette(self, can_toggle_rail, cx))
             })
-            .when_some(self.close_confirm_busy, |el, busy| {
-                el.child(crate::chrome::render_app_close_modal(
-                    busy,
-                    &self.modal_focus,
-                    self.modal_confirm_focused,
-                    &self.theme,
-                    cx,
-                ))
-            })
-            .when(self.pending_config_overwrite.is_some(), |el| {
-                let err = self
-                    .config_recovery_error
-                    .as_deref()
-                    .unwrap_or("invalid config");
-                el.child(crate::chrome::render_config_overwrite_modal(
-                    err,
-                    &self.modal_focus,
-                    self.modal_confirm_focused,
-                    &self.theme,
-                    cx,
-                ))
+            .when_some(self.active_modal.clone(), |el, modal| match modal {
+                crate::modal_keys::ActiveModal::CloseWindow { busy_count } => {
+                    el.child(crate::chrome::render_app_close_modal(
+                        busy_count,
+                        &self.modal_focus,
+                        self.modal_confirm_focused,
+                        &self.theme,
+                        cx,
+                    ))
+                }
+                crate::modal_keys::ActiveModal::ConfigOverwrite { .. } => {
+                    let err = self
+                        .config_recovery_error
+                        .as_deref()
+                        .unwrap_or("invalid config");
+                    el.child(crate::chrome::render_config_overwrite_modal(
+                        err,
+                        &self.modal_focus,
+                        self.modal_confirm_focused,
+                        &self.theme,
+                        cx,
+                    ))
+                }
             })
     }
 }
