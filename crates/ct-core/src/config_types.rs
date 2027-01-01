@@ -248,3 +248,33 @@ fn default_workspace_root() -> String {
         .map(|dir| dir.to_string_lossy().into_owned())
         .unwrap_or_else(|| "/".to_string())
 }
+
+pub fn workspace_session_slug(name: &str, root_path: &str) -> String {
+    let mut prefix: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while prefix.contains("--") {
+        prefix = prefix.replace("--", "-");
+    }
+    let trimmed = prefix.trim_matches('-');
+    let short = if trimmed.is_empty() {
+        "workspace"
+    } else if trimmed.len() > 36 {
+        &trimmed[..36]
+    } else {
+        trimmed
+    };
+    let mut hash: u32 = 0x811c_9dc5;
+    for &b in root_path.as_bytes() {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    format!("{short}-{hash:08x}")
+}

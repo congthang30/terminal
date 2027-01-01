@@ -186,14 +186,16 @@ impl CtTerminalApp {
             self.handle_palette_key(ks.key.as_str(), window, cx);
             return;
         }
-        if self.close_confirm_busy.is_some() && ks.key == "escape" {
-            self.close_confirm_busy = None;
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
-        if self.active_popover != ActivePopover::None && ks.key == "escape" {
-            self.active_popover = ActivePopover::None;
+        if ks.key == "escape" {
+            if self.pending_config_overwrite.is_some() {
+                self.cancel_config_overwrite(cx);
+            } else if self.close_confirm_busy.is_some() {
+                self.close_confirm_busy = None;
+            } else if self.active_popover != ActivePopover::None {
+                self.active_popover = ActivePopover::None;
+            } else {
+                return;
+            }
             cx.stop_propagation();
             cx.notify();
             return;

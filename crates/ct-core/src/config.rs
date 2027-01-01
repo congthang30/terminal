@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-pub use crate::config_types::{AppConfig, SessionState, WorkspaceProfileConfig};
+pub use crate::config_types::{
+    AppConfig, SessionState, WorkspaceProfileConfig, workspace_session_slug,
+};
 use crate::error::AppError;
 use crate::shortcuts::{find_shortcut_conflicts, unbind_conflicting_omitted_defaults};
 
@@ -23,9 +25,47 @@ pub fn load_or_create_config() -> Result<AppConfig, AppError> {
 }
 
 pub fn save_config(config: &AppConfig) -> Result<(), AppError> {
-    validate_config(config)?;
+    save_config_guarded(config, false, false).map(|_| ())
+}
+
+pub fn save_config_guarded(
+    config: &AppConfig,
+    in_recovery: bool,
+    confirmed_overwrite: bool,
+) -> Result<Option<PathBuf>, AppError> {
     let dir = resolve_config_dir()?;
-    write_toml_atomic(&dir.join(CONFIG_FILE_NAME), config)
+    save_config_guarded_in(&dir, config, in_recovery, confirmed_overwrite)
+}
+
+pub(crate) fn save_config_guarded_in(
+    dir: &Path,
+    config: &AppConfig,
+    in_recovery: bool,
+    confirmed_overwrite: bool,
+) -> Result<Option<PathBuf>, AppError> {
+    validate_config(config)?;
+    if in_recovery && !confirmed_overwrite {
+        return Err(AppError::Validation(
+            "config.toml is in recovery mode; explicit overwrite confirmation is required"
+                .to_string(),
+        ));
+    }
+    let path = dir.join(CONFIG_FILE_NAME);
+    let backup_path = if in_recovery && path.exists() {
+        let bak = dir.join("config.toml.bak");
+        fs::copy(&path, &bak).map_err(|err| {
+            AppError::Config(format!(
+                "failed to back up {} to {}: {err}",
+                path.display(),
+                bak.display()
+            ))
+        })?;
+        Some(bak)
+    } else {
+        None
+    };
+    write_toml_atomic(&path, config)?;
+    Ok(backup_path)
 }
 
 pub fn load_or_create_session(config: &AppConfig) -> Result<SessionState, AppError> {
@@ -65,41 +105,6 @@ pub fn resolve_avatar_path(raw: Option<&str>) -> Option<PathBuf> {
         PathBuf::from(trimmed)
     };
     expanded.is_file().then_some(expanded)
-}
-
-pub fn workspace_session_slug(name: &str, root_path: &str) -> String {
-    let mut prefix: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    while prefix.contains("--") {
-        prefix = prefix.replace("--", "-");
-    }
-    let trimmed = prefix.trim_matches('-');
-    let short = if trimmed.is_empty() {
-        "workspace"
-    } else if trimmed.len() > 36 {
-        &trimmed[..36]
-    } else {
-        trimmed
-    };
-    let hash = fnv1a_32(root_path.as_bytes());
-    format!("{short}-{hash:08x}")
-}
-
-fn fnv1a_32(bytes: &[u8]) -> u32 {
-    let mut hash: u32 = 0x811c_9dc5;
-    for &b in bytes {
-        hash ^= u32::from(b);
-        hash = hash.wrapping_mul(0x0100_0193);
-    }
-    hash
 }
 
 fn workspace_session_path(dir: &Path, name: &str, root_path: &str) -> PathBuf {
@@ -279,3 +284,7 @@ pub(crate) fn resolve_config_dir() -> Result<PathBuf, AppError> {
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "config_recovery_tests.rs"]
+mod recovery_tests;

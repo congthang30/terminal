@@ -43,9 +43,9 @@ pub(crate) fn build_menu_view(
                 let weak = weak_save.clone();
                 // WHY: defer avoids re-entrantly borrowing MenuView while save_draft holds &mut self.
                 cx.defer(move |cx| {
-                    if let Err(err) =
-                        weak.update(cx, |app, cx| app.apply_saved_config(next_cfg, cx))
-                    {
+                    if let Err(err) = weak.update(cx, |app, cx| {
+                        app.request_save_config(next_cfg, cx);
+                    }) {
                         tracing::debug!(error = %err, "config save dropped");
                     }
                 });

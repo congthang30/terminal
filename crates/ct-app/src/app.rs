@@ -38,9 +38,6 @@ use crate::{
     },
 };
 
-const STATUS_POLL_TICK: Duration = Duration::from_secs(1);
-const SESSION_DEBOUNCE_TICK: Duration = Duration::from_millis(350);
-
 pub struct CtTerminalApp {
     pub config: AppConfig,
     pub profile_name: String,
@@ -70,8 +67,10 @@ pub struct CtTerminalApp {
     pub menu_view: Entity<MenuView>,
     pub(crate) sysstats_handle: SysStatsHandle,
     latest_stats: Arc<Mutex<SysStatsSnapshot>>,
-    clock_hhmm: String,
+    pub(crate) clock_hhmm: String,
     pub(crate) close_confirm_busy: Option<usize>,
+    pub(crate) config_recovery_error: Option<String>,
+    pub(crate) pending_config_overwrite: Option<AppConfig>,
     pub(crate) transient_notice: Option<(String, std::time::Instant)>,
     pub(crate) pending_font_delta: Arc<Mutex<i8>>,
     pub(crate) session_dirty: Arc<Mutex<bool>>,
@@ -115,7 +114,7 @@ impl CtTerminalApp {
             let msg = err.clone();
             menu_view.update(cx, |m, cx| m.set_config_load_warning(msg, cx));
         }
-        let startup_notice = config_load_error.map(|err| {
+        let startup_notice = config_load_error.as_ref().map(|err| {
             (
                 format!("Config error (using defaults): {err}"),
                 std::time::Instant::now() + Duration::from_secs(6),
@@ -139,40 +138,7 @@ impl CtTerminalApp {
                 *guard = snap;
             }
         });
-
-        cx.spawn(async move |this, cx| {
-            let mut tick_count: u64 = 0;
-            loop {
-                cx.background_executor().timer(STATUS_POLL_TICK).await;
-                tick_count = tick_count.wrapping_add(1);
-                let keep_going = this.update(cx, |app, cx| {
-                    app.clock_hhmm = local_clock_hhmm();
-                    if tick_count % 2 == 1 {
-                        app.poll_agents_now(cx);
-                        app.poll_context_sync_now(cx);
-                    }
-                    cx.notify();
-                });
-                if keep_going.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(SESSION_DEBOUNCE_TICK).await;
-                let keep_going = this.update(cx, |app, cx| {
-                    app.drain_pending_font_delta(cx);
-                    app.flush_session_if_dirty(cx);
-                });
-                if keep_going.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        Self::start_background_timers(cx);
 
         let ui_scale_percent = clamp_ui_scale(config.ui_scale_percent);
         window.set_rem_size(rem_size_for_scale(ui_scale_percent));
@@ -207,6 +173,8 @@ impl CtTerminalApp {
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
             close_confirm_busy: None,
+            config_recovery_error: config_load_error,
+            pending_config_overwrite: None,
             transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,
@@ -292,6 +260,17 @@ impl Render for CtTerminalApp {
             })
             .when_some(self.close_confirm_busy, |el, busy| {
                 el.child(crate::chrome::render_app_close_modal(busy, &self.theme, cx))
+            })
+            .when(self.pending_config_overwrite.is_some(), |el| {
+                let err = self
+                    .config_recovery_error
+                    .as_deref()
+                    .unwrap_or("invalid config");
+                el.child(crate::chrome::render_config_overwrite_modal(
+                    err,
+                    &self.theme,
+                    cx,
+                ))
             })
     }
 }

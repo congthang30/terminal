@@ -204,3 +204,96 @@ pub fn render_close_confirm_modal(
                 ),
         )
 }
+
+pub fn render_config_overwrite_modal(
+    recovery_err: &str,
+    theme: &ThemeTokens,
+    cx: &mut Context<crate::app::CtTerminalApp>,
+) -> impl IntoElement {
+    let body = format!(
+        "config.toml failed to load ({recovery_err}). Overwriting will save a backup to config.toml.bak first."
+    );
+    div()
+        .id("config-overwrite-backdrop")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme.bg_backdrop)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(SPACE_MD))
+                .w(px(MODAL_WIDTH))
+                .p(px(SPACE_XL))
+                .rounded(px(RADIUS_PANEL))
+                .bg(theme.bg_overlay)
+                .border_1()
+                .border_color(theme.border_danger)
+                .shadow(theme.popover_shadow())
+                .child(
+                    div()
+                        .text_size(px(FONT_SIZE_PROFILE))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_primary)
+                        .child("Overwrite broken config.toml?"),
+                )
+                .child(
+                    div()
+                        .text_size(px(FONT_SIZE_STATUS))
+                        .text_color(theme.text_muted)
+                        .child(body),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(SPACE_SM))
+                        .pt(px(SPACE_SM))
+                        .child(
+                            div()
+                                .id("cfg-overwrite-cancel")
+                                .px(px(SPACE_LG))
+                                .py(px(SPACE_SM))
+                                .rounded(px(RADIUS_CONTROL))
+                                .border_1()
+                                .border_color(theme.border_subtle)
+                                .text_color(theme.text_primary)
+                                .text_size(px(FONT_SIZE_STATUS))
+                                .cursor_pointer()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.cancel_config_overwrite(cx);
+                                    }),
+                                )
+                                .child("Cancel"),
+                        )
+                        .child(
+                            div()
+                                .id("cfg-overwrite-confirm")
+                                .px(px(SPACE_LG))
+                                .py(px(SPACE_SM))
+                                .rounded(px(RADIUS_CONTROL))
+                                .border_1()
+                                .border_color(theme.status_error)
+                                .bg(theme.bg_danger_surface)
+                                .text_color(theme.text_primary)
+                                .text_size(px(FONT_SIZE_STATUS))
+                                .cursor_pointer()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.confirm_config_overwrite(cx);
+                                    }),
+                                )
+                                .child("Backup & Overwrite"),
+                        ),
+                ),
+        )
+}

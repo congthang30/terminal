@@ -44,7 +44,6 @@ pub struct MenuView {
     pub(crate) new_ws_name: Entity<InlineTextField>,
     pub(crate) new_ws_root: Entity<InlineTextField>,
     pub(crate) shortcut_fields: Vec<(&'static str, Entity<InlineTextField>)>,
-    pub(crate) config_load_error: Option<String>,
     pub(crate) status_banner: Option<(bool, String)>,
     pub(crate) theme: ThemeTokens,
     pub(crate) on_select_theme: ThemeSelectCallback,
@@ -86,7 +85,6 @@ impl MenuView {
             shortcut_fields,
             saved_config: config.clone(),
             draft: config,
-            config_load_error: None,
             status_banner: None,
             theme,
             on_select_theme,
@@ -98,10 +96,21 @@ impl MenuView {
         self.status_banner = Some((
             true,
             format!(
-                "Failed to load config.toml ({err}). Using defaults — fix the file or click Save Settings twice to overwrite."
+                "Failed to load config.toml ({err}). Using defaults — saving will prompt to back up & overwrite."
             ),
         ));
-        self.config_load_error = Some(err);
+        cx.notify();
+    }
+
+    pub fn set_status_banner(&mut self, is_err: bool, msg: String, cx: &mut Context<Self>) {
+        self.status_banner = Some((is_err, msg));
+        cx.notify();
+    }
+
+    pub fn mark_config_saved(&mut self, saved: AppConfig, msg: String, cx: &mut Context<Self>) {
+        self.saved_config = saved.clone();
+        self.draft = saved;
+        self.status_banner = Some((false, msg));
         cx.notify();
     }
 

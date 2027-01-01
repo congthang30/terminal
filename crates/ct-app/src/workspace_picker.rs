@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::theme::ui_px as px;
-use ct_core::config::save_config;
-use ct_core::config_types::WorkspaceProfileConfig;
+use ct_core::config::save_config_guarded;
+use ct_core::config_types::{AppConfig, WorkspaceProfileConfig};
 use gpui::{Context, MouseButton, PathPromptOptions, Window, div, prelude::*};
 
 use crate::app::CtTerminalApp;
@@ -106,16 +106,119 @@ impl CtTerminalApp {
             name: workspace_name_from_path(&path, &self.config.workspaces),
             root_path,
         };
-        self.config.workspaces.push(ws.clone());
-        if let Err(err) = save_config(&self.config) {
-            tracing::warn!(error = %err, "failed to save config after adding workspace");
+        let mut next_cfg = self.config.clone();
+        next_cfg.workspaces.push(ws.clone());
+        if self.request_save_config(next_cfg, cx) {
+            self.switch_workspace(ws, window, cx);
         }
-        let next_list = self.config.workspaces.clone();
-        self.menu_view
-            .update(cx, |m, cx| m.sync_workspaces(next_list.clone(), cx));
-        self.review_view
-            .update(cx, |r, cx| r.set_workspaces(next_list, cx));
-        self.switch_workspace(ws, window, cx);
+    }
+
+    /// Centralized config write guard: blocks unconfirmed overwrites in recovery mode.
+    pub fn request_save_config(&mut self, next: AppConfig, cx: &mut Context<Self>) -> bool {
+        if self.config_recovery_error.is_some() {
+            self.pending_config_overwrite = Some(next);
+            self.menu_view.update(cx, |m, cx| {
+                m.set_status_banner(
+                    true,
+                    "Recovery mode active — confirm Backup & Overwrite in the dialog to write config.toml.".into(),
+                    cx,
+                );
+            });
+            cx.notify();
+            return false;
+        }
+        match save_config_guarded(&next, false, false) {
+            Ok(_) => {
+                self.finish_config_save(next, "Saved to config.toml and applied live.".into(), cx);
+                true
+            }
+            Err(err) => {
+                let msg = format!("Save failed: {err}");
+                self.menu_view
+                    .update(cx, |m, cx| m.set_status_banner(true, msg, cx));
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    pub fn cancel_config_overwrite(&mut self, cx: &mut Context<Self>) {
+        self.pending_config_overwrite = None;
+        cx.notify();
+    }
+
+    pub fn confirm_config_overwrite(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self.pending_config_overwrite.take() else {
+            return;
+        };
+        match save_config_guarded(&next, true, true) {
+            Ok(bak) => {
+                self.config_recovery_error = None;
+                let msg = if bak.is_some() {
+                    "Backed up original config.toml.bak and saved settings.".to_string()
+                } else {
+                    "Saved to config.toml and applied live.".to_string()
+                };
+                self.transient_notice = Some((msg.clone(), std::time::Instant::now()));
+                self.finish_config_save(next, msg, cx);
+            }
+            Err(err) => {
+                let msg = format!("Overwrite failed (recovery mode kept): {err}");
+                self.transient_notice = Some((msg.clone(), std::time::Instant::now()));
+                self.menu_view
+                    .update(cx, |m, cx| m.set_status_banner(true, msg, cx));
+                cx.notify();
+            }
+        }
+    }
+
+    fn finish_config_save(&mut self, next: AppConfig, banner: String, cx: &mut Context<Self>) {
+        let workspaces = next.workspaces.clone();
+        self.apply_saved_config(next.clone(), cx);
+        self.menu_view.update(cx, |m, cx| {
+            m.sync_workspaces(workspaces, cx);
+            m.mark_config_saved(next, banner, cx);
+        });
+    }
+
+    pub(crate) fn start_background_timers(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut tick_count: u64 = 0;
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                tick_count = tick_count.wrapping_add(1);
+                let keep_going = this.update(cx, |app, cx| {
+                    app.clock_hhmm = ct_core::pty::platform::local_clock_hhmm();
+                    if tick_count % 2 == 1 {
+                        app.poll_agents_now(cx);
+                        app.poll_context_sync_now(cx);
+                    }
+                    cx.notify();
+                });
+                if keep_going.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(350))
+                    .await;
+                let keep_going = this.update(cx, |app, cx| {
+                    app.drain_pending_font_delta(cx);
+                    app.flush_session_if_dirty(cx);
+                });
+                if keep_going.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 }
 
