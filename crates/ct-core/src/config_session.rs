@@ -58,7 +58,18 @@ fn recover_from_valid_global(
     let ws_path = workspace_session_path(dir, &legacy.active_workspace, &legacy.workspace_root);
     if !ws_path.exists() {
         if let Err(err) = write_toml_atomic(&ws_path, &legacy) {
-            tracing::warn!(error = %err, "failed to migrate legacy session to per-workspace file");
+            tracing::warn!(
+                error = %err,
+                "failed to migrate legacy session to per-workspace file; protecting session.toml"
+            );
+            return Ok(SessionLoadOutcome {
+                session: legacy,
+                global_session_protected: true,
+                recovery_workspaces: Vec::new(),
+                warning: Some(format!(
+                    "Could not create workspace session file ({err}); session.toml write-protected."
+                )),
+            });
         }
         return Ok(healthy_outcome(legacy));
     }
@@ -197,6 +208,41 @@ pub(crate) fn save_session_with_policy_in(
         write_toml_atomic(&dir.join(SESSION_FILE_NAME), session)?;
     }
     Ok(())
+}
+
+pub(crate) fn try_recover_global_session_in(
+    dir: &Path,
+    session: &SessionState,
+) -> Result<bool, AppError> {
+    validate_session(session)?;
+    let legacy_path = dir.join(SESSION_FILE_NAME);
+    if !legacy_path.exists() {
+        write_toml_atomic(&legacy_path, session)?;
+        return Ok(true);
+    }
+    match read_session_file(&legacy_path) {
+        Ok(existing_global) => {
+            let ws_path = workspace_session_path(
+                dir,
+                &existing_global.active_workspace,
+                &existing_global.workspace_root,
+            );
+            if !ws_path.exists() || read_session_file(&ws_path).is_err() {
+                // Global session is still the last valid copy of that workspace; keep protected.
+                return Ok(false);
+            }
+            write_toml_atomic(&legacy_path, session)?;
+            Ok(true)
+        }
+        Err(_) => {
+            let bak = unique_backup_path(dir, SESSION_FILE_NAME);
+            if fs::copy(&legacy_path, &bak).is_err() {
+                return Ok(false);
+            }
+            write_toml_atomic(&legacy_path, session)?;
+            Ok(true)
+        }
+    }
 }
 
 pub(crate) fn save_workspace_session_guarded_in(

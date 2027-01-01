@@ -164,6 +164,11 @@ impl CtTerminalApp {
                     cx.notify();
                     return;
                 };
+                if self.session_recovery_workspaces.contains(&incoming_key)
+                    && load_workspace_session(&self.config, &workspace).is_ok()
+                {
+                    self.session_recovery_workspaces.remove(&incoming_key);
+                }
                 let (sc, ws_list) = (
                     self.config.shortcuts.clone(),
                     self.config.workspaces.clone(),
@@ -254,16 +259,6 @@ impl CtTerminalApp {
             review_view: mem::replace(&mut self.review_view, incoming.review_view),
             shared_context: mem::replace(&mut self.shared_context_state, incoming.shared_context),
         }
-    }
-
-    pub(crate) fn cached_busy_panes(&self, cx: &gpui::App) -> usize {
-        self.cached_workspaces
-            .values()
-            .map(|w| {
-                w.home_view.read(cx).busy_pane_count(cx)
-                    + w.terminal_view.read(cx).busy_pane_count(cx)
-            })
-            .sum()
     }
 
     pub(crate) fn terminate_cached_workspaces(&mut self, cx: &mut Context<Self>) {

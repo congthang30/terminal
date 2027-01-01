@@ -245,3 +245,38 @@ fn empty_home_panes_session_roundtrips() {
     assert!(reloaded.focused_pane_id.is_empty());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn legacy_config_keeps_user_ctrl_shift_p_without_falling_back() {
+    let dir = unique_temp_dir("legacy-shortcut-conflict");
+    fs::write(
+        dir.join(CONFIG_FILE_NAME),
+        r#"
+profileName = "Custom User"
+appTitle = "CUSTOM"
+workspaceRoot = "/tmp/custom-ws"
+fontSize = 15
+theme = "nord"
+forceDomRenderer = false
+
+[[workspaces]]
+name = "Custom User"
+rootPath = "/tmp/custom-ws"
+
+[shortcuts]
+new_pane = "Ctrl+Shift+P"
+view_1 = "Alt+9"
+view_9 = "Alt+1"
+"#,
+    )
+    .unwrap();
+
+    let cfg = load_or_create_config_in(&dir).unwrap();
+    assert_eq!(cfg.profile_name, "Custom User");
+    assert_eq!(cfg.font_size, 15);
+    assert_eq!(cfg.shortcuts.new_pane, "Ctrl+Shift+P");
+    assert_eq!(cfg.shortcuts.view_1, "Alt+9");
+    assert!(cfg.shortcuts.command_palette.is_empty());
+
+    fs::remove_dir_all(&dir).unwrap();
+}

@@ -41,7 +41,17 @@ impl CtTerminalApp {
             .contains(&ct_core::config::workspace_session_slug(name, root))
     }
 
-    pub(crate) fn save_all_sessions_now(&self, cx: &App) {
+    pub(crate) fn cached_busy_panes(&self, cx: &App) -> usize {
+        self.cached_workspaces
+            .values()
+            .map(|w| {
+                w.home_view.read(cx).busy_pane_count(cx)
+                    + w.terminal_view.read(cx).busy_pane_count(cx)
+            })
+            .sum()
+    }
+
+    pub(crate) fn save_all_sessions_now(&mut self, cx: &App) {
         for w in self.cached_workspaces.values() {
             let in_recovery =
                 self.is_workspace_in_session_recovery(&w.profile_name, &w.workspace_root);

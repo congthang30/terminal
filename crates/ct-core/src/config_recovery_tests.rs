@@ -14,41 +14,6 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn legacy_config_keeps_user_ctrl_shift_p_without_falling_back() {
-    let dir = unique_temp_dir("legacy-shortcut-conflict");
-    fs::write(
-        dir.join(CONFIG_FILE_NAME),
-        r#"
-profileName = "Custom User"
-appTitle = "CUSTOM"
-workspaceRoot = "/tmp/custom-ws"
-fontSize = 15
-theme = "nord"
-forceDomRenderer = false
-
-[[workspaces]]
-name = "Custom User"
-rootPath = "/tmp/custom-ws"
-
-[shortcuts]
-new_pane = "Ctrl+Shift+P"
-view_1 = "Alt+9"
-view_9 = "Alt+1"
-"#,
-    )
-    .unwrap();
-
-    let cfg = load_or_create_config_in(&dir).unwrap();
-    assert_eq!(cfg.profile_name, "Custom User");
-    assert_eq!(cfg.font_size, 15);
-    assert_eq!(cfg.shortcuts.new_pane, "Ctrl+Shift+P");
-    assert_eq!(cfg.shortcuts.view_1, "Alt+9");
-    assert!(cfg.shortcuts.command_palette.is_empty());
-
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn recovery_guard_blocks_unconfirmed_writes_and_backs_up_on_confirm() {
     let dir = unique_temp_dir("recovery-guard");
     let broken_toml = r#"
@@ -294,6 +259,22 @@ fn per_workspace_recovery_protects_corrupt_workspace_while_saving_healthy_worksp
         load_workspace_session_in(&dir, &cfg, &ws_b).unwrap().panes[0].id,
         "pane-b-valid"
     );
+
+    // Migration failure (sessions/B.toml missing & .tmp blocked) protects global session.toml
+    // until B's local file can be written, then controlled recovery lifts global protection.
+    fs::remove_file(&path_b).unwrap();
+    let blocked_tmp = path_b.with_extension("toml.tmp");
+    fs::create_dir(&blocked_tmp).unwrap();
+    let mig_fail = load_or_create_session_with_state_in(&dir, &cfg).unwrap();
+    assert!(mig_fail.global_session_protected);
+    assert_eq!(mig_fail.session.panes[0].id, "pane-b-valid");
+    let sess_c = SessionState::for_workspace(&cfg, &ws_cfg("Gamma", "/tmp/gamma"));
+    save_session_with_policy_in(&dir, &sess_c, false, mig_fail.global_session_protected).unwrap();
+    assert!(!try_recover_global_session_in(&dir, &sess_c).unwrap());
+    // Unblock B's local file, save B locally, then global recovery succeeds cleanly.
+    fs::remove_dir(&blocked_tmp).unwrap();
+    save_workspace_session_guarded_in(&dir, &mig_fail.session, false).unwrap();
+    assert!(try_recover_global_session_in(&dir, &sess_c).unwrap());
 
     fs::remove_dir_all(&dir).unwrap();
 }

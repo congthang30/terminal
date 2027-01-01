@@ -19,7 +19,7 @@ pub use session::SessionLoadOutcome;
 pub(crate) use session::{load_or_create_session_in, save_session_in, workspace_session_path};
 pub(crate) use session::{
     load_or_create_session_with_state_in, load_workspace_session_in, save_session_with_policy_in,
-    save_workspace_session_guarded_in,
+    save_workspace_session_guarded_in, try_recover_global_session_in,
 };
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
@@ -111,6 +111,11 @@ pub fn save_session_with_policy(
 ) -> Result<(), AppError> {
     let dir = resolve_config_dir()?;
     save_session_with_policy_in(&dir, session, ws_in_recovery, global_protected)
+}
+
+pub fn try_recover_global_session(session: &SessionState) -> Result<bool, AppError> {
+    let dir = resolve_config_dir()?;
+    try_recover_global_session_in(&dir, session)
 }
 
 pub fn save_workspace_session_only(session: &SessionState) -> Result<(), AppError> {

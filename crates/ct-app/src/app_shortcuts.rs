@@ -1,6 +1,7 @@
 pub(crate) use crate::app_lifecycle::build_session_state;
 use ct_core::config::{
-    save_session_with_policy, save_workspace_session_guarded, workspace_session_slug,
+    save_session_with_policy, save_workspace_session_guarded, try_recover_global_session,
+    workspace_session_slug,
 };
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
@@ -157,7 +158,7 @@ impl CtTerminalApp {
         }
     }
 
-    pub(crate) fn flush_session_if_dirty(&self, cx: &gpui::App) {
+    pub(crate) fn flush_session_if_dirty(&mut self, cx: &gpui::App) {
         let is_dirty = self
             .session_dirty
             .lock()
@@ -168,7 +169,7 @@ impl CtTerminalApp {
         }
     }
 
-    pub(crate) fn save_session_now(&self, cx: &gpui::App) {
+    pub(crate) fn save_session_now(&mut self, cx: &gpui::App) {
         let in_recovery =
             self.is_workspace_in_session_recovery(&self.profile_name, &self.workspace_root);
         if in_recovery {
@@ -185,10 +186,18 @@ impl CtTerminalApp {
             Some(self.agents_view.read(cx).export_context_state(cx)),
             cx,
         );
-        if let Err(err) =
-            save_session_with_policy(&session, in_recovery, self.global_session_protected)
-        {
-            tracing::warn!(error = %err, "failed to save session");
+        match save_session_with_policy(&session, in_recovery, self.global_session_protected) {
+            Ok(()) if self.global_session_protected => {
+                if let Ok(true) = try_recover_global_session(&session) {
+                    self.global_session_protected = false;
+                }
+            }
+            Ok(()) => {}
+            Err(err) => {
+                // Protect session.toml if saving this workspace's local file failed.
+                self.global_session_protected = true;
+                tracing::warn!(error = %err, "failed to save session; protecting global session");
+            }
         }
     }
 
