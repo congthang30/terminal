@@ -49,6 +49,8 @@ pub struct ShortcutsConfig {
     pub newline_sequence: String,
     #[serde(default = "default_next_waiting_agent")]
     pub next_waiting_agent: String,
+    #[serde(default = "default_command_palette")]
+    pub command_palette: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -175,12 +177,17 @@ impl Default for ShortcutsConfig {
             paste: "Ctrl+Shift+V".to_string(),
             newline_sequence: "\u{001b}\r".to_string(),
             next_waiting_agent: default_next_waiting_agent(),
+            command_palette: default_command_palette(),
         }
     }
 }
 
 fn default_next_waiting_agent() -> String {
     "Ctrl+Shift+A".to_string()
+}
+
+fn default_command_palette() -> String {
+    "Ctrl+Shift+P".to_string()
 }
 
 fn default_ui_scale_percent() -> u16 {

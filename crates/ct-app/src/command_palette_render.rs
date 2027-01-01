@@ -19,7 +19,7 @@ impl CtTerminalApp {
     ) {
         let query = self.palette_query.read(cx).value().to_string();
         let can_rail = self.can_toggle_rail(window);
-        let items = filter_palette_commands(&query, can_rail);
+        let items = filter_palette_commands(&query, can_rail, &self.config.shortcuts);
         let max_idx = items.len().saturating_sub(1);
         let current = self.palette_selected.load(Ordering::Acquire).min(max_idx);
         self.palette_selected.store(current, Ordering::Release);
@@ -30,15 +30,20 @@ impl CtTerminalApp {
             }
             "up" => {
                 cx.stop_propagation();
-                self.palette_selected
-                    .store(current.saturating_sub(1), Ordering::Release);
+                let next = current.saturating_sub(1);
+                self.palette_selected.store(next, Ordering::Release);
+                self.palette_scroll.scroll_to_item(next);
                 cx.notify();
             }
             "down" => {
                 cx.stop_propagation();
-                if current < max_idx {
-                    self.palette_selected.store(current + 1, Ordering::Release);
-                }
+                let next = if current < max_idx {
+                    current + 1
+                } else {
+                    current
+                };
+                self.palette_selected.store(next, Ordering::Release);
+                self.palette_scroll.scroll_to_item(next);
                 cx.notify();
             }
             "enter" => {
@@ -59,7 +64,7 @@ pub fn render_command_palette(
 ) -> impl IntoElement {
     let theme = &app.theme;
     let query = app.palette_query.read(cx).value().to_string();
-    let items = filter_palette_commands(&query, can_toggle_rail);
+    let items = filter_palette_commands(&query, can_toggle_rail, &app.config.shortcuts);
     let selected = app
         .palette_selected
         .load(Ordering::Acquire)
@@ -67,6 +72,7 @@ pub fn render_command_palette(
 
     let mut list = div()
         .id("palette-list-scroll")
+        .track_scroll(&app.palette_scroll)
         .flex()
         .flex_col()
         .max_h(px(340.0))
@@ -193,7 +199,7 @@ pub fn render_command_palette(
                         .text_size(px(FONT_SIZE_SMALL))
                         .text_color(theme.text_dim)
                         .child("↑↓ navigate · Enter run · Esc close")
-                        .child("Ctrl+Shift+P"),
+                        .child(app.config.shortcuts.command_palette.clone()),
                 ),
         )
 }

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use ct_core::config_types::ShortcutsConfig;
 use ct_core::layout::LayoutPreset;
 use gpui::{Context, Entity, Focusable, Window, prelude::*};
 
@@ -44,10 +45,13 @@ pub struct PaletteItem {
     pub command: PaletteCommand,
     pub label: String,
     pub category: &'static str,
-    pub shortcut: &'static str,
+    pub shortcut: String,
 }
 
-pub fn all_palette_commands(can_toggle_rail: bool) -> Vec<PaletteItem> {
+pub fn all_palette_commands(
+    can_toggle_rail: bool,
+    shortcuts: &ShortcutsConfig,
+) -> Vec<PaletteItem> {
     let mut items: Vec<PaletteItem> = NAV_TABS
         .iter()
         .map(|t| PaletteItem {
@@ -55,16 +59,16 @@ pub fn all_palette_commands(can_toggle_rail: bool) -> Vec<PaletteItem> {
             label: format!("Go to {} · {}", t.digit, t.label),
             category: "Navigation",
             shortcut: match t.digit {
-                "1" => "Alt+1",
-                "2" => "Alt+2",
-                "3" => "Alt+3",
-                "4" => "Alt+4",
-                "5" => "Alt+5",
-                "6" => "Alt+6",
-                "7" => "Alt+7",
-                "8" => "Alt+8",
-                "9" => "Alt+9",
-                _ => "Alt+0",
+                "1" => shortcuts.view_1.clone(),
+                "2" => shortcuts.view_2.clone(),
+                "3" => shortcuts.view_3.clone(),
+                "4" => shortcuts.view_4.clone(),
+                "5" => shortcuts.view_5.clone(),
+                "6" => shortcuts.view_6.clone(),
+                "7" => shortcuts.view_7.clone(),
+                "8" => shortcuts.view_8.clone(),
+                "9" => shortcuts.view_9.clone(),
+                _ => shortcuts.view_0.clone(),
             },
         })
         .collect();
@@ -73,7 +77,7 @@ pub fn all_palette_commands(can_toggle_rail: bool) -> Vec<PaletteItem> {
             command: PaletteCommand::ToggleRail,
             label: "Toggle Workspace Rail".into(),
             category: "Workspace",
-            shortcut: "",
+            shortcut: String::new(),
         });
     }
     items.extend([
@@ -81,63 +85,67 @@ pub fn all_palette_commands(can_toggle_rail: bool) -> Vec<PaletteItem> {
             command: PaletteCommand::OpenAgentLauncher,
             label: "Launch AI Agent / New Pane".into(),
             category: "Agents",
-            shortcut: "Ctrl+Shift+T",
+            shortcut: shortcuts.new_pane.clone(),
         },
         PaletteItem {
             command: PaletteCommand::NextWaitingAgent,
             label: "Jump to Next Waiting Agent".into(),
             category: "Agents",
-            shortcut: "Ctrl+Shift+A",
+            shortcut: shortcuts.next_waiting_agent.clone(),
         },
         PaletteItem {
             command: PaletteCommand::ApplyLayout(LayoutPreset::Columns),
             label: "Layout: Columns".into(),
             category: "Layout",
-            shortcut: "",
+            shortcut: String::new(),
         },
         PaletteItem {
             command: PaletteCommand::ApplyLayout(LayoutPreset::Grid2x2),
             label: "Layout: Grid 2×2".into(),
             category: "Layout",
-            shortcut: "",
+            shortcut: String::new(),
         },
         PaletteItem {
             command: PaletteCommand::ApplyLayout(LayoutPreset::MainStack),
             label: "Layout: Main + Stack".into(),
             category: "Layout",
-            shortcut: "",
+            shortcut: String::new(),
         },
         PaletteItem {
             command: PaletteCommand::ApplyLayout(LayoutPreset::Single),
             label: "Layout: Single".into(),
             category: "Layout",
-            shortcut: "",
+            shortcut: String::new(),
         },
         PaletteItem {
             command: PaletteCommand::FontZoomIn,
             label: "Zoom In (App & Terminal)".into(),
             category: "View",
-            shortcut: "Ctrl+=",
+            shortcut: shortcuts.zoom_in.clone(),
         },
         PaletteItem {
             command: PaletteCommand::FontZoomOut,
             label: "Zoom Out (App & Terminal)".into(),
             category: "View",
-            shortcut: "Ctrl+-",
+            shortcut: shortcuts.zoom_out.clone(),
         },
         PaletteItem {
             command: PaletteCommand::FontZoomReset,
             label: "Reset Zoom (App & Terminal)".into(),
             category: "View",
-            shortcut: "Ctrl+0",
+            shortcut: shortcuts.zoom_reset.clone(),
         },
     ]);
     items
 }
 
-pub fn filter_palette_commands(query: &str, can_toggle_rail: bool) -> Vec<PaletteItem> {
+pub fn filter_palette_commands(
+    query: &str,
+    can_toggle_rail: bool,
+    shortcuts: &ShortcutsConfig,
+) -> Vec<PaletteItem> {
     let q = query.trim().to_ascii_lowercase();
-    let all = all_palette_commands(can_toggle_rail);
+    let all = all_palette_commands(can_toggle_rail, shortcuts);
     if q.is_empty() {
         return all;
     }
@@ -161,6 +169,7 @@ impl CtTerminalApp {
     pub fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_open = !self.palette_open;
         self.palette_selected.store(0, Ordering::Release);
+        self.palette_scroll.scroll_to_item(0);
         self.palette_query.update(cx, |f, cx| f.clear(cx));
         if self.palette_open {
             let handle = self.palette_query.read(cx).focus_handle(cx);
@@ -234,33 +243,41 @@ mod tests {
 
     #[test]
     fn filters_palette_commands_by_label_and_shortcut() {
-        assert!(all_palette_commands(true).len() >= 19);
+        let mut sc = ShortcutsConfig::default();
+        assert!(all_palette_commands(true, &sc).len() >= 19);
         assert!(
-            all_palette_commands(true)
+            all_palette_commands(true, &sc)
                 .iter()
                 .any(|i| i.command == PaletteCommand::ToggleRail)
         );
         assert!(
-            !all_palette_commands(false)
+            !all_palette_commands(false, &sc)
                 .iter()
                 .any(|i| i.command == PaletteCommand::ToggleRail)
         );
-        let agents = filter_palette_commands("agents", true);
+        let agents = filter_palette_commands("agents", true, &sc);
         assert!(
             agents
                 .iter()
                 .any(|i| i.command == PaletteCommand::SwitchTab(NavTabId::Agents))
         );
-        let alt0 = filter_palette_commands("alt+0", false);
+        let alt0 = filter_palette_commands("alt+0", false, &sc);
         assert_eq!(alt0.len(), 1);
         assert_eq!(alt0[0].command, PaletteCommand::SwitchTab(NavTabId::Menu));
+
+        sc.zoom_reset = "Ctrl+Alt+9".to_string();
+        let custom_reset = filter_palette_commands("ctrl+alt+9", true, &sc);
+        assert_eq!(custom_reset.len(), 1);
+        assert_eq!(custom_reset[0].command, PaletteCommand::FontZoomReset);
+        assert!(filter_palette_commands("ctrl+0", true, &sc).is_empty());
     }
 
     #[test]
     fn zoomed_viewport_breakpoint_keeps_palette_commands_in_sync() {
+        let sc = ShortcutsConfig::default();
         let zoomed_in = can_toggle_rail_for_viewport(1440.0, 125);
         assert!(!zoomed_in);
-        let items_in = filter_palette_commands("", zoomed_in);
+        let items_in = filter_palette_commands("", zoomed_in, &sc);
         assert!(
             items_in
                 .iter()
@@ -269,7 +286,7 @@ mod tests {
 
         let zoomed_out = can_toggle_rail_for_viewport(1100.0, 80);
         assert!(zoomed_out);
-        let items_out = filter_palette_commands("", zoomed_out);
+        let items_out = filter_palette_commands("", zoomed_out, &sc);
         assert!(
             items_out
                 .iter()

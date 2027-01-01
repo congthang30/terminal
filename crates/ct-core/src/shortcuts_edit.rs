@@ -17,9 +17,10 @@ pub fn shortcut_entries(s: &ShortcutsConfig) -> Vec<ShortcutBindingSpec> {
         spec("focus_prev_pane", "Focus Prev Pane", &s.focus_prev_pane),
         spec("focus_next_pane", "Focus Next Pane", &s.focus_next_pane),
         spec("zoom_pane", "Toggle Zoom Pane", &s.zoom_pane),
-        spec("zoom_in", "Zoom Font In", &s.zoom_in),
-        spec("zoom_out", "Zoom Font Out", &s.zoom_out),
-        spec("zoom_reset", "Reset Font Size", &s.zoom_reset),
+        spec("zoom_in", "Zoom In (App & Terminal)", &s.zoom_in),
+        spec("zoom_out", "Zoom Out (App & Terminal)", &s.zoom_out),
+        spec("zoom_reset", "Reset Zoom (App & Terminal)", &s.zoom_reset),
+        spec("command_palette", "Command Palette", &s.command_palette),
         spec(
             "next_waiting_agent",
             "Next Waiting Agent",
@@ -50,6 +51,7 @@ pub fn set_shortcut_by_key(s: &mut ShortcutsConfig, key: &str, value: String) ->
         "zoom_in" => &mut s.zoom_in,
         "zoom_out" => &mut s.zoom_out,
         "zoom_reset" => &mut s.zoom_reset,
+        "command_palette" => &mut s.command_palette,
         "next_waiting_agent" => &mut s.next_waiting_agent,
         "copy" => &mut s.copy,
         "paste" => &mut s.paste,
@@ -137,5 +139,15 @@ mod tests {
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].0, "New Pane");
         assert_eq!(conflicts[0].1, "Close Pane");
+
+        let mut p = ShortcutsConfig::default();
+        assert!(set_shortcut_by_key(
+            &mut p,
+            "new_pane",
+            "Ctrl+Shift+P".to_string()
+        ));
+        let p_conflicts = find_shortcut_conflicts(&p);
+        assert_eq!(p_conflicts.len(), 1);
+        assert_eq!(p_conflicts[0].1, "Command Palette");
     }
 }

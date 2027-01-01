@@ -54,7 +54,7 @@ pub fn match_global_shortcut(
     input: KeyInput<'_>,
     shortcuts: &ShortcutsConfig,
 ) -> Option<ShortcutAction> {
-    let candidates: [(ShortcutAction, &str); 19] = [
+    let candidates: [(ShortcutAction, &str); 20] = [
         (ShortcutAction::NewPane, &shortcuts.new_pane),
         (ShortcutAction::ClosePane, &shortcuts.close_pane),
         (ShortcutAction::FocusPrevPane, &shortcuts.focus_prev_pane),
@@ -77,6 +77,7 @@ pub fn match_global_shortcut(
             ShortcutAction::NextWaitingAgent,
             &shortcuts.next_waiting_agent,
         ),
+        (ShortcutAction::CommandPalette, &shortcuts.command_palette),
     ];
 
     for (action, binding) in candidates {
@@ -86,9 +87,6 @@ pub fn match_global_shortcut(
     }
     if is_zoom_plus_alias(input, &shortcuts.zoom_in) {
         return Some(ShortcutAction::ZoomIn);
-    }
-    if matches_shortcut_binding(input, "Ctrl+Shift+P") {
-        return Some(ShortcutAction::CommandPalette);
     }
     None
 }
