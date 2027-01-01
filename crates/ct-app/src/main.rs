@@ -43,7 +43,16 @@ use crate::theme::{
 
 fn main() {
     let _log_guard = init_logging().ok();
-    let config = load_or_create_config().unwrap_or_default();
+    let (config, config_load_error) = match load_or_create_config() {
+        Ok(cfg) => (cfg, None),
+        Err(err) => {
+            tracing::error!(error = %err, "failed to load config.toml; using defaults");
+            (
+                ct_core::config_types::AppConfig::default(),
+                Some(err.to_string()),
+            )
+        }
+    };
     let session = load_or_create_session(&config)
         .unwrap_or_else(|_| ct_core::config_types::SessionState::from_config(&config));
 
@@ -67,8 +76,9 @@ fn main() {
             };
             let cfg = config.clone();
             let sess = session.clone();
+            let cfg_err = config_load_error.clone();
             cx.open_window(options, move |window, cx| {
-                let app_entity = cx.new(|cx| CtTerminalApp::new(cfg, sess, window, cx));
+                let app_entity = cx.new(|cx| CtTerminalApp::new(cfg, sess, cfg_err, window, cx));
                 let close_ref = app_entity.clone();
                 window.on_window_should_close(cx, move |window, cx| {
                     let busy = close_ref.read(cx).total_busy_panes(cx);

@@ -84,6 +84,7 @@ impl CtTerminalApp {
     pub fn new(
         config: AppConfig,
         session: SessionState,
+        config_load_error: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -110,6 +111,16 @@ impl CtTerminalApp {
             cx,
         );
         let menu_view = build_menu_view(&config, &ws.theme_id, &theme, cx);
+        if let Some(ref err) = config_load_error {
+            let msg = err.clone();
+            menu_view.update(cx, |m, cx| m.set_config_load_warning(msg, cx));
+        }
+        let startup_notice = config_load_error.map(|err| {
+            (
+                format!("Config error (using defaults): {err}"),
+                std::time::Instant::now() + Duration::from_secs(6),
+            )
+        });
         let palette_selected = Arc::new(AtomicUsize::new(0));
         let palette_scroll_reset = Arc::new(AtomicBool::new(false));
         let palette_scroll = gpui::ScrollHandle::new();
@@ -196,7 +207,7 @@ impl CtTerminalApp {
             latest_stats,
             clock_hhmm: local_clock_hhmm(),
             close_confirm_busy: None,
-            transient_notice: None,
+            transient_notice: startup_notice,
             pending_font_delta,
             session_dirty,
             shared_context_state: ws.shared_context,

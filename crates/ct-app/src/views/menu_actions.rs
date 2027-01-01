@@ -110,6 +110,16 @@ impl MenuView {
     }
 
     pub(crate) fn save_draft(&mut self, cx: &mut Context<Self>) {
+        if let Some(err) = self.config_load_error.take() {
+            self.status_banner = Some((
+                true,
+                format!(
+                    "Config loaded with defaults due to error ({err}). Click Save Settings again to confirm overwriting config.toml."
+                ),
+            ));
+            cx.notify();
+            return;
+        }
         let avatar_raw = self.avatar_input.read(cx).value().trim().to_string();
         self.draft.avatar_path = (!avatar_raw.is_empty()).then_some(avatar_raw);
         self.draft.shortcuts = self.collect_shortcuts_from_inputs(cx);

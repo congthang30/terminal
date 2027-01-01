@@ -116,14 +116,19 @@ pub fn unbind_conflicting_omitted_defaults(raw_toml: &str, shortcuts: &mut Short
     };
     let tbl = parsed.get("shortcuts").and_then(toml::Value::as_table);
     let omitted = |k: &str| !tbl.is_some_and(|t| t.contains_key(k));
-    for (key, label) in [
-        ("command_palette", "Command Palette"),
-        ("next_waiting_agent", "Next Waiting Agent"),
-    ] {
-        if omitted(key)
-            && find_shortcut_conflicts(shortcuts)
+    for key in ["command_palette", "next_waiting_agent"] {
+        if !omitted(key) {
+            continue;
+        }
+        let entries = shortcut_entries(shortcuts);
+        let Some(target) = entries.iter().find(|e| e.key == key) else {
+            continue;
+        };
+        let canon = canonical_combo(&target.value);
+        if !canon.is_empty()
+            && entries
                 .iter()
-                .any(|(a, b, _)| a == label || b == label)
+                .any(|e| e.key != key && canonical_combo(&e.value) == canon)
         {
             tracing::warn!(
                 key,
