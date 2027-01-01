@@ -13,6 +13,7 @@ use crate::app_agents::build_agents_view;
 use crate::app_nav::build_menu_view;
 use crate::app_workspaces::{WorkspaceRuntime, build_workspace_runtime};
 use crate::chrome::{render_close_confirm_modal, render_resize_strips};
+use crate::command_palette_render::render_command_palette;
 use crate::home_view::HomeView;
 use crate::nav::{ActivePopover, NavTabId};
 use crate::popovers::render_active_popover;
@@ -29,6 +30,7 @@ use crate::views::ports_view::PortsView;
 use crate::views::review_view::ReviewView;
 use crate::views::tasks_view::TasksView;
 use crate::views::terminal_view::TerminalView;
+use crate::views::text_field::InlineTextField;
 
 const STATUS_POLL_TICK: Duration = Duration::from_secs(1);
 const SESSION_DEBOUNCE_TICK: Duration = Duration::from_millis(350);
@@ -40,6 +42,9 @@ pub struct CtTerminalApp {
     pub active_tab: NavTabId,
     pub active_popover: ActivePopover,
     pub sidebar_open: bool,
+    pub palette_open: bool,
+    pub palette_selected: usize,
+    pub palette_query: Entity<InlineTextField>,
     pub theme_id: String,
     pub theme: ThemeTokens,
     pub font_size: u16,
@@ -95,6 +100,16 @@ impl CtTerminalApp {
             cx,
         );
         let menu_view = build_menu_view(&config, &ws.theme_id, &theme, cx);
+        let palette_query = cx.new(|cx| {
+            InlineTextField::new(
+                "command-palette-input",
+                "Type a command or route…",
+                theme.clone(),
+                None,
+                None,
+                cx,
+            )
+        });
 
         if let Some(handle) = ws.home_view.read(cx).active_focus_handle(cx) {
             handle.focus(window, cx);
@@ -150,6 +165,9 @@ impl CtTerminalApp {
             active_tab: NavTabId::Home,
             active_popover: ActivePopover::None,
             sidebar_open: false,
+            palette_open: false,
+            palette_selected: 0,
+            palette_query,
             theme_id: ws.theme_id,
             theme,
             font_size: ws.font_size,
@@ -189,7 +207,9 @@ impl CtTerminalApp {
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
         self.agents_view
             .update(cx, |v, cx| v.set_theme(next.clone(), cx));
-        self.menu_view.update(cx, |v, cx| v.set_theme(id, next, cx));
+        self.menu_view
+            .update(cx, |v, cx| v.set_theme(id, next.clone(), cx));
+        self.palette_query.update(cx, |f, cx| f.set_theme(next, cx));
     }
 }
 
@@ -255,7 +275,9 @@ impl Render for CtTerminalApp {
         if let Some(popover) = render_active_popover(self, cx) {
             frame = frame.child(popover);
         }
-
+        if self.palette_open {
+            frame = frame.child(render_command_palette(self, cx));
+        }
         if let Some(busy_count) = self.close_confirm_busy {
             let entity = cx.entity();
             let entity_confirm = entity.clone();

@@ -141,6 +141,43 @@ fn render_topbar_actions(
                 )
                 .child("Rail"),
         )
+        .child(
+            div()
+                .id("topbar-cmd")
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(28.0))
+                .px(px(8.0))
+                .rounded(px(RADIUS_CONTROL))
+                .border_1()
+                .border_color(if app.palette_open {
+                    theme.border_focused
+                } else {
+                    theme.border_subtle
+                })
+                .bg(if app.palette_open {
+                    theme.bg_active_surface
+                } else {
+                    gpui::transparent_black()
+                })
+                .cursor_pointer()
+                .text_size(px(FONT_SIZE_TAB))
+                .text_color(if app.palette_open {
+                    theme.text_primary
+                } else {
+                    theme.text_muted
+                })
+                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle_command_palette(window, cx);
+                    }),
+                )
+                .child("Cmd"),
+        )
         .child(action_icon_button(
             "topbar-add",
             "icons/plus.svg",

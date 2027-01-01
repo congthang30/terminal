@@ -33,21 +33,28 @@ pub(crate) fn render_general_section(
         .min_h_0()
         .overflow_y_scroll()
         .p(px(SPACE_LG))
-        .gap(px(SPACE_LG))
-        .child(field_card(
-            "Profile Name",
-            "Displayed in the top-left workspace switcher (applies live).",
-            view.profile_input.clone(),
-            theme,
-        ))
-        .child(field_card(
-            "Header Title",
-            "Centered spaced title above navigation tabs (applies live).",
-            view.title_input.clone(),
-            theme,
-        ))
-        .child(render_avatar_card(view, avatar_img, avatar_missing, theme))
-        .child(render_font_size_card(view.draft.font_size, theme, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .max_w(px(720.0))
+                .gap(px(SPACE_MD))
+                .child(field_card(
+                    "Profile Name",
+                    "Displayed in the top-left workspace switcher (applies live).",
+                    view.profile_input.clone(),
+                    theme,
+                ))
+                .child(field_card(
+                    "Header Title",
+                    "Saved application title in config (applies live).",
+                    view.title_input.clone(),
+                    theme,
+                ))
+                .child(render_avatar_card(view, avatar_img, avatar_missing, theme))
+                .child(render_font_size_card(view.draft.font_size, theme, cx)),
+        )
 }
 
 fn render_avatar_card(
@@ -166,11 +173,9 @@ fn field_card(
         .flex()
         .flex_col()
         .gap(px(SPACE_XS))
-        .p(px(SPACE_MD))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
+        .pb(px(SPACE_MD))
+        .border_b_1()
         .border_color(theme.border_subtle)
-        .bg(theme.bg_pane_header)
         .child(section_label(label, theme))
         .child(hint_text(hint, theme))
         .child(input)

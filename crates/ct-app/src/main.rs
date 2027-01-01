@@ -8,6 +8,8 @@ mod app_shortcuts;
 mod app_workspaces;
 mod assets;
 mod chrome;
+mod command_palette;
+mod command_palette_render;
 mod home_actions;
 mod home_layout;
 mod home_view;
