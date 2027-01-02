@@ -53,10 +53,12 @@ impl WorkspaceRegistry {
         &self.base_dir
     }
 
+    pub fn workspace_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
+        self.base_dir.join(workspace_id.as_str())
+    }
+
     pub fn db_path_for(&self, workspace_id: &WorkspaceId) -> PathBuf {
-        self.base_dir
-            .join(workspace_id.as_str())
-            .join("context.sqlite")
+        self.workspace_dir(workspace_id).join("context.sqlite")
     }
 
     pub fn lookup(
@@ -262,32 +264,23 @@ mod tests {
 
     #[test]
     fn rename_keeps_id_and_move_requires_explicit_relink() {
-        let tmp = tempfile::tempdir().ok();
-        let Some(tmp) = tmp else {
-            return;
-        };
-        let ws_a = tmp.path().join("project_a");
-        let ws_b = tmp.path().join("project_b");
-        assert!(fs::create_dir_all(&ws_a).is_ok());
-        assert!(fs::create_dir_all(&ws_b).is_ok());
-
+        let Ok(tmp) = tempfile::tempdir() else { return };
+        let (ws_a, ws_b) = (tmp.path().join("project_a"), tmp.path().join("project_b"));
+        assert!(fs::create_dir_all(&ws_a).is_ok() && fs::create_dir_all(&ws_b).is_ok());
         let reg = WorkspaceRegistry::at_dir(tmp.path().join("ctx"));
         let first = reg.register_or_resolve("MN-MOCAP", &ws_a.to_string_lossy(), 100);
         assert!(first.is_ok());
-        let first = match first {
-            Ok(v) => v,
-            Err(_) => return,
-        };
+        let Ok(first) = first else { return };
         let renamed = reg.register_or_resolve("MN-MOCAP-v2", &ws_a.to_string_lossy(), 200);
         assert_eq!(renamed.ok().map(|w| w.id), Some(first.id.clone()));
-
         let moved = reg.register_or_resolve("MN-MOCAP-v2", &ws_b.to_string_lossy(), 300);
-        assert!(moved.is_err());
         assert_eq!(
             moved.err().map(|e| e.code),
             Some(crate::context::error::ContextErrorCode::ConsentRequired)
         );
-        let relinked = reg.confirm_relink(&first.id, &ws_b.to_string_lossy());
-        assert!(relinked.is_ok());
+        assert!(
+            reg.confirm_relink(&first.id, &ws_b.to_string_lossy())
+                .is_ok()
+        );
     }
 }

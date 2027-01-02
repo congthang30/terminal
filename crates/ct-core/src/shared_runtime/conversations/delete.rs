@@ -1,7 +1,10 @@
 use rusqlite::OptionalExtension;
 
 use crate::context::error::{ContextError, map_sqlite_error};
-use crate::context::{AgentInstanceId, ContextStore, ConversationId, MessageId};
+use crate::context::{
+    AgentInstanceId, CATALOG_DB_FILENAME, ContextClock, ContextStore, ConversationId, MessageId,
+    WorkspaceSessionCatalog, session_id_from_db_path, workspace_dir_from_db_path,
+};
 use crate::shared_runtime::event_store::append_runtime_event_tx;
 use crate::shared_runtime::events::{AppendRuntimeEvent, EventVisibility};
 
@@ -22,17 +25,17 @@ impl ContextStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
-        let owner: Option<String> = tx
+        let meta: Option<(String, String, Option<String>)> = tx
             .query_row(
-                "SELECT s.instance_id FROM conversation c
+                "SELECT s.instance_id, s.provider_id, c.provider_conversation_id FROM conversation c
                  JOIN runtime_session s ON s.session_id=c.session_id
                  WHERE c.workspace_id=?1 AND c.conversation_id=?2 AND c.deleted_ms IS NULL",
                 rusqlite::params![workspace_id.as_str(), conversation_id.as_str()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(map_sqlite_error)?;
-        let Some(owner_instance) = owner else {
+        let Some((owner_instance, provider_id, native_conv_id)) = meta else {
             return Ok(false);
         };
         if let Some(requester) = requesting_instance_id
@@ -83,6 +86,20 @@ impl ContextStore {
             },
         )?;
         tx.commit().map_err(map_sqlite_error)?;
+        if let Some(native_id) = native_conv_id
+            && let Some(db_path) = self.db_path()
+            && let Some(ws_dir) = workspace_dir_from_db_path(db_path)
+            && ws_dir.join(CATALOG_DB_FILENAME).is_file()
+            && let Ok(mut cat) =
+                WorkspaceSessionCatalog::open(&ws_dir, workspace_id, ContextClock::System)
+        {
+            let sid = session_id_from_db_path(db_path);
+            if let Err(err) =
+                cat.mark_native_conversation_deleted(&provider_id, &native_id, &sid, now_ms)
+            {
+                tracing::debug!(error = %err, "native conversation tombstone skipped");
+            }
+        }
         Ok(true)
     }
 

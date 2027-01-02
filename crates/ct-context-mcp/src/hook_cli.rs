@@ -44,8 +44,9 @@ pub fn load_policy_from_db(
     workspace_id: &WorkspaceId,
     provider: &str,
 ) -> Result<(AutoPublishConsent, Option<GrantId>, Option<ConnectionId>), String> {
-    let store = ContextStore::open(db_path, StoreConfig::for_adapter(workspace_id.clone()))
-        .map_err(|e| e.to_string())?;
+    let store =
+        ContextStore::open_existing(db_path, StoreConfig::for_adapter(workspace_id.clone()))
+            .map_err(|e| e.to_string())?;
     let policy = store
         .get_auto_publish_policy(provider)
         .map_err(|e| e.to_string())?
@@ -107,7 +108,7 @@ pub fn evaluate_and_commit_hook(
             Err(e) => return HookRunOutcome::StorageFailed(e.to_string()),
         },
     };
-    let mut store = match ContextStore::open(
+    let mut store = match ContextStore::open_existing(
         &db_path,
         StoreConfig::for_adapter(consent.workspace_id.clone()),
     ) {

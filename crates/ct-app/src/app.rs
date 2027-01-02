@@ -114,6 +114,7 @@ impl CtTerminalApp {
             ws.profile_name.clone(),
             ws.workspace_root.clone(),
             ws.shared_context.clone(),
+            config.context_session_auto_clean_days,
             Arc::clone(&shared_runtime),
             &theme,
             cx,

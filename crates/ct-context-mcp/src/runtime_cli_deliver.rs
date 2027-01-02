@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use ct_core::context::{
-    AgentInstanceId, ContextClock, ContextStore, ProviderId, StoreConfig, WorkspaceId,
+    AgentInstanceId, ContextClock, ContextSessionId, ContextStore, ProviderId, StoreConfig,
+    WorkspaceId, acquire_external_session_access,
 };
 use ct_core::shared_runtime::{
     DeliveryMethod, DeliveryState, RecordDeliveryInput, ResolveContextRequest, TokenBudgetPreset,
@@ -52,11 +53,31 @@ pub(crate) fn run_deliver(args: &[String]) -> ExitCode {
             }
         }
     };
+    let explicit_cses = match flag_val(args, "--context-session") {
+        Some(raw) => match ContextSessionId::parse(raw) {
+            Ok(id) => Some(id),
+            Err(_) => {
+                eprintln!("invalid context session id");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
     let db_path = PathBuf::from(db);
+    let session_access = match acquire_external_session_access(
+        &db_path,
+        &ws_id,
+        "cli_deliver",
+        explicit_cses.as_ref(),
+    ) {
+        Ok(access) => access,
+        Err(e) => {
+            eprintln!("context session unavailable: {e}");
+            return ExitCode::from(1);
+        }
+    };
     let (mut store, can_write) =
-        match ContextStore::open(&db_path, StoreConfig::for_adapter(ws_id.clone()))
-            .or_else(|_| ContextStore::open(&db_path, StoreConfig::for_app(ws_id.clone())))
-        {
+        match ContextStore::open_existing(&db_path, StoreConfig::for_adapter(ws_id.clone())) {
             Ok(s) => (s, true),
             Err(_) => match ContextStore::open_read_only(&db_path, ws_id) {
                 Ok(s) => (s, false),
@@ -110,6 +131,9 @@ pub(crate) fn run_deliver(args: &[String]) -> ExitCode {
         })
     {
         tracing::debug!(error = %err, "delivery audit log skipped in restricted mode");
+    }
+    if can_write {
+        session_access.touch_activity(now_ms);
     }
     if format == "json" {
         if let Ok(s) = serde_json::to_string_pretty(&pkg) {

@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use ct_core::context::{
-    AgentInstanceId, ContextClock, ContextStore, MessageId, ProviderId, StoreConfig, WorkspaceId,
+    AgentInstanceId, ContextClock, ContextSessionId, ContextStore, MessageId, ProviderId,
+    StoreConfig, WorkspaceId, acquire_external_session_access,
 };
 use ct_core::shared_runtime::{
     CaptureConfidence, CaptureMessageInput, CaptureMethod, ConversationRole,
@@ -53,7 +54,30 @@ fn run_capture(args: &[String]) -> ExitCode {
         eprintln!("invalid id parameter");
         return ExitCode::from(2);
     };
-    let mut store = match ContextStore::open(&PathBuf::from(db), StoreConfig::for_app(ws_id)) {
+    let explicit_cses = match flag_val(args, "--context-session") {
+        Some(raw) => match ContextSessionId::parse(raw) {
+            Ok(id) => Some(id),
+            Err(_) => {
+                eprintln!("invalid context session id");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
+    let db_path = PathBuf::from(db);
+    let session_access = match acquire_external_session_access(
+        &db_path,
+        &ws_id,
+        "cli_capture",
+        explicit_cses.as_ref(),
+    ) {
+        Ok(access) => access,
+        Err(e) => {
+            eprintln!("context session unavailable: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let mut store = match ContextStore::open_existing(&db_path, StoreConfig::for_adapter(ws_id)) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("store open failed: {e}");
@@ -137,6 +161,9 @@ fn run_capture(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
         captured_count += 1;
+    }
+    if captured_count > 0 {
+        session_access.touch_activity(now_ms);
     }
     println!(
         "{}",

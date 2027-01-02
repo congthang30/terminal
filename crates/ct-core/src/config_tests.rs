@@ -274,6 +274,7 @@ view_9 = "Alt+1"
     let cfg = load_or_create_config_in(&dir).unwrap();
     assert_eq!(cfg.profile_name, "Custom User");
     assert_eq!(cfg.font_size, 15);
+    assert_eq!(cfg.context_session_auto_clean_days, 3);
     assert_eq!(cfg.shortcuts.new_pane, "Ctrl+Shift+P");
     assert_eq!(cfg.shortcuts.view_1, "Alt+9");
     assert!(cfg.shortcuts.command_palette.is_empty());

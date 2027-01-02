@@ -96,6 +96,8 @@ impl ContextPanelView {
                         v.notify_saved_state(cx);
                         v.refresh_workspace_async(cx);
                         v.refresh_runtime_panel_async(cx);
+                        v.refresh_context_sessions_async(cx);
+                        v.clean_expired_sessions_async(true, cx);
                     }
                     Err(msg) => {
                         v.is_enabled = false;

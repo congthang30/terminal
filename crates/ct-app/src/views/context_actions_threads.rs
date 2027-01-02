@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ct_core::config_types::SavedContextState;
-use ct_core::context::{ContextClock, ThreadId, WorkspaceId, WorkspaceRegistry};
+use ct_core::context::{
+    ContextClock, ThreadId, WorkspaceId, WorkspaceRegistry, WorkspaceSessionCatalog,
+};
 use gpui::Context;
 
 use crate::views::context_state::extract_local_pane_id;
@@ -48,12 +50,18 @@ impl ContextPanelView {
         let ws = reg
             .register_or_resolve(name, root, ContextClock::System.now_ms())
             .map_err(|e| e.to_string())?;
-        Ok((ws.id.clone(), reg.db_path_for(&ws.id)))
+        let ws_dir = reg.workspace_dir(&ws.id);
+        let cat = WorkspaceSessionCatalog::open(&ws_dir, ws.id.clone(), ContextClock::System)
+            .map_err(|e| e.to_string())?;
+        let selected = cat.get_selected_session().map_err(|e| e.to_string())?;
+        Ok((ws.id, selected.db_path))
     }
     pub(crate) fn clear_all_workspace_drafts_and_state(&mut self, cx: &mut Context<Self>) {
         self.thread_epoch = self.thread_epoch.wrapping_add(1);
         self.preview_seq = self.preview_seq.wrapping_add(1);
+        self.sessions_state.clear_workspace_rows();
         for field in [
+            &self.new_session_input,
             &self.new_thread_input,
             &self.search_input,
             &self.share_title_input,

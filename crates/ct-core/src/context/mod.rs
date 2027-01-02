@@ -16,6 +16,7 @@ pub mod git_evidence;
 pub mod handoff;
 pub mod host;
 pub mod host_cleanup;
+pub mod host_context_sessions;
 pub mod host_health;
 pub mod host_managed;
 pub mod host_pairing;
@@ -38,6 +39,12 @@ pub mod schema_ddl_runtime;
 pub mod schema_ddl_v9;
 pub mod search_fts;
 pub mod search_norm;
+pub mod session_catalog;
+pub mod session_catalog_access;
+pub mod session_catalog_cleanup;
+pub mod session_catalog_leases;
+pub mod session_catalog_links;
+pub mod session_catalog_ops;
 pub mod snapshot;
 pub mod store;
 pub mod store_auto_publish;
@@ -101,9 +108,10 @@ pub use handoff::{
 pub use host::SharedStateRuntime;
 pub use host_health::{RuntimeConfig, RuntimeHealthReport};
 pub use identity::{
-    AgentId, AgentInstanceId, AppRunId, ConnectionId, ConversationId, ConversationIdentity,
-    ConversationKey, EntryId, EventId, EvidenceLevel, GrantId, MessageId, OperationKey,
-    PaneGeneration, ProviderId, SeriesId, SessionId, StoreEpoch, ThreadId, WindowId, WorkspaceId,
+    AgentId, AgentInstanceId, AppRunId, ConnectionId, ContextSessionId, ConversationId,
+    ConversationIdentity, ConversationKey, EntryId, EventId, EvidenceLevel, GrantId, MessageId,
+    OperationKey, PaneGeneration, ProviderId, SeriesId, SessionId, StoreEpoch, ThreadId, WindowId,
+    WorkspaceId,
 };
 pub use maintenance::{delete_workspace_storage, quarantine_corrupt_db, restore_verified_backup};
 pub use policy::{
@@ -118,6 +126,19 @@ pub use schema::{
     sqlite_version_string, supports_wal_safely,
 };
 pub use search_norm::{build_fts5_query, fold_vietnamese_search, normalize_nfc};
+pub use session_catalog::{
+    CATALOG_DB_FILENAME, ContextSessionLifecycle, ContextSessionRecord,
+    DEFAULT_CONTEXT_SESSION_NAME, NativeConversationLink, SessionCleanupReport,
+    WorkspaceSessionCatalog, session_id_from_db_path, workspace_dir_from_db_path,
+};
+pub use session_catalog_access::{ExternalSessionAccess, acquire_external_session_access};
+pub use session_catalog_cleanup::{
+    DEFAULT_AUTO_CLEAN_DAYS, LEGACY_DEFAULT_GRACE_MS, MS_PER_DAY, is_session_expired,
+    remove_session_db_files,
+};
+pub use session_catalog_leases::SessionLeaseGuard;
+pub use session_catalog_links::NativeSyncDecision;
+pub use session_catalog_ops::storage_bytes_for_session;
 pub use snapshot::{
     EvidenceSnapshot, FileManifestEntry, SnapshotTestEvidence, capture_git_snapshot,
 };

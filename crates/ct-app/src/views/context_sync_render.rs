@@ -4,8 +4,18 @@ use gpui::{Context, FontWeight, div, prelude::*};
 use crate::theme::{FONT_SIZE_SMALL, FONT_SIZE_STATUS, SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens};
 use crate::views::context_render::ctx_btn;
 use crate::views::context_runtime_state::{format_health_summary, format_storage_kb};
+use crate::views::context_sessions_render::render_context_sessions_section;
 use crate::views::context_view::{ContextPanelView, ContextTogglePhase};
 use crate::views::primitives::{ButtonTone, NoticeTone, ui_button, ui_notice};
+
+const AUTO_CLEAN_PRESETS: &[(u32, &str)] = &[
+    (0, "Off"),
+    (1, "1d"),
+    (3, "3d"),
+    (7, "7d"),
+    (14, "14d"),
+    (30, "30d"),
+];
 
 pub(crate) fn render_sync_health_panel(
     view: &ContextPanelView,
@@ -26,14 +36,18 @@ pub(crate) fn render_sync_health_panel(
     let sync_line = rs.format_sync_status_line();
 
     let mut panel = div()
+        .id("ctx-sync-health-scroll")
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
         .min_h_0()
+        .overflow_y_scroll()
         .items_start()
         .p(px(SPACE_LG))
         .gap(px(SPACE_MD))
+        .child(render_context_sessions_section(view, theme, cx))
+        .child(render_auto_clean_bar(view, theme, cx))
         .child(
             div()
                 .text_size(px(FONT_SIZE_STATUS))
@@ -105,4 +119,60 @@ pub(crate) fn render_sync_health_panel(
             theme,
             cx.listener(|this, _, _, cx| this.toggle_enabled(cx)),
         ))
+}
+
+fn render_auto_clean_bar(
+    view: &ContextPanelView,
+    theme: &ThemeTokens,
+    cx: &mut Context<ContextPanelView>,
+) -> impl IntoElement + use<> {
+    let cur_days = view.sessions_state.auto_clean_days;
+    let mut presets = div().flex().flex_wrap().items_center().gap(px(SPACE_SM));
+    for &(days, label) in AUTO_CLEAN_PRESETS {
+        presets = presets.child(ctx_btn(
+            format!("ctx-autoclean-{days}"),
+            label,
+            cur_days == days,
+            theme,
+            cx.listener(move |this, _, _, cx| this.set_auto_clean_days(days, cx)),
+        ));
+    }
+    let clean_label = if cur_days == 0 {
+        "Clean Expired (Off)".to_string()
+    } else {
+        format!("Clean Expired (>{cur_days}d)")
+    };
+    let clean_btn = ui_button(
+        "ctx-clean-expired",
+        clean_label,
+        ButtonTone::Secondary,
+        cur_days == 0,
+        theme,
+        cx.listener(|this, _, _, cx| {
+            if this.sessions_state.auto_clean_days > 0 {
+                this.clean_expired_sessions_async(false, cx);
+            }
+        }),
+    );
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(SPACE_SM))
+        .child(
+            div()
+                .text_size(px(FONT_SIZE_SMALL))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text_primary)
+                .child("Auto-clean inactive sessions"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(SPACE_MD))
+                .child(presets)
+                .child(clean_btn),
+        )
 }

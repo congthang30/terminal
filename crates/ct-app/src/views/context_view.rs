@@ -14,6 +14,7 @@ use gpui::{Context, Entity, Window, prelude::*};
 use crate::theme::ThemeTokens;
 use crate::views::context_render::render_context_panel;
 use crate::views::context_runtime_state::{RuntimePanelState, parse_saved_budget};
+use crate::views::context_sessions_state::{AutoCleanDaysCallback, ContextSessionsState};
 use crate::views::text_field::InlineTextField;
 
 pub type PullSelectionCallback = Arc<dyn Fn(&gpui::App) -> Option<String> + Send + Sync>;
@@ -96,6 +97,8 @@ pub struct ContextPanelView {
     pub(crate) status_notice: Option<String>,
     pub(crate) error_notice: Option<String>,
     pub(crate) runtime_state: RuntimePanelState,
+    pub(crate) sessions_state: ContextSessionsState,
+    pub(crate) new_session_input: Entity<InlineTextField>,
     pub(crate) new_thread_input: Entity<InlineTextField>,
     pub(crate) search_input: Entity<InlineTextField>,
     pub(crate) share_title_input: Entity<InlineTextField>,
@@ -107,6 +110,7 @@ pub struct ContextPanelView {
     pub(crate) on_pull_selection: PullSelectionCallback,
     pub(crate) on_state_changed: ContextStateDirtyCallback,
     pub(crate) on_pane_badge: PaneBadgeCallback,
+    pub(crate) on_auto_clean_days_changed: AutoCleanDaysCallback,
 }
 
 impl ContextPanelView {
@@ -118,17 +122,18 @@ impl ContextPanelView {
         workspace_name: String,
         workspace_root: String,
         saved: Option<SavedContextState>,
+        auto_clean_days: u32,
         shared_runtime: Arc<SharedStateRuntime>,
         theme: ThemeTokens,
         on_pull_selection: PullSelectionCallback,
         on_state_changed: ContextStateDirtyCallback,
         on_pane_badge: PaneBadgeCallback,
+        on_auto_clean_days_changed: AutoCleanDaysCallback,
         cx: &mut Context<Self>,
     ) -> Self {
         let make_field = |id: &str, ph: &str, cx: &mut Context<Self>| {
             let t = theme.clone();
-            let (id_s, ph_s) = (id.to_string(), ph.to_string());
-            cx.new(|cx| InlineTextField::new(id_s, ph_s, t, None, None, cx))
+            cx.new(|cx| InlineTextField::new(id.to_string(), ph.to_string(), t, None, None, cx))
         };
         let is_enabled = saved.as_ref().is_some_and(|s| s.is_enabled);
         let mcp_enabled = saved.as_ref().is_some_and(|s| s.mcp_enabled);
@@ -137,20 +142,18 @@ impl ContextPanelView {
             .as_ref()
             .and_then(|s| s.default_thread_id.as_deref())
             .and_then(|raw| ThreadId::parse(raw).ok());
-        let pane_pins = saved
-            .as_ref()
-            .map(|s| s.pane_pins.clone())
-            .unwrap_or_default();
+        let pane_pins = saved.map(|s| s.pane_pins).unwrap_or_default();
+        let toggle_phase = if is_enabled {
+            ContextTogglePhase::Enabling
+        } else {
+            ContextTogglePhase::Disabled
+        };
 
         let mut view = Self {
             workspace_name,
             workspace_root,
             is_enabled,
-            toggle_phase: if is_enabled {
-                ContextTogglePhase::Enabling
-            } else {
-                ContextTogglePhase::Disabled
-            },
+            toggle_phase,
             shared_runtime,
             workspace_id: None,
             db_path: None,
@@ -198,28 +201,25 @@ impl ContextPanelView {
                 mcp_enabled,
                 ..RuntimePanelState::default()
             },
+            sessions_state: ContextSessionsState::new(auto_clean_days),
+            new_session_input: make_field("ctx-new-session", "Context session name...", cx),
             new_thread_input: make_field("ctx-new-thread", "New thread title...", cx),
             search_input: make_field("ctx-search", "Keywords or topic", cx),
             share_title_input: make_field("ctx-share-title", "Entry title (optional)...", cx),
             share_body_input: make_field("ctx-share-body", "Content to share...", cx),
             inbox_desc_input: make_field("ctx-inbox-desc", "Handoff task description...", cx),
-            inbox_expected_output_input: make_field(
-                "ctx-inbox-output",
-                "Expected output (optional)...",
-                cx,
-            ),
-            claim_path_input: make_field(
-                "ctx-claim-path",
-                "Advisory path (e.g. src/app.rs)...",
-                cx,
-            ),
+            inbox_expected_output_input: make_field("ctx-inbox-output", "Expected output...", cx),
+            claim_path_input: make_field("ctx-claim-path", "Advisory path (e.g. src/app.rs)", cx),
             theme,
             on_pull_selection,
             on_state_changed,
             on_pane_badge,
+            on_auto_clean_days_changed,
         };
         if view.is_enabled {
             view.enable_and_load_workspace_async(cx);
+        } else {
+            view.clean_expired_sessions_async(true, cx);
         }
         view
     }
@@ -227,6 +227,7 @@ impl ContextPanelView {
     pub fn set_theme(&mut self, theme: ThemeTokens, cx: &mut Context<Self>) {
         self.theme = theme.clone();
         for field in [
+            &self.new_session_input,
             &self.new_thread_input,
             &self.search_input,
             &self.share_title_input,
@@ -286,6 +287,8 @@ impl ContextPanelView {
         self.pane_pins = saved.map(|s| s.pane_pins).unwrap_or_default();
         if want_enabled {
             self.enable_and_load_workspace_async(cx);
+        } else {
+            self.clean_expired_sessions_async(true, cx);
         }
         cx.notify();
     }

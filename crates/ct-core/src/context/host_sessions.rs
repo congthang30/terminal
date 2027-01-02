@@ -1,8 +1,33 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::context::error::ContextError;
 use crate::context::host::{ManagedSessionRecord, SharedStateRuntime};
-use crate::context::identity::{SessionId, WorkspaceId};
+use crate::context::identity::{ContextSessionId, SessionId, WorkspaceId};
+use crate::context::policy::ContextClock;
+use crate::context::session_catalog::{
+    CATALOG_DB_FILENAME, WorkspaceSessionCatalog, session_id_from_db_path,
+    workspace_dir_from_db_path,
+};
+use crate::context::session_catalog_leases::SessionLeaseGuard;
+
+fn acquire_pane_session_lease(
+    workspace_id: &WorkspaceId,
+    session_id: &ContextSessionId,
+    db_path: &Path,
+    pane_key: &str,
+) -> Result<Option<SessionLeaseGuard>, ContextError> {
+    let Some(ws_dir) = workspace_dir_from_db_path(db_path) else {
+        return Ok(None);
+    };
+    if !ws_dir.join(CATALOG_DB_FILENAME).is_file() {
+        return Ok(None);
+    }
+    let mut catalog =
+        WorkspaceSessionCatalog::open(&ws_dir, workspace_id.clone(), ContextClock::System)?;
+    let now_ms = catalog.now_ms();
+    let lease = catalog.acquire_lease(session_id, "pane", std::process::id(), pane_key, now_ms)?;
+    Ok(Some(lease))
+}
 
 impl SharedStateRuntime {
     pub fn track_runtime_session(
@@ -12,6 +37,9 @@ impl SharedStateRuntime {
         db_path: PathBuf,
         session_id: SessionId,
     ) -> Result<(), ContextError> {
+        let context_session_id = session_id_from_db_path(&db_path);
+        let pane_lease =
+            acquire_pane_session_lease(&workspace_id, &context_session_id, &db_path, &pane_key)?;
         let mut sessions = self
             .managed_sessions
             .lock()
@@ -20,8 +48,10 @@ impl SharedStateRuntime {
             pane_key,
             ManagedSessionRecord {
                 workspace_id,
+                context_session_id,
                 db_path,
                 session_id,
+                _pane_lease: pane_lease,
             },
         );
         Ok(())
@@ -49,6 +79,9 @@ impl SharedStateRuntime {
                 "managed pane is no longer registered",
             ));
         }
+        let context_session_id = session_id_from_db_path(&db_path);
+        let pane_lease =
+            acquire_pane_session_lease(&workspace_id, &context_session_id, &db_path, &pane_key)?;
         let mut sessions = self
             .managed_sessions
             .lock()
@@ -57,8 +90,10 @@ impl SharedStateRuntime {
             pane_key,
             ManagedSessionRecord {
                 workspace_id,
+                context_session_id,
                 db_path,
                 session_id,
+                _pane_lease: pane_lease,
             },
         );
         Ok(())

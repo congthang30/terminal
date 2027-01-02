@@ -11,8 +11,11 @@ use crate::context::bootstrap_discovery::{register_host_endpoint, unregister_hos
 use crate::context::bootstrap_ipc::BootstrapIpcServer;
 use crate::context::bootstrap_ipc::default_bootstrap_socket_path;
 use crate::context::error::ContextError;
-use crate::context::identity::{AppRunId, SessionId, WorkspaceId};
+use crate::context::host_context_sessions::acquire_app_worker_lease;
+use crate::context::identity::{AppRunId, ContextSessionId, SessionId, WorkspaceId};
 use crate::context::policy::ContextClock;
+use crate::context::session_catalog::session_id_from_db_path;
+use crate::context::session_catalog_leases::SessionLeaseGuard;
 use crate::context::store::{ContextStore, StoreConfig};
 use crate::context::worker::ContextWorker;
 use crate::pty::platform_ipc::current_uid;
@@ -28,7 +31,7 @@ pub struct SharedStateRuntime {
     pub(crate) mcp_enabled: AtomicBool,
     pub(crate) lifecycle_lock: Mutex<()>,
     pub(crate) binding_lock: Mutex<()>,
-    pub(crate) workers: Mutex<HashMap<WorkspaceId, Arc<ContextWorker>>>,
+    pub(crate) workers: Mutex<HashMap<(WorkspaceId, ContextSessionId), ManagedWorkerEntry>>,
     pub(crate) enabled_workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
     pub(crate) mcp_enabled_workspaces: Mutex<HashSet<WorkspaceId>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
@@ -41,10 +44,18 @@ pub(crate) struct PendingGrantRevocation {
     pub(crate) ownership: PaneGrantOwnership,
 }
 
+pub(crate) struct ManagedWorkerEntry {
+    pub(crate) worker: Arc<ContextWorker>,
+    pub(crate) db_path: PathBuf,
+    pub(crate) _lease: Option<SessionLeaseGuard>,
+}
+
 pub(crate) struct ManagedSessionRecord {
     pub(crate) workspace_id: WorkspaceId,
+    pub(crate) context_session_id: ContextSessionId,
     pub(crate) db_path: PathBuf,
     pub(crate) session_id: SessionId,
+    pub(crate) _pane_lease: Option<SessionLeaseGuard>,
 }
 
 impl SharedStateRuntime {
@@ -158,18 +169,30 @@ impl SharedStateRuntime {
         workspace_id: &WorkspaceId,
         db_path: &Path,
     ) -> Result<Arc<ContextWorker>, ContextError> {
+        let session_id = session_id_from_db_path(db_path);
+        let key = (workspace_id.clone(), session_id.clone());
         let mut guard = self
             .workers
             .lock()
             .map_err(|_| ContextError::busy("worker map lock poisoned"))?;
-        if let Some(existing) = guard.get(workspace_id) {
-            return Ok(Arc::clone(existing));
+        if let Some(existing) = guard.get(&key)
+            && existing.db_path == db_path
+        {
+            return Ok(Arc::clone(&existing.worker));
         }
+        let lease = acquire_app_worker_lease(workspace_id, &session_id, db_path)?;
         let worker = Arc::new(ContextWorker::spawn(
             db_path.to_path_buf(),
             StoreConfig::for_app(workspace_id.clone()),
         )?);
-        guard.insert(workspace_id.clone(), Arc::clone(&worker));
+        guard.insert(
+            key,
+            ManagedWorkerEntry {
+                worker: Arc::clone(&worker),
+                db_path: db_path.to_path_buf(),
+                _lease: lease,
+            },
+        );
         Ok(worker)
     }
 
@@ -221,41 +244,6 @@ impl SharedStateRuntime {
         Ok(ws.current_revision)
     }
 
-    pub fn disable_workspace(
-        &self,
-        workspace_id: &WorkspaceId,
-        db_path: &Path,
-    ) -> Result<i64, ContextError> {
-        let _lc = self
-            .lifecycle_lock
-            .lock()
-            .map_err(|_| ContextError::busy("lifecycle lock poisoned"))?;
-        let ws = self.run_on_workspace(workspace_id, db_path, 256, |store| {
-            store.set_workspace_enabled(false)
-        })?;
-        if let Ok(mut reg) = self.registry.lock() {
-            reg.revoke_workspace_connections(workspace_id);
-        }
-        if let Ok(mut map) = self.enabled_workspaces.lock() {
-            map.remove(workspace_id);
-        }
-        self.stop_workspace_worker(workspace_id);
-        let should_stop_ipc = self.enabled_workspaces.lock().is_ok_and(|m| m.is_empty());
-        if should_stop_ipc {
-            self.stop_ipc();
-        }
-        Ok(ws.current_revision)
-    }
-
-    pub fn stop_workspace_worker(&self, workspace_id: &WorkspaceId) {
-        let dropped = self
-            .workers
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.remove(workspace_id));
-        drop(dropped);
-    }
-
     #[cfg(unix)]
     pub fn stop_ipc(&self) {
         self.ipc_running.store(false, Ordering::Release);
@@ -278,7 +266,7 @@ impl SharedStateRuntime {
         if let Ok(mut map) = self.enabled_workspaces.lock() {
             map.clear();
         }
-        let dropped: Vec<Arc<ContextWorker>> = self
+        let dropped: Vec<ManagedWorkerEntry> = self
             .workers
             .lock()
             .map(|mut g| g.drain().map(|(_, w)| w).collect())

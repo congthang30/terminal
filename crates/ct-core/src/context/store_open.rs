@@ -3,12 +3,44 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::context::error::{ContextError, map_sqlite_error};
-use crate::context::identity::WorkspaceId;
+use crate::context::identity::{StoreEpoch, WorkspaceId};
+use crate::context::schema::{migrate_schema, supports_wal_safely};
 use crate::context::store::{
     ContextStore, DEFAULT_BUSY_TIMEOUT_MS, StoreConfig, read_workspace_state,
 };
 
 impl ContextStore {
+    /// Opens an existing workspace store read-write without creating a missing file.
+    pub fn open_existing(db_path: &Path, config: StoreConfig) -> Result<Self, ContextError> {
+        if !db_path.is_file() {
+            return Err(ContextError::not_found(
+                "context session database does not exist",
+            ));
+        }
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_error)?;
+        let mut pragmas = format!(
+            "PRAGMA busy_timeout={DEFAULT_BUSY_TIMEOUT_MS}; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;"
+        );
+        if supports_wal_safely() {
+            pragmas.push_str(" PRAGMA journal_mode=WAL;");
+        }
+        conn.execute_batch(&pragmas).map_err(map_sqlite_error)?;
+        let initial_epoch = StoreEpoch::generate()?;
+        migrate_schema(
+            &mut conn,
+            false,
+            config.workspace_id.as_str(),
+            initial_epoch.as_str(),
+        )?;
+        verify_ro_workspace(&conn, &config.workspace_id)?;
+        Ok(Self {
+            conn,
+            db_path: Some(db_path.to_path_buf()),
+            config,
+        })
+    }
+
     /// Opens an existing workspace store strictly read-only, falling back to SQLite `immutable=1`
     /// URI mode when a sandboxed process (e.g., Codex `workspace-write`) cannot open `-shm` RW.
     pub fn open_read_only(db_path: &Path, workspace_id: WorkspaceId) -> Result<Self, ContextError> {

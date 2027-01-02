@@ -137,11 +137,13 @@ fn build_local_helper_instructions(
     budget_label: &str,
     prefer_over_mcp: bool,
 ) -> String {
+    let cses_id = ct_core::context::session_id_from_db_path(db_path);
     #[cfg(not(windows))]
     let cmd = format!(
-        "Command: {} --runtime-deliver --db {} --workspace-id {} --workspace-root {} --provider {} --instance-id {} --budget {} --delivery-format plain --prompt \"<user_question>\"",
+        "Command: {} --runtime-deliver --db {} --context-session {} --workspace-id {} --workspace-root {} --provider {} --instance-id {} --budget {} --delivery-format plain --prompt \"<user_question>\"",
         shell_single_quote(helper_bin),
         shell_single_quote(&db_path.to_string_lossy()),
+        shell_single_quote(cses_id.as_str()),
         shell_single_quote(ws_id.as_str()),
         shell_single_quote(workspace_root),
         shell_single_quote(provider),
@@ -154,8 +156,9 @@ fn build_local_helper_instructions(
     let cmd = format!(
         "Quote paths containing spaces with double quotes when running in PowerShell or cmd. \
          Executable: {helper_bin} \
-         Arguments: --runtime-deliver --db {} --workspace-id {} --workspace-root {} --provider {} --instance-id {} --budget {} --delivery-format plain --prompt USER_QUESTION",
+         Arguments: --runtime-deliver --db {} --context-session {} --workspace-id {} --workspace-root {} --provider {} --instance-id {} --budget {} --delivery-format plain --prompt USER_QUESTION",
         db_path.to_string_lossy(),
+        cses_id.as_str(),
         ws_id.as_str(),
         workspace_root,
         provider,

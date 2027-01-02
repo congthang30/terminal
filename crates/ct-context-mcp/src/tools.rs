@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use ct_core::context::{
     Actor, BootstrapGrantPayload, ContextError, ContextErrorCode, ContextStore, EntrySource,
-    ManualPairFingerprint, OperationIdentity, OperationKey, StoreConfig,
+    ExternalSessionAccess, ManualPairFingerprint, OperationIdentity, OperationKey, StoreConfig,
+    acquire_external_session_access,
 };
 use serde_json::{Value, json};
 
@@ -17,6 +18,7 @@ pub struct BoundAdapterContext {
     pub payload: BootstrapGrantPayload,
     pub store: ContextStore,
     pub actor: Actor,
+    pub _session_access: ExternalSessionAccess,
 }
 
 pub struct AdapterSession {
@@ -31,7 +33,9 @@ pub struct AdapterSession {
 
 impl AdapterSession {
     pub fn from_bound(payload: BootstrapGrantPayload) -> Result<Self, ContextError> {
-        let store = ContextStore::open(
+        let session_access =
+            acquire_external_session_access(&payload.db_path, &payload.workspace_id, "mcp", None)?;
+        let store = ContextStore::open_existing(
             &payload.db_path,
             StoreConfig::for_adapter(payload.workspace_id.clone()),
         )?;
@@ -41,6 +45,7 @@ impl AdapterSession {
                 payload,
                 store,
                 actor,
+                _session_access: session_access,
             }),
             bootstrap_socket: None,
             provider_hint: None,

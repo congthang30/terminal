@@ -19,6 +19,8 @@ pub mod session_sync;
 mod session_sync_commit;
 mod session_sync_fs;
 mod session_sync_parse;
+mod session_sync_providers;
+mod session_sync_time;
 pub mod sessions;
 pub mod sync;
 pub mod verification;

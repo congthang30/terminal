@@ -13,6 +13,7 @@ use gpui::{Context, Entity, Window, prelude::*};
 use crate::nav::NavTabId;
 use crate::theme::ThemeTokens;
 use crate::views::agents_render::render_agents_view;
+use crate::views::context_sessions_state::AutoCleanDaysCallback;
 use crate::views::context_view::{
     ContextPanelView, ContextStateDirtyCallback, PaneBadgeCallback, PullSelectionCallback,
 };
@@ -54,6 +55,7 @@ impl AgentsView {
         workspace_name: String,
         workspace_root: String,
         saved_context: Option<SavedContextState>,
+        auto_clean_days: u32,
         shared_runtime: Arc<SharedStateRuntime>,
         theme: ThemeTokens,
         on_jump: JumpToPaneCallback,
@@ -62,6 +64,7 @@ impl AgentsView {
         on_pull_selection: PullSelectionCallback,
         on_context_changed: ContextStateDirtyCallback,
         on_pane_badge: PaneBadgeCallback,
+        on_auto_clean_days_changed: AutoCleanDaysCallback,
         cx: &mut Context<Self>,
     ) -> Self {
         let panel_theme = theme.clone();
@@ -70,11 +73,13 @@ impl AgentsView {
                 workspace_name,
                 workspace_root,
                 saved_context,
+                auto_clean_days,
                 shared_runtime,
                 panel_theme,
                 on_pull_selection,
                 on_context_changed,
                 on_pane_badge,
+                on_auto_clean_days_changed,
                 cx,
             )
         });
@@ -145,6 +150,11 @@ impl AgentsView {
     pub fn poll_context_sync_async(&mut self, cx: &mut Context<Self>) {
         self.context_panel
             .update(cx, |panel, cx| panel.poll_live_sync_async(cx));
+    }
+
+    pub fn run_periodic_context_clean_async(&mut self, cx: &mut Context<Self>) {
+        self.context_panel
+            .update(cx, |panel, cx| panel.clean_expired_sessions_async(true, cx));
     }
 
     pub fn refresh_catalog_async(&self, cx: &mut Context<Self>) {

@@ -198,6 +198,10 @@ impl CtTerminalApp {
                         app.poll_agents_now(cx);
                         app.poll_context_sync_now(cx);
                     }
+                    if tick_count % 900 == 30 {
+                        app.agents_view
+                            .update(cx, |v, cx| v.run_periodic_context_clean_async(cx));
+                    }
                     cx.notify();
                 });
                 if keep_going.is_err() {

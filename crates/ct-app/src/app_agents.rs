@@ -16,6 +16,7 @@ use crate::{
     nav::NavTabId,
     theme::ThemeTokens,
     views::{agents_view::AgentsView, review_view::ReviewView, tasks_view::TasksView},
+    workspace_picker::PendingConfigAction,
 };
 
 pub(crate) fn dirty_callback(
@@ -75,9 +76,7 @@ pub(crate) fn build_review_view(
             workspaces,
             initial_marks,
             theme,
-            Some(Arc::new(move || {
-                session_dirty.fetch_add(1, Ordering::Relaxed);
-            })),
+            dirty_callback(&session_dirty),
             cx,
         )
     })
@@ -87,35 +86,38 @@ pub(crate) fn build_agents_view(
     workspace_name: String,
     workspace_root: String,
     saved_context: Option<ct_core::config_types::SavedContextState>,
+    auto_clean_days: u32,
     shared_runtime: Arc<SharedStateRuntime>,
     theme: &ThemeTokens,
     cx: &mut Context<CtTerminalApp>,
 ) -> Entity<AgentsView> {
-    let weak_jump = cx.weak_entity();
-    let weak_launch = cx.weak_entity();
-    let weak_refresh = cx.weak_entity();
-    let weak_sel = cx.weak_entity();
-    let weak_ctx = cx.weak_entity();
-    let weak_badge = cx.weak_entity();
+    let weak_app = cx.weak_entity();
+    let (weak_jump, weak_launch, weak_refresh) =
+        (weak_app.clone(), weak_app.clone(), weak_app.clone());
+    let (weak_sel, weak_ctx, weak_badge, weak_clean) = (
+        weak_app.clone(),
+        weak_app.clone(),
+        weak_app.clone(),
+        weak_app,
+    );
     let t = theme.clone();
     cx.new(|cx| {
         AgentsView::new(
             workspace_name,
             workspace_root,
             saved_context,
+            auto_clean_days,
             shared_runtime,
             t,
             Arc::new(move |surface, pane_id, group_id, window, cx| {
-                let weak = weak_jump.clone();
-                if let Err(err) = weak.update(cx, |app, cx| {
+                if let Err(err) = weak_jump.update(cx, |app, cx| {
                     app.jump_to_agent_pane(surface, &pane_id, group_id.as_deref(), window, cx);
                 }) {
                     tracing::debug!(error = %err, "agent jump dropped");
                 }
             }),
             Arc::new(move |preset, window, cx| {
-                let weak = weak_launch.clone();
-                if let Err(err) = weak.update(cx, |app, cx| {
+                if let Err(err) = weak_launch.update(cx, |app, cx| {
                     app.launch_agent_pane(&preset, window, cx);
                 }) {
                     tracing::debug!(error = %err, "agent launch dropped");
@@ -157,6 +159,18 @@ pub(crate) fn build_agents_view(
                         }
                     }) {
                         tracing::debug!(error = %err, "pane badge update dropped");
+                    }
+                });
+            }),
+            Arc::new(move |days, cx| {
+                let weak = weak_clean.clone();
+                cx.defer(move |cx| {
+                    if let Err(err) = weak.update(cx, |app, cx| {
+                        let mut next = app.config.clone();
+                        next.context_session_auto_clean_days = days;
+                        app.request_save_config(next, PendingConfigAction::SaveSettings, None, cx);
+                    }) {
+                        tracing::debug!(error = %err, "auto-clean config save dropped");
                     }
                 });
             }),
@@ -275,8 +289,9 @@ impl CtTerminalApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = self.agents_view.update(cx, |v, _| v.pick_next_waiting());
-        if let Some((surface, pane_id, group_id)) = target {
+        if let Some((surface, pane_id, group_id)) =
+            self.agents_view.update(cx, |v, _| v.pick_next_waiting())
+        {
             self.jump_to_agent_pane(surface, &pane_id, group_id.as_deref(), window, cx);
         } else {
             self.select_tab(NavTabId::Agents, window, cx);

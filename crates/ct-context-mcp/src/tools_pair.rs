@@ -2,7 +2,8 @@ use std::path::Path;
 
 use ct_core::context::{
     BootstrapIpcRequest, BootstrapIpcResponse, ContextClock, ContextError, ContextStore,
-    StoreConfig, discover_bootstrap_endpoints, send_bootstrap_request,
+    StoreConfig, acquire_external_session_access, discover_bootstrap_endpoints,
+    send_bootstrap_request,
 };
 use serde_json::{Value, json};
 
@@ -78,7 +79,12 @@ impl AdapterSession {
             },
         ) {
             Ok(BootstrapIpcResponse::Granted { payload }) => {
-                if let Ok(store) = ContextStore::open(
+                if let Ok(session_access) = acquire_external_session_access(
+                    &payload.db_path,
+                    &payload.workspace_id,
+                    "mcp",
+                    None,
+                ) && let Ok(store) = ContextStore::open_existing(
                     &payload.db_path,
                     StoreConfig::for_adapter(payload.workspace_id.clone()),
                 ) {
@@ -87,6 +93,7 @@ impl AdapterSession {
                         payload,
                         store,
                         actor,
+                        _session_access: session_access,
                     });
                     self.pending_pair = None;
                     self.pending_pair_socket = None;
@@ -113,7 +120,12 @@ impl AdapterSession {
             ) else {
                 continue;
             };
-            if let Ok(store) = ContextStore::open(
+            if let Ok(session_access) = acquire_external_session_access(
+                &payload.db_path,
+                &payload.workspace_id,
+                "mcp",
+                None,
+            ) && let Ok(store) = ContextStore::open_existing(
                 &payload.db_path,
                 StoreConfig::for_adapter(payload.workspace_id.clone()),
             ) {
@@ -122,6 +134,7 @@ impl AdapterSession {
                     payload,
                     store,
                     actor,
+                    _session_access: session_access,
                 });
                 return;
             }

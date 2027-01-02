@@ -2,18 +2,18 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::context::{ContextError, ContextStore};
-use crate::shared_runtime::session_sync_commit::commit_synced_messages;
 use crate::shared_runtime::session_sync_fs::{
-    canonical_dir_str, codex_file_has_cwd, collect_jsonl, file_mtime_ms, find_latest_jsonl,
-    normalize_dir_str, query_agy_matched_conversations, read_tail_utf8,
+    canonical_dir_str, file_mtime_ms, normalize_dir_str, query_agy_matched_conversations,
+    read_tail_utf8,
 };
-use crate::shared_runtime::session_sync_parse::{
-    parse_agy_transcript_jsonl, parse_claude_project_jsonl, parse_codex_rollout_jsonl,
+use crate::shared_runtime::session_sync_parse::parse_agy_transcript_jsonl;
+use crate::shared_runtime::session_sync_providers::{
+    SyncCandidate, commit_if_allowed, sync_claude_workspace, sync_codex_workspace,
 };
-use crate::views::agents_records::encode_claude_project_dir;
+use crate::shared_runtime::session_sync_time::{NativeSyncScope, extract_agy_created_at_ms};
 
-const MAX_SYNC_FILE_BYTES: u64 = 512 * 1024;
-const MAX_AGY_CONVERSATIONS: usize = 3;
+pub(crate) const MAX_SYNC_FILE_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_AGY_CONVERSATIONS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeSyncStatus {
@@ -116,14 +116,24 @@ pub fn sync_workspace_native_sessions_report_in(
     }
     let norm_root = canonical_dir_str(workspace_root);
     let raw_root = normalize_dir_str(&workspace_root.to_string_lossy());
+    let mut scope = NativeSyncScope::open_for_store(store);
     let mut report = NativeSyncReport::default();
-    sync_agy_workspace(store, agy_root, &norm_root, &raw_root, now_ms, &mut report);
+    sync_agy_workspace(
+        store,
+        agy_root,
+        &norm_root,
+        &raw_root,
+        now_ms,
+        scope.as_mut(),
+        &mut report,
+    );
     sync_codex_workspace(
         store,
         codex_root,
         &norm_root,
         &raw_root,
         now_ms,
+        scope.as_mut(),
         &mut report,
     );
     sync_claude_workspace(
@@ -132,12 +142,16 @@ pub fn sync_workspace_native_sessions_report_in(
         &norm_root,
         &raw_root,
         now_ms,
+        scope.as_mut(),
         &mut report,
     );
-    if report.inserted_messages > 0
-        && let Err(err) = store.checkpoint_wal()
-    {
-        tracing::debug!(error = %err, "wal checkpoint after live session sync skipped");
+    if report.inserted_messages > 0 {
+        if let Some(sc) = scope.as_mut() {
+            sc.touch_activity(now_ms);
+        }
+        if let Err(err) = store.checkpoint_wal() {
+            tracing::debug!(error = %err, "wal checkpoint after live session sync skipped");
+        }
     }
     Ok(report)
 }
@@ -148,6 +162,7 @@ fn sync_agy_workspace(
     norm_root: &str,
     raw_root: &str,
     now_ms: i64,
+    mut scope: Option<&mut NativeSyncScope>,
     report: &mut NativeSyncReport,
 ) {
     let db_path = agy_root.join("conversation_summaries.db");
@@ -180,102 +195,14 @@ fn sync_agy_workspace(
                 continue;
             }
         };
-        let activity_ms = file_mtime_ms(&path, now_ms);
+        let cand = SyncCandidate {
+            provider: "agy",
+            display_name: "Agy 01",
+            native_sid: &conv_id,
+            created_ms: extract_agy_created_at_ms(&raw),
+            activity_ms: file_mtime_ms(&path, now_ms),
+        };
         let msgs = parse_agy_transcript_jsonl(&conv_id, &raw);
-        commit_synced_messages(store, "agy", "Agy 01", &conv_id, &msgs, activity_ms, report);
-    }
-}
-
-fn sync_codex_workspace(
-    store: &mut ContextStore,
-    codex_root: &Path,
-    norm_root: &str,
-    raw_root: &str,
-    now_ms: i64,
-    report: &mut NativeSyncReport,
-) {
-    let sessions_dir = codex_root.join("sessions");
-    if !sessions_dir.is_dir() {
-        return;
-    }
-    report.available_providers += 1;
-    let mut files = Vec::new();
-    collect_jsonl(&sessions_dir, 4, 80, &mut files);
-    files.sort_by_key(|(_, mtime)| std::cmp::Reverse(*mtime));
-    let mut matched = 0usize;
-    for (path, _) in files.into_iter().take(24) {
-        if !codex_file_has_cwd(&path, norm_root, raw_root) {
-            continue;
-        }
-        let raw = match read_tail_utf8(&path, MAX_SYNC_FILE_BYTES) {
-            Ok(text) => text,
-            Err(err) => {
-                report.record_failure(format!("codex rollout read failed: {:?}", err.kind()));
-                continue;
-            }
-        };
-        let sid = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("codex_rollout");
-        let activity_ms = file_mtime_ms(&path, now_ms);
-        let msgs = parse_codex_rollout_jsonl(sid, &raw);
-        commit_synced_messages(store, "codex", "Codex 01", sid, &msgs, activity_ms, report);
-        matched += 1;
-        if matched >= MAX_AGY_CONVERSATIONS {
-            break;
-        }
-    }
-}
-
-fn sync_claude_workspace(
-    store: &mut ContextStore,
-    claude_root: &Path,
-    norm_root: &str,
-    raw_root: &str,
-    now_ms: i64,
-    report: &mut NativeSyncReport,
-) {
-    for root in [norm_root, raw_root] {
-        let dir = claude_root
-            .join("projects")
-            .join(encode_claude_project_dir(root));
-        if !dir.is_dir() {
-            continue;
-        }
-        report.available_providers += 1;
-        let latest = match find_latest_jsonl(&dir) {
-            Ok(v) => v,
-            Err(err) => {
-                report.record_failure(format!("claude project dir read failed: {:?}", err.kind()));
-                return;
-            }
-        };
-        if let Some(path) = latest {
-            let raw = match read_tail_utf8(&path, MAX_SYNC_FILE_BYTES) {
-                Ok(text) => text,
-                Err(err) => {
-                    report
-                        .record_failure(format!("claude transcript read failed: {:?}", err.kind()));
-                    return;
-                }
-            };
-            let sid = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("claude_session");
-            let activity_ms = file_mtime_ms(&path, now_ms);
-            let msgs = parse_claude_project_jsonl(sid, &raw);
-            commit_synced_messages(
-                store,
-                "claude",
-                "Claude 01",
-                sid,
-                &msgs,
-                activity_ms,
-                report,
-            );
-            return;
-        }
+        commit_if_allowed(store, &cand, &msgs, now_ms, scope.as_deref_mut(), report);
     }
 }

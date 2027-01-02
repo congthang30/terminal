@@ -117,6 +117,9 @@ fn tab_btn(
                     | ContextSubPanel::SyncHealth
             ) {
                 this.refresh_runtime_panel_async(cx);
+                if tab == ContextSubPanel::SyncHealth {
+                    this.refresh_context_sessions_async(cx);
+                }
             }
             cx.notify();
         }),

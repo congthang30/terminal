@@ -100,6 +100,7 @@ macro_rules! define_id_type {
 }
 
 define_id_type!(WorkspaceId, "workspace_id", "ws", 12);
+define_id_type!(ContextSessionId, "context_session_id", "cses", 12);
 define_id_type!(AppRunId, "app_run_id", "run", 12);
 define_id_type!(WindowId, "window_id", "win", 8);
 define_id_type!(AgentInstanceId, "agent_instance_id", "ag", 12);
@@ -117,6 +118,16 @@ define_id_type!(GrantId, "grant_id", "grt", 12);
 define_id_type!(StoreEpoch, "store_epoch", "se", 12);
 define_id_type!(OperationKey, "operation_key", "op", 16);
 define_id_type!(ProviderId, "provider_id", "prv", 8);
+
+impl ContextSessionId {
+    pub fn default_session() -> Self {
+        Self("cses_default".to_string())
+    }
+
+    pub fn is_default_session(&self) -> bool {
+        self.0 == "cses_default"
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PaneGeneration(pub u64);

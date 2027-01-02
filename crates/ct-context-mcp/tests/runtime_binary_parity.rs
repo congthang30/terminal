@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use ct_core::context::WorkspaceId;
+use ct_core::context::{ContextStore, StoreConfig, WorkspaceId};
 use tempfile::tempdir;
 
 #[test]
@@ -10,6 +10,8 @@ fn m3_ct_runtime_and_ct_context_mcp_produce_identical_runtime_delivery() {
     let dir = tempdir().expect("tmp");
     let db = dir.path().join("context.sqlite");
     let ws = WorkspaceId::parse("ws_parity_test").expect("ws");
+    // R30-02: runtime CLI opens registered DBs in non-creating mode; initialize store first.
+    drop(ContextStore::open(&db, StoreConfig::for_app(ws.clone())).expect("init store"));
     let rt_bin = env!("CARGO_BIN_EXE_ct-runtime");
     let mcp_bin = env!("CARGO_BIN_EXE_ct-context-mcp");
 

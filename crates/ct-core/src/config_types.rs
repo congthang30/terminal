@@ -12,6 +12,8 @@ pub struct AppConfig {
     pub ui_scale_percent: u16,
     pub theme: String,
     pub force_dom_renderer: bool,
+    #[serde(default = "default_context_session_auto_clean_days")]
+    pub context_session_auto_clean_days: u32,
     pub workspaces: Vec<WorkspaceProfileConfig>,
     pub shortcuts: ShortcutsConfig,
 }
@@ -185,13 +187,14 @@ impl Default for ShortcutsConfig {
 fn default_next_waiting_agent() -> String {
     "Ctrl+Shift+A".to_string()
 }
-
 fn default_command_palette() -> String {
     "Ctrl+Shift+P".to_string()
 }
-
 fn default_ui_scale_percent() -> u16 {
     100
+}
+fn default_context_session_auto_clean_days() -> u32 {
+    crate::context::DEFAULT_AUTO_CLEAN_DAYS
 }
 
 impl Default for AppConfig {
@@ -206,6 +209,7 @@ impl Default for AppConfig {
             ui_scale_percent: default_ui_scale_percent(),
             theme: "nord".to_string(),
             force_dom_renderer: false,
+            context_session_auto_clean_days: default_context_session_auto_clean_days(),
             workspaces: vec![WorkspaceProfileConfig {
                 name: "Cong Thang IT".to_string(),
                 root_path: root,
@@ -245,8 +249,7 @@ fn default_workspace_root() -> String {
     std::env::current_dir()
         .ok()
         .or_else(dirs::home_dir)
-        .map(|dir| dir.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/".to_string())
+        .map_or_else(|| "/".to_string(), |d| d.to_string_lossy().into_owned())
 }
 
 pub fn workspace_session_slug(name: &str, root_path: &str) -> String {
@@ -282,17 +285,13 @@ pub fn workspace_session_slug(name: &str, root_path: &str) -> String {
 pub(crate) fn unique_backup_path(dir: &std::path::Path, file_name: &str) -> std::path::PathBuf {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs());
     let first = dir.join(format!("{file_name}.bak.{ts}"));
     if !first.exists() {
         return first;
     }
-    for n in 1u32..10_000 {
-        let candidate = dir.join(format!("{file_name}.bak.{ts}-{n}"));
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    dir.join(format!("{file_name}.bak.{ts}-overflow"))
+    (1u32..10_000)
+        .map(|n| dir.join(format!("{file_name}.bak.{ts}-{n}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| dir.join(format!("{file_name}.bak.{ts}-overflow")))
 }
