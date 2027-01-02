@@ -155,10 +155,8 @@ fn sync_agy_workspace(
         return;
     }
     report.available_providers += 1;
-    let uri_norm = format!("file://{norm_root}");
-    let uri_raw = format!("file://{raw_root}");
     let (matched, errors) =
-        query_agy_matched_conversations(&db_path, &uri_norm, &uri_raw, MAX_AGY_CONVERSATIONS);
+        query_agy_matched_conversations(&db_path, norm_root, raw_root, MAX_AGY_CONVERSATIONS);
     for err in errors {
         report.record_failure(err);
     }

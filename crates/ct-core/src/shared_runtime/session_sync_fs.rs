@@ -9,12 +9,37 @@ pub(crate) fn canonical_dir_str(path: &Path) -> String {
 }
 
 pub(crate) fn normalize_dir_str(raw: &str) -> String {
-    let t = raw.trim().replace("%20", " ");
-    if t == "/" {
+    let trimmed = raw
+        .trim()
+        .replace("%20", " ")
+        .replace("%3A", ":")
+        .replace("%3a", ":");
+    let no_verbatim = trimmed.strip_prefix(r"\\?\").unwrap_or(&trimmed);
+    let drive_stripped = no_verbatim
+        .strip_prefix('/')
+        .filter(|s| has_windows_drive_prefix(s))
+        .unwrap_or(no_verbatim);
+    let unified = if drive_stripped.contains('\\') || has_windows_drive_prefix(drive_stripped) {
+        drive_stripped.replace('\\', "/").to_ascii_lowercase()
+    } else {
+        drive_stripped.to_string()
+    };
+    if unified == "/" {
         "/".to_string()
     } else {
-        t.trim_end_matches('/').to_string()
+        unified.trim_end_matches('/').to_string()
     }
+}
+
+pub(crate) fn normalize_workspace_uri(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let without_scheme = trimmed.strip_prefix("file://").unwrap_or(trimmed);
+    normalize_dir_str(without_scheme)
+}
+
+fn has_windows_drive_prefix(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 pub(crate) fn file_mtime_ms(path: &Path, fallback_ms: i64) -> i64 {
@@ -179,10 +204,10 @@ pub(crate) fn query_agy_matched_conversations(
                 continue;
             }
         };
-        if uris
-            .iter()
-            .any(|u| normalize_dir_str(u) == uri_norm || normalize_dir_str(u) == uri_raw)
-        {
+        if uris.iter().any(|u| {
+            let norm = normalize_workspace_uri(u);
+            norm == uri_norm || norm == uri_raw
+        }) {
             matched.push(conv_id);
             if matched.len() >= max_convs {
                 break;
@@ -190,4 +215,29 @@ pub(crate) fn query_agy_matched_conversations(
         }
     }
     (matched, errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_windows_verbatim_paths_and_agy_file_uris() {
+        let raw = normalize_dir_str(r"F:\Data\Terminal\");
+        let canonical = normalize_dir_str(r"\\?\F:\Data\Terminal");
+        let agy_uri = normalize_workspace_uri("file:///F:/Data/Terminal");
+        let agy_encoded = normalize_workspace_uri("file:///f%3A/Data/Terminal/");
+        assert_eq!(raw, "f:/data/terminal");
+        assert_eq!(canonical, raw);
+        assert_eq!(agy_uri, raw);
+        assert_eq!(agy_encoded, raw);
+    }
+
+    #[test]
+    fn preserves_unix_paths_and_file_uris() {
+        let raw = normalize_dir_str("/home/user/My%20Repo/");
+        let uri = normalize_workspace_uri("file:///home/user/My%20Repo");
+        assert_eq!(raw, "/home/user/My Repo");
+        assert_eq!(uri, raw);
+    }
 }

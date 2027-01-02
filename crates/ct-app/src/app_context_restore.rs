@@ -23,7 +23,10 @@ pub(crate) fn canonical_saved_agent_cmd(raw: Option<&str>) -> Option<String> {
     if trimmed == "agy" || trimmed == "agy --no-server" || trimmed.starts_with("agy --no-server ") {
         return Some("agy".to_string());
     }
-    if trimmed == "codex" || trimmed.starts_with("codex -c 'developer_instructions=") {
+    if trimmed == "codex"
+        || trimmed.starts_with("codex -c 'developer_instructions=")
+        || trimmed.starts_with("codex -c \"developer_instructions=")
+    {
         return Some("codex".to_string());
     }
     if trimmed == "claude" || trimmed.starts_with("claude --append-system-prompt ") {
@@ -207,7 +210,6 @@ mod tests {
             TokenBudgetPreset::Extended,
         )
         .unwrap_or_default();
-        assert!(codex.starts_with("codex -c 'developer_instructions=\""));
         assert!(codex.contains("--runtime-deliver") && codex.contains("--budget"));
         assert!(codex.contains("extended") && codex.contains("ag_codex_123456"));
         let claude = build_agent_startup_cmd(
@@ -219,7 +221,6 @@ mod tests {
             TokenBudgetPreset::Standard,
         )
         .unwrap_or_default();
-        assert!(claude.starts_with("claude --append-system-prompt '"));
         let agy = build_agent_startup_cmd(
             "agy",
             "agy",
@@ -229,7 +230,15 @@ mod tests {
             TokenBudgetPreset::Deep,
         )
         .unwrap_or_default();
-        assert!(agy.starts_with("agy --no-server --add-dir '"));
+        if cfg!(windows) {
+            assert!(codex.starts_with("codex -c \"developer_instructions='"));
+            assert!(claude.starts_with("claude --append-system-prompt \""));
+            assert!(agy.starts_with("agy --no-server --add-dir \""));
+        } else {
+            assert!(codex.starts_with("codex -c 'developer_instructions=\""));
+            assert!(claude.starts_with("claude --append-system-prompt '"));
+            assert!(agy.starts_with("agy --no-server --add-dir '"));
+        }
         assert_eq!(shell_single_quote("a'b"), "'a'\\''b'");
         assert_eq!(
             build_agent_startup_cmd(
