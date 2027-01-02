@@ -1,13 +1,13 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::context::error::ContextError;
 use crate::context::host::{ManagedWorkerEntry, SharedStateRuntime};
 use crate::context::identity::{ContextSessionId, WorkspaceId};
 use crate::context::policy::ContextClock;
 use crate::context::session_catalog::{
-    CATALOG_DB_FILENAME, ContextSessionLifecycle, SessionCleanupReport, WorkspaceSessionCatalog,
-    workspace_dir_from_db_path,
+    CATALOG_DB_FILENAME, ContextSessionLifecycle, ContextSessionRecord, SessionCleanupReport,
+    WorkspaceSessionCatalog, workspace_dir_from_db_path,
 };
 use crate::context::session_catalog_cleanup::is_session_expired;
 use crate::context::session_catalog_leases::SessionLeaseGuard;
@@ -89,8 +89,11 @@ impl SharedStateRuntime {
                 "cannot delete context session currently used by an open pane",
             ));
         }
-        // Drop any idle cached worker so SQLite file handles and its app_worker lease release first.
-        self.stop_workspace_session_worker(workspace_id, session_id);
+        if !self.stop_workspace_session_worker_if_idle(workspace_id, session_id) {
+            return Err(ContextError::busy(
+                "cannot delete context session while a worker job is in flight",
+            ));
+        }
         let mut catalog =
             WorkspaceSessionCatalog::open(workspace_dir, workspace_id.clone(), clock)?;
         let now_ms = catalog.now_ms();
@@ -115,8 +118,9 @@ impl SharedStateRuntime {
                 && is_session_expired(rec, auto_clean_days, now_ms);
             if (needs_retry || expired)
                 && !self.has_active_pane_for_session(workspace_id, &rec.session_id)
+                && !self.stop_workspace_session_worker_if_idle(workspace_id, &rec.session_id)
             {
-                self.stop_workspace_session_worker(workspace_id, &rec.session_id);
+                continue;
             }
         }
         catalog.clean_expired_sessions(auto_clean_days, now_ms)
@@ -148,6 +152,29 @@ impl SharedStateRuntime {
         Ok(ws.current_revision)
     }
 
+    /// Stops and joins the cached worker ONLY if no in-flight task holds an `Arc` clone.
+    /// Returns `false` if a worker job is currently active (its lease stays held).
+    pub fn stop_workspace_session_worker_if_idle(
+        &self,
+        workspace_id: &WorkspaceId,
+        session_id: &ContextSessionId,
+    ) -> bool {
+        let key = (workspace_id.clone(), session_id.clone());
+        let removed = {
+            let Ok(mut guard) = self.workers.lock() else {
+                return false;
+            };
+            if let Some(entry) = guard.get(&key)
+                && std::sync::Arc::strong_count(&entry.worker) > 1
+            {
+                return false;
+            }
+            guard.remove(&key)
+        };
+        drop(removed);
+        true
+    }
+
     pub fn stop_workspace_session_worker(
         &self,
         workspace_id: &WorkspaceId,
@@ -175,6 +202,42 @@ impl SharedStateRuntime {
             })
             .unwrap_or_default();
         drop(dropped);
+    }
+
+    pub fn active_pane_session_dbs(&self, workspace_id: &WorkspaceId) -> Vec<PathBuf> {
+        let Ok(sessions) = self.managed_sessions.lock() else {
+            return Vec::new();
+        };
+        let mut paths = Vec::new();
+        for rec in sessions.values() {
+            if &rec.workspace_id == workspace_id && !paths.contains(&rec.db_path) {
+                paths.push(rec.db_path.clone());
+            }
+        }
+        paths
+    }
+
+    pub fn select_workspace_session_ordered(
+        &self,
+        workspace_dir: &Path,
+        workspace_id: &WorkspaceId,
+        session_id: &ContextSessionId,
+        seq: u64,
+        clock: ContextClock,
+    ) -> Result<Option<ContextSessionRecord>, ContextError> {
+        let mut guard = self
+            .session_select_seq
+            .lock()
+            .map_err(|_| ContextError::busy("session selection lock poisoned"))?;
+        let latest = guard.get(workspace_id).copied().unwrap_or(0);
+        if seq < latest {
+            return Ok(None);
+        }
+        let mut cat = WorkspaceSessionCatalog::open(workspace_dir, workspace_id.clone(), clock)?;
+        let now_ms = cat.now_ms();
+        let rec = cat.select_session(session_id, now_ms)?;
+        guard.insert(workspace_id.clone(), seq);
+        Ok(Some(rec))
     }
 
     pub fn has_active_pane_for_session(

@@ -36,6 +36,7 @@ pub struct SharedStateRuntime {
     pub(crate) mcp_enabled_workspaces: Mutex<HashSet<WorkspaceId>>,
     pub(crate) managed_sessions: Mutex<HashMap<String, ManagedSessionRecord>>,
     pub(crate) pending_revocations: Mutex<Vec<PendingGrantRevocation>>,
+    pub(crate) session_select_seq: Mutex<HashMap<WorkspaceId, u64>>,
 }
 
 #[derive(Clone)]
@@ -47,7 +48,6 @@ pub(crate) struct PendingGrantRevocation {
 pub(crate) struct ManagedWorkerEntry {
     pub(crate) worker: Arc<ContextWorker>,
     pub(crate) db_path: PathBuf,
-    pub(crate) _lease: Option<SessionLeaseGuard>,
 }
 
 pub(crate) struct ManagedSessionRecord {
@@ -82,6 +82,7 @@ impl SharedStateRuntime {
             mcp_enabled_workspaces: Mutex::new(HashSet::new()),
             managed_sessions: Mutex::new(HashMap::new()),
             pending_revocations: Mutex::new(Vec::new()),
+            session_select_seq: Mutex::new(HashMap::new()),
         })
     }
 
@@ -181,16 +182,16 @@ impl SharedStateRuntime {
             return Ok(Arc::clone(&existing.worker));
         }
         let lease = acquire_app_worker_lease(workspace_id, &session_id, db_path)?;
-        let worker = Arc::new(ContextWorker::spawn(
+        let worker = Arc::new(ContextWorker::spawn_with_lease(
             db_path.to_path_buf(),
             StoreConfig::for_app(workspace_id.clone()),
+            lease,
         )?);
         guard.insert(
             key,
             ManagedWorkerEntry {
                 worker: Arc::clone(&worker),
                 db_path: db_path.to_path_buf(),
-                _lease: lease,
             },
         );
         Ok(worker)

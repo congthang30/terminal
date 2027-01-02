@@ -102,14 +102,35 @@ impl ContextPanelView {
                     {
                         tracing::warn!(error = %err, "pending grant revocation retry failed");
                     }
-                    let sync_out = host.run_on_workspace(&ws_id, &path, 256, move |store| {
-                        let now_ms = store.now_ms();
-                        let sync_res =
-                            sync_workspace_native_sessions_report(store, &ws_root, now_ms)
-                                .map_err(|e| e.to_string());
-                        let ws = store.workspace_state()?;
-                        Ok((ws.store_epoch, ws.current_revision, sync_res, now_ms))
+                    let sync_out = host.run_on_workspace(&ws_id, &path, 256, {
+                        let ws_root_primary = ws_root.clone();
+                        move |store| {
+                            let now_ms = store.now_ms();
+                            let sync_res = sync_workspace_native_sessions_report(
+                                store,
+                                &ws_root_primary,
+                                now_ms,
+                            )
+                            .map_err(|e| e.to_string());
+                            let ws = store.workspace_state()?;
+                            Ok((ws.store_epoch, ws.current_revision, sync_res, now_ms))
+                        }
                     });
+                    // Keep older running tabs bound to other context sessions up to date.
+                    for other_db in host.active_pane_session_dbs(&ws_id) {
+                        if other_db == path {
+                            continue;
+                        }
+                        let ws_root_other = ws_root.clone();
+                        let res = host.run_on_workspace(&ws_id, &other_db, 256, move |store| {
+                            let now_ms = store.now_ms();
+                            sync_workspace_native_sessions_report(store, &ws_root_other, now_ms)
+                                .map(|_| ())
+                        });
+                        if let Err(err) = res {
+                            tracing::debug!(error = %err, "secondary session native sync skipped");
+                        }
+                    }
                     let (pairs, conns, open) = if host.is_workspace_mcp_enabled(&ws_id) {
                         (
                             host.list_pending_pairs(),

@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::context::{ContextError, ContextStore};
 use crate::shared_runtime::session_sync_fs::{
     canonical_dir_str, file_mtime_ms, normalize_dir_str, query_agy_matched_conversations,
-    read_tail_utf8,
+    read_head_utf8, read_tail_utf8,
 };
 use crate::shared_runtime::session_sync_parse::parse_agy_transcript_jsonl;
 use crate::shared_runtime::session_sync_providers::{
@@ -13,6 +13,7 @@ use crate::shared_runtime::session_sync_providers::{
 use crate::shared_runtime::session_sync_time::{NativeSyncScope, extract_agy_created_at_ms};
 
 pub(crate) const MAX_SYNC_FILE_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_SYNC_HEAD_BYTES: u64 = 16 * 1024;
 pub(crate) const MAX_AGY_CONVERSATIONS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,8 +117,14 @@ pub fn sync_workspace_native_sessions_report_in(
     }
     let norm_root = canonical_dir_str(workspace_root);
     let raw_root = normalize_dir_str(&workspace_root.to_string_lossy());
-    let mut scope = NativeSyncScope::open_for_store(store);
     let mut report = NativeSyncReport::default();
+    let mut scope = match NativeSyncScope::open_for_store(store) {
+        Ok(sc) => sc,
+        Err(err) => {
+            report.record_failure(format!("context session scope unavailable: {err}"));
+            return Ok(report);
+        }
+    };
     sync_agy_workspace(
         store,
         agy_root,
@@ -187,6 +194,14 @@ fn sync_agy_workspace(
         } else {
             logs.join("transcript.jsonl")
         };
+        let head = match read_head_utf8(&path, MAX_SYNC_HEAD_BYTES) {
+            Ok(text) => text,
+            Err(err) if err.kind() == ErrorKind::NotFound => continue,
+            Err(err) => {
+                report.record_failure(format!("agy transcript head read failed: {:?}", err.kind()));
+                continue;
+            }
+        };
         let raw = match read_tail_utf8(&path, MAX_SYNC_FILE_BYTES) {
             Ok(text) => text,
             Err(err) if err.kind() == ErrorKind::NotFound => continue,
@@ -199,7 +214,7 @@ fn sync_agy_workspace(
             provider: "agy",
             display_name: "Agy 01",
             native_sid: &conv_id,
-            created_ms: extract_agy_created_at_ms(&raw),
+            created_ms: extract_agy_created_at_ms(&head),
             activity_ms: file_mtime_ms(&path, now_ms),
         };
         let msgs = parse_agy_transcript_jsonl(&conv_id, &raw);

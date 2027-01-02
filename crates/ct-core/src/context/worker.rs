@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 
 use crate::context::error::ContextError;
+use crate::context::session_catalog_leases::SessionLeaseGuard;
 use crate::context::store::{ContextStore, StoreConfig};
 
 pub const WORKER_QUEUE_CAPACITY: usize = 64;
@@ -31,6 +32,14 @@ pub struct ContextWorker {
 
 impl ContextWorker {
     pub fn spawn(db_path: PathBuf, config: StoreConfig) -> Result<Self, ContextError> {
+        Self::spawn_with_lease(db_path, config, None)
+    }
+
+    pub fn spawn_with_lease(
+        db_path: PathBuf,
+        config: StoreConfig,
+        lease: Option<SessionLeaseGuard>,
+    ) -> Result<Self, ContextError> {
         let (tx, rx) = mpsc::sync_channel::<WorkerMessage>(WORKER_QUEUE_CAPACITY);
         let generation = Arc::new(AtomicU64::new(1));
         let queued_bytes = Arc::new(AtomicUsize::new(0));
@@ -44,6 +53,8 @@ impl ContextWorker {
         let handle = thread::Builder::new()
             .name("ct-context-db".to_string())
             .spawn(move || {
+                // Keep session lease alive inside the worker thread until ContextStore is fully closed.
+                let _lease = lease;
                 let mut store = match ContextStore::open(&db_path, config) {
                     Ok(s) => {
                         if init_tx.send(Ok(())).is_err() {
@@ -76,6 +87,8 @@ impl ContextWorker {
                         WorkerMessage::Shutdown => break,
                     }
                 }
+                drop(store);
+                drop(_lease);
             })
             .map_err(|_| ContextError::busy("failed to spawn context worker"))?;
 

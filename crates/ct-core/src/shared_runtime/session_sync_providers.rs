@@ -2,11 +2,12 @@ use std::path::Path;
 
 use crate::context::ContextStore;
 use crate::shared_runtime::session_sync::{
-    MAX_AGY_CONVERSATIONS, MAX_SYNC_FILE_BYTES, NativeSyncReport,
+    MAX_AGY_CONVERSATIONS, MAX_SYNC_FILE_BYTES, MAX_SYNC_HEAD_BYTES, NativeSyncReport,
 };
 use crate::shared_runtime::session_sync_commit::commit_synced_messages;
 use crate::shared_runtime::session_sync_fs::{
-    codex_file_has_cwd, collect_jsonl, file_mtime_ms, find_latest_jsonl, read_tail_utf8,
+    codex_file_has_cwd, collect_jsonl, file_mtime_ms, find_latest_jsonl, read_head_utf8,
+    read_tail_utf8,
 };
 use crate::shared_runtime::session_sync_parse::{
     ParsedSessionMessage, parse_claude_project_jsonl, parse_codex_rollout_jsonl,
@@ -76,6 +77,13 @@ pub(crate) fn sync_codex_workspace(
         if !codex_file_has_cwd(&path, norm_root, raw_root) {
             continue;
         }
+        let head = match read_head_utf8(&path, MAX_SYNC_HEAD_BYTES) {
+            Ok(text) => text,
+            Err(err) => {
+                report.record_failure(format!("codex rollout head read failed: {:?}", err.kind()));
+                continue;
+            }
+        };
         let raw = match read_tail_utf8(&path, MAX_SYNC_FILE_BYTES) {
             Ok(text) => text,
             Err(err) => {
@@ -91,7 +99,7 @@ pub(crate) fn sync_codex_workspace(
             provider: "codex",
             display_name: "Codex 01",
             native_sid: sid,
-            created_ms: extract_codex_created_at_ms(&raw),
+            created_ms: extract_codex_created_at_ms(&head),
             activity_ms: file_mtime_ms(&path, now_ms),
         };
         let msgs = parse_codex_rollout_jsonl(sid, &raw);
@@ -128,6 +136,16 @@ pub(crate) fn sync_claude_workspace(
             }
         };
         if let Some(path) = latest {
+            let head = match read_head_utf8(&path, MAX_SYNC_HEAD_BYTES) {
+                Ok(text) => text,
+                Err(err) => {
+                    report.record_failure(format!(
+                        "claude transcript head read failed: {:?}",
+                        err.kind()
+                    ));
+                    return;
+                }
+            };
             let raw = match read_tail_utf8(&path, MAX_SYNC_FILE_BYTES) {
                 Ok(text) => text,
                 Err(err) => {
@@ -144,7 +162,7 @@ pub(crate) fn sync_claude_workspace(
                 provider: "claude",
                 display_name: "Claude 01",
                 native_sid: sid,
-                created_ms: extract_claude_created_at_ms(&raw),
+                created_ms: extract_claude_created_at_ms(&head),
                 activity_ms: file_mtime_ms(&path, now_ms),
             };
             let msgs = parse_claude_project_jsonl(sid, &raw);

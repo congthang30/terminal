@@ -2,9 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ct_core::config_types::SessionState;
-use ct_core::context::{
-    AgentId, AgentInstanceId, ContextClock, ProviderId, SessionId, WorkspaceId, WorkspaceRegistry,
-};
+use ct_core::context::{AgentId, AgentInstanceId, ProviderId, SessionId, WorkspaceId};
 use ct_core::shared_runtime::{
     AgentPermissionScope, AgentRuntimeStatus, NativeIdentityStatus, RegisterAgentInstance,
     SharedStateRuntime, StartSessionInput, TokenBudgetPreset,
@@ -118,11 +116,7 @@ pub(crate) fn prepare_restored_panes_for_runtime(
 }
 
 fn resolve_workspace_db(name: &str, root: &str) -> Option<(WorkspaceId, PathBuf)> {
-    let reg = WorkspaceRegistry::default_location().ok()?;
-    let ws = reg
-        .register_or_resolve(name, root, ContextClock::System.now_ms())
-        .ok()?;
-    Some((ws.id.clone(), reg.db_path_for(&ws.id)))
+    crate::views::context_view::ContextPanelView::resolve_workspace_db(name, root).ok()
 }
 
 fn register_restored_agents(

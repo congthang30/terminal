@@ -57,6 +57,13 @@ pub(crate) fn file_mtime_ms(path: &Path, fallback_ms: i64) -> i64 {
         .min(fallback_ms)
 }
 
+pub(crate) fn read_head_utf8(path: &Path, max_bytes: u64) -> Result<String, std::io::Error> {
+    let file = File::open(path)?;
+    let mut buf = Vec::new();
+    file.take(max_bytes).read_to_end(&mut buf)?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
 pub(crate) fn read_tail_utf8(path: &Path, max_bytes: u64) -> Result<String, std::io::Error> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();

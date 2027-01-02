@@ -1,8 +1,9 @@
 use serde_json::Value;
 
 use crate::context::{
-    CATALOG_DB_FILENAME, ContextClock, ContextSessionRecord, ContextStore, NativeSyncDecision,
-    ProviderId, WorkspaceSessionCatalog, session_id_from_db_path, workspace_dir_from_db_path,
+    CATALOG_DB_FILENAME, ContextClock, ContextError, ContextSessionRecord, ContextStore,
+    NativeSyncDecision, ProviderId, WorkspaceSessionCatalog, session_id_from_db_path,
+    workspace_dir_from_db_path,
 };
 use crate::shared_runtime::NativeIdentityStatus;
 
@@ -12,24 +13,26 @@ pub(crate) struct NativeSyncScope {
 }
 
 impl NativeSyncScope {
-    pub(crate) fn open_for_store(store: &ContextStore) -> Option<Self> {
-        let db_path = store.db_path()?;
-        let ws_dir = workspace_dir_from_db_path(db_path)?;
+    pub(crate) fn open_for_store(store: &ContextStore) -> Result<Option<Self>, ContextError> {
+        let Some(db_path) = store.db_path() else {
+            return Ok(None);
+        };
+        let Some(ws_dir) = workspace_dir_from_db_path(db_path) else {
+            return Ok(None);
+        };
         if !ws_dir.join(CATALOG_DB_FILENAME).is_file() {
-            return None;
+            return Ok(None);
         }
         let catalog = WorkspaceSessionCatalog::open(
             &ws_dir,
             store.workspace_id().clone(),
             ContextClock::System,
-        )
-        .ok()?;
-        let target = catalog
-            .find_session_by_db_path(db_path)
-            .ok()
-            .flatten()
-            .or_else(|| catalog.get_session(&session_id_from_db_path(db_path)).ok())?;
-        Some(Self { catalog, target })
+        )?;
+        let target = match catalog.find_session_by_db_path(db_path)? {
+            Some(rec) => rec,
+            None => catalog.get_session(&session_id_from_db_path(db_path))?,
+        };
+        Ok(Some(Self { catalog, target }))
     }
 
     pub(crate) fn should_sync(

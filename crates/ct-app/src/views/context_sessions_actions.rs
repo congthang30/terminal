@@ -161,19 +161,22 @@ impl ContextPanelView {
                     let ws = reg
                         .register_or_resolve(&name, &root, now_ms)
                         .map_err(|e| e.to_string())?;
-                    let mut cat = WorkspaceSessionCatalog::open(
-                        &reg.workspace_dir(&ws.id),
-                        ws.id.clone(),
-                        ContextClock::System,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    let rec = cat
-                        .select_session(&session_id, now_ms)
-                        .map_err(|e| e.to_string())?;
+                    let Some(rec) = host
+                        .select_workspace_session_ordered(
+                            &reg.workspace_dir(&ws.id),
+                            &ws.id,
+                            &session_id,
+                            epoch,
+                            ContextClock::System,
+                        )
+                        .map_err(|e| e.to_string())?
+                    else {
+                        return Ok::<Option<(ContextSessionRecord, i64)>, String>(None);
+                    };
                     let rev = host
                         .enable_workspace(&ws.id, &rec.db_path)
                         .map_err(|e| e.to_string())?;
-                    Ok::<(ContextSessionRecord, i64), String>((rec, rev))
+                    Ok(Some((rec, rev)))
                 })
                 .await;
             if let Err(err) = this.update(cx, |v, cx| {
@@ -181,7 +184,8 @@ impl ContextPanelView {
                     return;
                 }
                 match res {
-                    Ok((rec, rev)) => {
+                    Ok(None) => return,
+                    Ok(Some((rec, rev))) => {
                         v.sessions_state.selected_session_id = Some(rec.session_id.clone());
                         v.db_path = Some(rec.db_path.clone());
                         v.current_revision = rev;
