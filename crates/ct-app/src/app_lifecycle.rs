@@ -51,26 +51,14 @@ impl CtTerminalApp {
             .sum()
     }
 
-    pub(crate) fn save_all_sessions_now(&mut self, cx: &App) {
-        let pending: Vec<(String, crate::session_writer::PendingUnloadSession)> =
-            self.pending_unloads.drain().collect();
-        for (slug, p) in pending {
-            if self.session_recovery_workspaces.contains(&slug) {
-                continue;
-            }
-            let job = AutosaveJob {
-                ws_gen: self.session_writer.stamp_workspace(&slug),
-                slug,
-                workspace_name: p.workspace_name,
-                seq: p.seq,
-                global_gen: 0,
-                session: p.session,
-                kind: AutosaveJobKind::CachedWorkspace,
-            };
-            if let Some(err) = self.session_writer.execute_job(job).error {
-                tracing::warn!(error = %err, "save pending unload failed");
-            }
-        }
+    pub(crate) fn save_all_sessions_now(&mut self, cx: &App) -> Vec<String> {
+        let writer = std::sync::Arc::clone(&self.session_writer);
+        let mut failed = crate::session_unload::flush_pending_unloads_with(
+            &mut self.pending_unloads,
+            &self.session_recovery_workspaces,
+            &writer,
+            |job| writer.execute_job(job),
+        );
         for w in self.cached_workspaces.values() {
             let slug = ct_core::config::workspace_session_slug(&w.profile_name, &w.workspace_root);
             if self.session_recovery_workspaces.contains(&slug) {
@@ -85,11 +73,21 @@ impl CtTerminalApp {
                 session: build_cached_session_state(w, cx),
                 kind: AutosaveJobKind::CachedWorkspace,
             };
-            if let Some(err) = self.session_writer.execute_job(job).error {
-                tracing::warn!(error = %err, "save cached failed");
+            let res = self.session_writer.execute_job(job);
+            if res.outcome != SaveSessionOutcome::Saved {
+                let err = res.error.as_deref().unwrap_or("write failed");
+                tracing::warn!(workspace = %w.profile_name, error = %err, "save cached failed");
+                failed.push(w.profile_name.clone());
             }
         }
-        self.save_session_now(cx);
+        let active_outcome = self.save_session_now(cx);
+        if matches!(
+            active_outcome,
+            SaveSessionOutcome::Failed | SaveSessionOutcome::SavedLocalGlobalPending
+        ) {
+            failed.push(self.profile_name.clone());
+        }
+        failed
     }
 
     pub(crate) fn save_session_now(&mut self, cx: &App) -> SaveSessionOutcome {

@@ -214,11 +214,6 @@ impl Render for CtTerminalApp {
             .filter(|(_, ts)| ts.elapsed() < Duration::from_secs(4))
             .map(|(m, _)| m.as_str());
 
-        let active_modal_kind = self.active_modal.as_ref().map(|modal| match modal {
-            crate::modal_keys::ActiveModal::CloseWindow { busy_count } => Some(*busy_count),
-            crate::modal_keys::ActiveModal::ConfigOverwrite { .. } => None,
-        });
-
         let mut body_row = div()
             .flex()
             .flex_1()
@@ -273,27 +268,9 @@ impl Render for CtTerminalApp {
             .when(self.palette_open, |el| {
                 el.child(render_command_palette(self, can_toggle_rail, cx))
             })
-            .when_some(active_modal_kind, |el, kind| match kind {
-                Some(busy_count) => el.child(crate::chrome::render_app_close_modal(
-                    busy_count,
-                    &self.modal_focus,
-                    self.modal_confirm_focused,
-                    &self.theme,
-                    cx,
-                )),
-                None => {
-                    let err = self
-                        .config_recovery_error
-                        .as_deref()
-                        .unwrap_or("invalid config");
-                    el.child(crate::chrome::render_config_overwrite_modal(
-                        err,
-                        &self.modal_focus,
-                        self.modal_confirm_focused,
-                        &self.theme,
-                        cx,
-                    ))
-                }
-            })
+            .when_some(
+                crate::modal_keys::render_active_modal(self, cx),
+                |el, modal| el.child(modal),
+            )
     }
 }

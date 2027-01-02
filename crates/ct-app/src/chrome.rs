@@ -111,6 +111,7 @@ pub fn render_app_close_modal(
         "Active processes running",
         body,
         "Close anyway",
+        None,
         modal_focus,
         confirm_focused,
         theme,
@@ -142,6 +143,7 @@ pub fn render_config_overwrite_modal(
         "Overwrite broken config.toml?",
         body,
         "Backup & Overwrite",
+        None,
         modal_focus,
         confirm_focused,
         theme,
@@ -158,11 +160,12 @@ pub fn render_config_overwrite_modal(
     clippy::too_many_arguments,
     reason = "shared focus-trapped confirmation dialog helper"
 )]
-fn render_confirm_dialog(
+pub(crate) fn render_confirm_dialog(
     id_prefix: &'static str,
     title: &'static str,
     body: String,
     confirm_label: &'static str,
+    extra_action: Option<gpui::AnyElement>,
     modal_focus: &gpui::FocusHandle,
     confirm_focused: bool,
     theme: &ThemeTokens,
@@ -220,6 +223,7 @@ fn render_confirm_dialog(
                         .justify_end()
                         .gap(px(SPACE_SM))
                         .pt(px(SPACE_SM))
+                        .when_some(extra_action, |el, btn| el.child(btn))
                         .child(
                             div()
                                 .id(format!("{id_prefix}-cancel"))

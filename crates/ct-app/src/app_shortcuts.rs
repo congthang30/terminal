@@ -38,12 +38,30 @@ impl CtTerminalApp {
             );
             return;
         }
-        self.force_quit(window, cx);
+        self.try_save_and_quit(window, cx);
     }
 
     pub fn force_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.try_save_and_quit(window, cx);
+    }
+
+    pub fn try_save_and_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let failed = self.save_all_sessions_now(cx);
+        if !failed.is_empty() {
+            self.open_modal(
+                crate::modal_keys::ActiveModal::UnsavedQuit {
+                    failed_workspaces: failed,
+                },
+                Some(window),
+                cx,
+            );
+            return;
+        }
+        self.quit_without_saving(window, cx);
+    }
+
+    pub fn quit_without_saving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active_modal = None;
-        self.save_all_sessions_now(cx);
         self.shared_runtime.unregister_all_managed_panes();
         self.shared_runtime.shutdown();
         self.sysstats_handle.stop();
@@ -64,22 +82,6 @@ impl CtTerminalApp {
     pub fn is_workspace_cached(&self, workspace: &WorkspaceProfileConfig) -> bool {
         let key = workspace_session_slug(&workspace.name, &workspace.root_path);
         self.cached_workspaces.contains_key(&key)
-    }
-
-    pub fn unload_workspace(&mut self, workspace: &WorkspaceProfileConfig, cx: &mut Context<Self>) {
-        let key = workspace_session_slug(&workspace.name, &workspace.root_path);
-        let Some(ws) = self.cached_workspaces.remove(&key) else {
-            return;
-        };
-        if let Some(job) = self.queue_pending_unload(key, &ws, cx) {
-            self.dispatch_session_jobs(vec![job], None, cx);
-        }
-        let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
-        self.shared_runtime.unregister_workspace_panes(&prefix);
-        ws.home_view.update(cx, |home, cx| home.terminate_all(cx));
-        ws.terminal_view
-            .update(cx, |term, cx| term.terminate_all(cx));
-        cx.notify();
     }
 
     pub(crate) fn refresh_cached_workspace_config(
@@ -124,25 +126,6 @@ impl CtTerminalApp {
                 incoming.session_save_retry,
             ),
         }
-    }
-
-    pub fn unload_all_cached_workspaces(&mut self, cx: &mut Context<Self>) {
-        if self.cached_workspaces.is_empty() {
-            return;
-        }
-        let drained: Vec<(String, WorkspaceRuntime)> = self.cached_workspaces.drain().collect();
-        let mut jobs = Vec::new();
-        for (key, ws) in drained {
-            if let Some(job) = self.queue_pending_unload(key, &ws, cx) {
-                jobs.push(job);
-            }
-            let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
-            self.shared_runtime.unregister_workspace_panes(&prefix);
-            ws.home_view.update(cx, |h, cx| h.terminate_all(cx));
-            ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
-        }
-        self.dispatch_session_jobs(jobs, None, cx);
-        cx.notify();
     }
 
     pub(crate) fn adjust_font_size(&mut self, delta: i16, cx: &mut Context<Self>) {
