@@ -40,6 +40,7 @@ pub struct MenuView {
     pub(crate) saved_config: AppConfig,
     pub(crate) draft: AppConfig,
     pub(crate) palette_search: Entity<InlineTextField>,
+    pub(crate) title_input: Entity<InlineTextField>,
     pub(crate) avatar_input: Entity<InlineTextField>,
     pub(crate) new_ws_name: Entity<InlineTextField>,
     pub(crate) new_ws_root: Entity<InlineTextField>,
@@ -73,6 +74,7 @@ impl MenuView {
             active_theme_id,
             show_all_palettes: false,
             palette_search: make_input("palette-search", "Filter palettes…", "", &theme, cx),
+            title_input: make_input("cfg-title", "Header title", &config.app_title, &theme, cx),
             avatar_input: make_input(
                 "cfg-avatar",
                 "~/Pictures/avatar.png",
@@ -108,6 +110,8 @@ impl MenuView {
     }
 
     pub fn mark_config_saved(&mut self, saved: AppConfig, msg: String, cx: &mut Context<Self>) {
+        self.title_input
+            .update(cx, |f, cx| f.set_value(saved.app_title.clone(), cx));
         self.saved_config = saved.clone();
         self.draft = saved;
         self.status_banner = Some((false, msg));
@@ -127,6 +131,7 @@ impl MenuView {
     fn all_inputs(&self) -> Vec<Entity<InlineTextField>> {
         let mut all = vec![
             self.palette_search.clone(),
+            self.title_input.clone(),
             self.avatar_input.clone(),
             self.new_ws_name.clone(),
             self.new_ws_root.clone(),

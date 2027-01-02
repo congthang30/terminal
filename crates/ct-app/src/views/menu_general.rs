@@ -6,7 +6,7 @@ use crate::assets::AVATAR_PLACEHOLDER_PATH;
 use crate::theme::{
     AVATAR_PREVIEW_SIZE, CONTROL_HEIGHT, FONT_SIZE_SMALL, FONT_SIZE_STATUS, MAX_TERM_FONT_SIZE,
     MAX_UI_SCALE_PERCENT, MIN_TERM_FONT_SIZE, MIN_UI_SCALE_PERCENT, RADIUS_AVATAR, RADIUS_CONTROL,
-    SPACE_LG, SPACE_MD, SPACE_SM, ThemeTokens, UI_SCALE_SETTINGS_STEP,
+    SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, ThemeTokens, UI_SCALE_SETTINGS_STEP,
 };
 use crate::views::menu_view::MenuView;
 
@@ -41,6 +41,12 @@ pub(crate) fn render_general_section(
                 .w_full()
                 .max_w(px(720.0))
                 .gap(px(SPACE_MD))
+                .child(field_card(
+                    "Header Title",
+                    "Displayed in the top header bar (applies when saved).",
+                    view.title_input.clone(),
+                    theme,
+                ))
                 .child(render_avatar_card(view, avatar_img, avatar_missing, theme))
                 .child(render_font_size_card(view.draft.font_size, theme, cx))
                 .child(render_ui_scale_card(view.draft.ui_scale_percent, theme, cx)),
@@ -87,10 +93,32 @@ fn render_avatar_card(
     box_el
 }
 
-fn render_font_size_card(
-    font_size: u16,
+fn field_card(
+    label: &'static str,
+    hint: &'static str,
+    input: impl IntoElement,
     theme: &ThemeTokens,
-    cx: &mut Context<MenuView>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(SPACE_XS))
+        .pb(px(SPACE_MD))
+        .border_b_1()
+        .border_color(theme.border_subtle)
+        .child(section_label(label, theme))
+        .child(hint_text(hint, theme))
+        .child(input)
+}
+
+fn render_stepper_card(
+    title: &'static str,
+    hint: String,
+    value_label: String,
+    (dec_id, inc_id): (&'static str, &'static str),
+    theme: &ThemeTokens,
+    on_dec: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    on_inc: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     div()
         .flex()
@@ -104,30 +132,15 @@ fn render_font_size_card(
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(section_label("Default Terminal Font Size", theme))
-                .child(hint_text(
-                    format!("Range {MIN_TERM_FONT_SIZE}–{MAX_TERM_FONT_SIZE} px (applies live)."),
-                    theme,
-                )),
+                .child(section_label(title, theme))
+                .child(hint_text(hint, theme)),
         )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(SPACE_SM))
-                .child(action_btn(
-                    "font-dec",
-                    "−",
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.draft.font_size = this
-                            .draft
-                            .font_size
-                            .saturating_sub(1)
-                            .max(MIN_TERM_FONT_SIZE);
-                        cx.notify();
-                    }),
-                ))
+                .child(action_btn(dec_id, "−", theme, on_dec))
                 .child(
                     div()
                         .w(px(56.0))
@@ -135,18 +148,36 @@ fn render_font_size_card(
                         .text_size(px(FONT_SIZE_STATUS))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.accent_cyan_bright)
-                        .child(format!("{font_size} px")),
+                        .child(value_label),
                 )
-                .child(action_btn(
-                    "font-inc",
-                    "+",
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.draft.font_size = (this.draft.font_size + 1).min(MAX_TERM_FONT_SIZE);
-                        cx.notify();
-                    }),
-                )),
+                .child(action_btn(inc_id, "+", theme, on_inc)),
         )
+}
+
+fn render_font_size_card(
+    font_size: u16,
+    theme: &ThemeTokens,
+    cx: &mut Context<MenuView>,
+) -> impl IntoElement {
+    render_stepper_card(
+        "Default Terminal Font Size",
+        format!("Range {MIN_TERM_FONT_SIZE}–{MAX_TERM_FONT_SIZE} px (applies live)."),
+        format!("{font_size} px"),
+        ("font-dec", "font-inc"),
+        theme,
+        cx.listener(|this, _, _, cx| {
+            this.draft.font_size = this
+                .draft
+                .font_size
+                .saturating_sub(1)
+                .max(MIN_TERM_FONT_SIZE);
+            cx.notify();
+        }),
+        cx.listener(|this, _, _, cx| {
+            this.draft.font_size = (this.draft.font_size + 1).min(MAX_TERM_FONT_SIZE);
+            cx.notify();
+        }),
+    )
 }
 
 fn render_ui_scale_card(
@@ -154,65 +185,28 @@ fn render_ui_scale_card(
     theme: &ThemeTokens,
     cx: &mut Context<MenuView>,
 ) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .pb(px(SPACE_MD))
-        .border_b_1()
-        .border_color(theme.border_subtle)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(section_label("Default UI Zoom Scale", theme))
-                .child(hint_text(
-                    format!(
-                        "Range {MIN_UI_SCALE_PERCENT}%–{MAX_UI_SCALE_PERCENT}% (Ctrl+= / Ctrl+- zooms both UI and terminal)."
-                    ),
-                    theme,
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(SPACE_SM))
-                .child(action_btn(
-                    "ui-scale-dec",
-                    "−",
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.draft.ui_scale_percent = this
-                            .draft
-                            .ui_scale_percent
-                            .saturating_sub(UI_SCALE_SETTINGS_STEP)
-                            .max(MIN_UI_SCALE_PERCENT);
-                        cx.notify();
-                    }),
-                ))
-                .child(
-                    div()
-                        .w(px(56.0))
-                        .text_center()
-                        .text_size(px(FONT_SIZE_STATUS))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.accent_cyan_bright)
-                        .child(format!("{ui_scale_percent}%")),
-                )
-                .child(action_btn(
-                    "ui-scale-inc",
-                    "+",
-                    theme,
-                    cx.listener(|this, _, _, cx| {
-                        this.draft.ui_scale_percent = (this.draft.ui_scale_percent
-                            + UI_SCALE_SETTINGS_STEP)
-                            .min(MAX_UI_SCALE_PERCENT);
-                        cx.notify();
-                    }),
-                )),
-        )
+    render_stepper_card(
+        "Default UI Zoom Scale",
+        format!(
+            "Range {MIN_UI_SCALE_PERCENT}%–{MAX_UI_SCALE_PERCENT}% (Ctrl+= / Ctrl+- zooms both UI and terminal)."
+        ),
+        format!("{ui_scale_percent}%"),
+        ("ui-scale-dec", "ui-scale-inc"),
+        theme,
+        cx.listener(|this, _, _, cx| {
+            this.draft.ui_scale_percent = this
+                .draft
+                .ui_scale_percent
+                .saturating_sub(UI_SCALE_SETTINGS_STEP)
+                .max(MIN_UI_SCALE_PERCENT);
+            cx.notify();
+        }),
+        cx.listener(|this, _, _, cx| {
+            this.draft.ui_scale_percent =
+                (this.draft.ui_scale_percent + UI_SCALE_SETTINGS_STEP).min(MAX_UI_SCALE_PERCENT);
+            cx.notify();
+        }),
+    )
 }
 
 pub(crate) fn section_label(
