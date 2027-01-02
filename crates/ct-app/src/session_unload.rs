@@ -16,6 +16,15 @@ use crate::session_writer::{
     AutosaveJob, AutosaveJobKind, AutosaveJobResult, PendingUnloadSession,
 };
 
+pub(crate) fn dirty_recovery_workspace_label(
+    workspace_name: &str,
+    current_seq: u64,
+    saved_seq: u64,
+) -> Option<String> {
+    (current_seq != saved_seq)
+        .then(|| format!("{workspace_name} (recovery mode — unsaved in-RAM changes)"))
+}
+
 pub(crate) fn filter_unloadable_pane_keys(
     unloaded_keys: &[String],
     retained_keys: &HashSet<String>,
@@ -83,7 +92,8 @@ impl CtTerminalApp {
             .map(|p| p.id)
             .collect();
         self.unregister_unloaded_workspace_panes(&ws.workspace_root, &pane_ids, cx);
-        ws.home_view.update(cx, |home, cx| home.terminate_all(cx));
+        ws.home_view
+            .update(cx, |home, cx| home.terminate_all_without_callbacks(cx));
         ws.terminal_view
             .update(cx, |term, cx| term.terminate_all(cx));
         cx.notify();
@@ -107,11 +117,21 @@ impl CtTerminalApp {
                 .map(|p| p.id)
                 .collect();
             self.unregister_unloaded_workspace_panes(&ws.workspace_root, &pane_ids, cx);
-            ws.home_view.update(cx, |h, cx| h.terminate_all(cx));
+            ws.home_view
+                .update(cx, |h, cx| h.terminate_all_without_callbacks(cx));
             ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
         }
         self.dispatch_session_jobs(jobs, None, cx);
         cx.notify();
+    }
+
+    pub(crate) fn terminate_cached_workspaces(&mut self, cx: &mut Context<Self>) {
+        for ws in self.cached_workspaces.values() {
+            ws.home_view
+                .update(cx, |h, cx| h.terminate_all_without_callbacks(cx));
+            ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
+        }
+        self.cached_workspaces.clear();
     }
 
     pub(crate) fn unregister_unloaded_workspace_panes(

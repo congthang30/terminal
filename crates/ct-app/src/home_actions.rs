@@ -41,6 +41,15 @@ impl HomeView {
         self.pane_ratios.clear();
     }
 
+    /// Terminates all pane PTYs without firing `on_pane_closed` (used when unload
+    /// already handled ownership-filtered runtime unregistration).
+    pub fn terminate_all_without_callbacks(&mut self, cx: &mut Context<Self>) {
+        for pane in self.panes.drain(..) {
+            pane.terminal.update(cx, |term, _| term.terminate_now());
+        }
+        self.pane_ratios.clear();
+    }
+
     pub fn hydrate_panes(
         &mut self,
         saved: Vec<SavedPaneState>,

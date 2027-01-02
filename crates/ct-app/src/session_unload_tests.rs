@@ -142,3 +142,12 @@ fn shutdown_serializes_behind_background_writer_and_preserves_latest_state() {
     assert!(res_bg.stale);
     assert_eq!(*final_font.lock().unwrap(), Some(24));
 }
+
+#[test]
+fn dirty_recovery_workspace_is_flagged_on_quit_while_clean_recovery_allows_quit() {
+    assert!(super::dirty_recovery_workspace_label("Beta", 0, 0).is_none());
+    assert!(super::dirty_recovery_workspace_label("Beta", 3, 3).is_none());
+    let label = super::dirty_recovery_workspace_label("Beta", 2, 0).expect("dirty recovery");
+    assert!(label.contains("Beta"));
+    assert!(label.contains("recovery mode"));
+}

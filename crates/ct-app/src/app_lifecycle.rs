@@ -61,14 +61,22 @@ impl CtTerminalApp {
         );
         for w in self.cached_workspaces.values() {
             let slug = ct_core::config::workspace_session_slug(&w.profile_name, &w.workspace_root);
+            let seq = w.session_dirty.load(std::sync::atomic::Ordering::Relaxed);
             if self.session_recovery_workspaces.contains(&slug) {
+                if let Some(label) = crate::session_unload::dirty_recovery_workspace_label(
+                    &w.profile_name,
+                    seq,
+                    w.session_save_retry.saved_seq,
+                ) {
+                    failed.push(label);
+                }
                 continue;
             }
             let job = AutosaveJob {
                 ws_gen: self.session_writer.stamp_workspace(&slug),
                 slug,
                 workspace_name: w.profile_name.clone(),
-                seq: w.session_dirty.load(std::sync::atomic::Ordering::Relaxed),
+                seq,
                 global_gen: 0,
                 session: build_cached_session_state(w, cx),
                 kind: AutosaveJobKind::CachedWorkspace,
@@ -81,11 +89,23 @@ impl CtTerminalApp {
             }
         }
         let active_outcome = self.save_session_now(cx);
-        if matches!(
-            active_outcome,
-            SaveSessionOutcome::Failed | SaveSessionOutcome::SavedLocalGlobalPending
-        ) {
-            failed.push(self.profile_name.clone());
+        match active_outcome {
+            SaveSessionOutcome::Failed | SaveSessionOutcome::SavedLocalGlobalPending => {
+                failed.push(self.profile_name.clone());
+            }
+            SaveSessionOutcome::BlockedByRecovery => {
+                let seq = self
+                    .session_dirty
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                if let Some(label) = crate::session_unload::dirty_recovery_workspace_label(
+                    &self.profile_name,
+                    seq,
+                    self.session_save_retry.saved_seq,
+                ) {
+                    failed.push(label);
+                }
+            }
+            SaveSessionOutcome::Saved => {}
         }
         failed
     }
@@ -163,14 +183,6 @@ impl CtTerminalApp {
             }
             SaveSessionOutcome::BlockedByRecovery => SaveSessionOutcome::BlockedByRecovery,
         }
-    }
-
-    pub(crate) fn terminate_cached_workspaces(&mut self, cx: &mut Context<Self>) {
-        for ws in self.cached_workspaces.values() {
-            ws.home_view.update(cx, |h, cx| h.terminate_all(cx));
-            ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
-        }
-        self.cached_workspaces.clear();
     }
 
     pub(crate) fn start_background_timers(cx: &mut Context<Self>) {

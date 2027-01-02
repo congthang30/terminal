@@ -103,13 +103,8 @@ fn main() {
                     cx.new(|cx| CtTerminalApp::new(cfg, sess_out, cfg_err, window, cx));
                 let close_ref = app_entity.clone();
                 window.on_window_should_close(cx, move |window, cx| {
-                    let busy = close_ref.read(cx).total_busy_panes(cx);
-                    if busy > 0 {
-                        close_ref.update(cx, |app, cx| app.request_close_window(window, cx));
-                        return false;
-                    }
-                    close_ref.update(cx, |app, cx| app.force_quit(window, cx));
-                    true
+                    close_ref.update(cx, |app, cx| app.request_close_window(window, cx));
+                    false
                 });
                 app_entity
             })
