@@ -1,3 +1,4 @@
+#![cfg(unix)]
 #![allow(clippy::expect_used, reason = "integration test assertions")]
 
 use std::io::{BufRead, BufReader, Write};
@@ -292,7 +293,6 @@ fn multi_process_codex_agy_claude_agy_full_handoff_via_real_sqlite_and_bootstrap
         }),
     );
     assert_eq!(f_res["isError"], false);
-
     codex.close_cleanly();
     agy.close_cleanly();
     claude.close_cleanly();

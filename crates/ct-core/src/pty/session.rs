@@ -1,18 +1,17 @@
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{Child, MasterPty, PtySize, native_pty_system};
 
 use crate::error::AppError;
 use crate::pty::platform::{self, StopSignal};
+use crate::pty::shell::build_shell_command;
 use crate::pty::workers::{PtyReader, WorkerParams, spawn_io_workers};
 
 const MIN_GRID_DIM: u16 = 1;
 const MAX_GRID_DIM: u16 = 1_000;
-const FALLBACK_SHELL: &str = "/bin/bash";
 
 pub use crate::pty::{PaneId, PtyEventSink, PtySpawnParams};
 
@@ -213,8 +212,12 @@ fn write_startup_command(
     let Some(trimmed) = cmd.map(str::trim).filter(|val| !val.is_empty()) else {
         return Ok(());
     };
+    #[cfg(windows)]
+    let line = format!("{trimmed}\r\n");
+    #[cfg(not(windows))]
+    let line = format!("{trimmed}\n");
     writer
-        .write_all(format!("{trimmed}\n").as_bytes())
+        .write_all(line.as_bytes())
         .map_err(|err| AppError::PtyIo(err.to_string()))
 }
 
@@ -227,38 +230,4 @@ fn validate_dimensions(cols: u16, rows: u16) -> Result<(), AppError> {
         )));
     }
     Ok(())
-}
-
-fn build_shell_command(params: &PtySpawnParams) -> CommandBuilder {
-    let shell_path = params
-        .shell
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .map(String::from)
-        .or_else(|| std::env::var("SHELL").ok().filter(|v| !v.trim().is_empty()))
-        .unwrap_or_else(|| FALLBACK_SHELL.to_string());
-
-    let mut command = CommandBuilder::new(&shell_path);
-    command.arg("-l");
-    command.env("TERM", "xterm-256color");
-    command.env("COLORTERM", "truecolor");
-    command.env("TERM_PROGRAM", "ct-terminal");
-    if let Some(dir) = resolve_cwd(params.cwd.as_deref()) {
-        command.cwd(dir);
-    }
-    command
-}
-
-fn resolve_cwd(requested: Option<&str>) -> Option<PathBuf> {
-    if let Some(raw) = requested {
-        let candidate = PathBuf::from(raw);
-        if candidate.is_dir() {
-            return Some(candidate);
-        }
-        tracing::warn!(
-            requested_cwd = raw,
-            "requested cwd missing; falling back to home"
-        );
-    }
-    dirs::home_dir().filter(|dir| dir.is_dir())
 }

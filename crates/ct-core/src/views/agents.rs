@@ -109,7 +109,7 @@ pub fn list_agent_presets() -> Vec<AgentCliPreset> {
         icon: "terminal".to_string(),
         watermark: "none".to_string(),
         is_installed: true,
-        resolved_path: env::var("SHELL").ok(),
+        resolved_path: default_shell_display_path(),
     });
     presets
 }
@@ -148,11 +148,30 @@ fn collect_nvm_bins(home: &Path, dirs_list: &mut Vec<PathBuf>) {
     }
 }
 
+#[cfg(not(windows))]
+fn default_shell_display_path() -> Option<String> {
+    env::var("SHELL").ok()
+}
+
+#[cfg(windows)]
+fn default_shell_display_path() -> Option<String> {
+    env::var("COMSPEC")
+        .ok()
+        .or_else(|| Some("powershell.exe".to_string()))
+}
+
 fn find_executable(binary_name: &str, search_dirs: &[PathBuf]) -> Option<PathBuf> {
     for dir in search_dirs {
         let candidate = dir.join(binary_name);
         if is_executable_file(&candidate) {
             return Some(candidate);
+        }
+        #[cfg(windows)]
+        for ext in ["exe", "cmd", "bat", "com"] {
+            let with_ext = dir.join(format!("{binary_name}.{ext}"));
+            if is_executable_file(&with_ext) {
+                return Some(with_ext);
+            }
         }
     }
     None

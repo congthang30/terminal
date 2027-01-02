@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use std::net::TcpListener;
 
 use super::*;
@@ -22,6 +23,7 @@ fn parses_ipv4_and_ipv6_proc_net_endpoints() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn detects_live_ephemeral_tcp_listener_with_current_pid() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

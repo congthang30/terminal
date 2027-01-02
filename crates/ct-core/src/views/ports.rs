@@ -29,7 +29,7 @@ pub struct PortEntry {
     pub process_start_ticks: Option<u64>,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 struct RawSocketRow {
     protocol: &'static str,
     address: String,
@@ -153,7 +153,7 @@ pub fn kill_verified_port_process(
     kill_process_by_pid(pid)
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn parse_proc_net_table(
     contents: &str,
     protocol: &'static str,

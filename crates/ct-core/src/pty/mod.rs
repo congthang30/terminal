@@ -1,6 +1,7 @@
 pub mod platform;
 pub mod platform_ipc;
 pub mod session;
+mod shell;
 mod workers;
 
 #[cfg(test)]

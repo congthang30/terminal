@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::context::bootstrap::{BootstrapRegistry, PaneGrantOwnership};
-use crate::context::bootstrap_discovery::{
-    instance_socket_path_for, register_host_endpoint, unregister_host_endpoint,
-};
+use crate::context::bootstrap_discovery::instance_socket_path_for;
+#[cfg(unix)]
+use crate::context::bootstrap_discovery::{register_host_endpoint, unregister_host_endpoint};
 #[cfg(unix)]
 use crate::context::bootstrap_ipc::BootstrapIpcServer;
 use crate::context::bootstrap_ipc::default_bootstrap_socket_path;

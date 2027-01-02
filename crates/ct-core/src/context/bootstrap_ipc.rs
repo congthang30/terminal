@@ -1,10 +1,17 @@
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::context::bootstrap::{BootstrapGrantPayload, BootstrapRegistry, ManualPairFingerprint};
+#[cfg(unix)]
+use crate::context::bootstrap::BootstrapRegistry;
+use crate::context::bootstrap::{BootstrapGrantPayload, ManualPairFingerprint};
+#[cfg(unix)]
 use crate::context::bootstrap_discovery::is_unix_socket_live;
 use crate::context::error::{ContextError, WireContextError};
 use crate::context::identity::{AppRunId, ConnectionId};

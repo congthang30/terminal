@@ -1,3 +1,4 @@
+#![cfg(unix)]
 #![allow(clippy::expect_used, reason = "integration test assertions")]
 
 use std::io::{BufRead, BufReader, Write};

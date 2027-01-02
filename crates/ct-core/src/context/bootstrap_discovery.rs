@@ -179,16 +179,15 @@ fn remove_stale_file(path: &Path) {
 }
 
 fn is_record_alive(rec: &HostEndpointRecord) -> bool {
-    if !is_unix_socket_live(&rec.socket_path) {
-        return false;
-    }
+    let socket_live = is_unix_socket_live(&rec.socket_path);
     #[cfg(target_os = "linux")]
-    if let Some(expected_start) = rec.start_time
+    if socket_live
+        && let Some(expected_start) = rec.start_time
         && read_linux_process_start_time(rec.pid) != Some(expected_start)
     {
         return false;
     }
-    true
+    socket_live
 }
 
 fn prune_stale_endpoints(dir: &Path) {

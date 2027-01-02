@@ -193,6 +193,7 @@ fn corrupted_global_session_recovers_valid_workspace_session_and_backs_up() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn unwritable_global_session_still_returns_valid_workspace_session() {
     use std::os::unix::fs::PermissionsExt;
@@ -262,22 +263,26 @@ fn per_workspace_recovery_protects_corrupt_workspace_while_saving_healthy_worksp
         "pane-b-valid"
     );
 
-    // Migration failure (sessions/B.toml missing & sessions dir read-only) protects global
-    // session.toml until B's local file can be written, then controlled recovery lifts protection.
-    use std::os::unix::fs::PermissionsExt;
-    fs::remove_file(&path_b).unwrap();
-    let sessions_dir = path_b.parent().unwrap();
-    fs::set_permissions(sessions_dir, fs::Permissions::from_mode(0o555)).unwrap();
-    let mig_fail = load_or_create_session_with_state_in(&dir, &cfg).unwrap();
-    fs::set_permissions(sessions_dir, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(mig_fail.global_session_protected);
-    assert_eq!(mig_fail.session.panes[0].id, "pane-b-valid");
-    let sess_c = SessionState::for_workspace(&cfg, &ws_cfg("Gamma", "/tmp/gamma"));
-    save_session_with_policy_in(&dir, &sess_c, false, mig_fail.global_session_protected).unwrap();
-    assert!(!try_recover_global_session_in(&dir, &sess_c).unwrap());
-    // Save B locally, then global recovery succeeds cleanly.
-    save_workspace_session_guarded_in(&dir, &mig_fail.session, false).unwrap();
-    assert!(try_recover_global_session_in(&dir, &sess_c).unwrap());
+    #[cfg(unix)]
+    {
+        // Migration failure (sessions/B.toml missing & sessions dir read-only) protects global
+        // session.toml until B's local file can be written, then controlled recovery lifts protection.
+        use std::os::unix::fs::PermissionsExt;
+        fs::remove_file(&path_b).unwrap();
+        let sessions_dir = path_b.parent().unwrap();
+        fs::set_permissions(sessions_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let mig_fail = load_or_create_session_with_state_in(&dir, &cfg).unwrap();
+        fs::set_permissions(sessions_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(mig_fail.global_session_protected);
+        assert_eq!(mig_fail.session.panes[0].id, "pane-b-valid");
+        let sess_c = SessionState::for_workspace(&cfg, &ws_cfg("Gamma", "/tmp/gamma"));
+        save_session_with_policy_in(&dir, &sess_c, false, mig_fail.global_session_protected)
+            .unwrap();
+        assert!(!try_recover_global_session_in(&dir, &sess_c).unwrap());
+        // Save B locally, then global recovery succeeds cleanly.
+        save_workspace_session_guarded_in(&dir, &mig_fail.session, false).unwrap();
+        assert!(try_recover_global_session_in(&dir, &sess_c).unwrap());
+    }
 
     fs::remove_dir_all(&dir).unwrap();
 }
