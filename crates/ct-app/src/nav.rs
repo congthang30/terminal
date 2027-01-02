@@ -126,8 +126,8 @@ pub fn render_nav_strip(
         row = row.child(
             div()
                 .id(SharedString::from(format!("nav-tab-{}", tab.digit)))
-                .px(px(7.0))
-                .py(px(4.0))
+                .px(px(8.0))
+                .py(px(5.0))
                 .rounded(px(RADIUS_CONTROL))
                 .border_1()
                 .border_color(if is_active {
@@ -146,7 +146,7 @@ pub fn render_nav_strip(
                 .font_weight(if is_active {
                     FontWeight::SEMIBOLD
                 } else {
-                    FontWeight::NORMAL
+                    FontWeight::MEDIUM
                 })
                 .text_color(if is_active {
                     theme.text_primary

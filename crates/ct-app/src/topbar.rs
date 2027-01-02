@@ -58,7 +58,7 @@ fn render_profile_trigger(
         .flex()
         .items_center()
         .gap(px(SPACE_SM))
-        .max_w(px(176.0))
+        .max_w(px(200.0))
         .px(px(SPACE_SM))
         .py(px(SPACE_XS))
         .rounded(px(RADIUS_CONTROL))
@@ -114,8 +114,8 @@ fn render_topbar_actions(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .h(px(28.0))
-                    .px(px(8.0))
+                    .h(px(32.0))
+                    .px(px(10.0))
                     .rounded(px(RADIUS_CONTROL))
                     .border_1()
                     .border_color(if rail_active {
@@ -130,6 +130,7 @@ fn render_topbar_actions(
                     })
                     .cursor_pointer()
                     .text_size(px(FONT_SIZE_TAB))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(if rail_active {
                         theme.text_primary
                     } else {
@@ -152,8 +153,8 @@ fn render_topbar_actions(
                 .flex()
                 .items_center()
                 .justify_center()
-                .h(px(28.0))
-                .px(px(8.0))
+                .h(px(32.0))
+                .px(px(10.0))
                 .rounded(px(RADIUS_CONTROL))
                 .border_1()
                 .border_color(if app.palette_open {
@@ -168,6 +169,7 @@ fn render_topbar_actions(
                 })
                 .cursor_pointer()
                 .text_size(px(FONT_SIZE_TAB))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(if app.palette_open {
                     theme.text_primary
                 } else {
@@ -243,8 +245,8 @@ fn action_icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .w(px(28.0))
-        .h(px(28.0))
+        .w(px(32.0))
+        .h(px(32.0))
         .rounded(px(RADIUS_CONTROL))
         .cursor_pointer()
         .text_color(theme.text_primary)
