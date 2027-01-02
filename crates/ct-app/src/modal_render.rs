@@ -24,11 +24,13 @@ pub fn render_active_modal(
         ActiveModal::UnsavedQuit {
             write_failed,
             recovery_dirty,
+            backup_errors,
             ..
         } => Some(
             render_unsaved_quit_modal(
                 write_failed,
                 recovery_dirty,
+                backup_errors,
                 &app.modal_focus,
                 app.modal_confirm_focused,
                 &app.theme,
@@ -68,6 +70,7 @@ pub fn render_active_modal(
 fn render_unsaved_quit_modal(
     write_failed: &[String],
     recovery_dirty: &[String],
+    backup_errors: &[String],
     modal_focus: &FocusHandle,
     confirm_focused: bool,
     theme: &ThemeTokens,
@@ -86,6 +89,9 @@ fn render_unsaved_quit_modal(
             recovery_dirty.join(", ")
         ));
         hints.push("Backup & Save (B)");
+    }
+    if !backup_errors.is_empty() {
+        parts.push(format!("Backup failed: {}.", backup_errors.join(" | ")));
     }
     let body = format!(
         "{} Use {}, Cancel to keep working, or Quit Without Saving.",

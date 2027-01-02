@@ -14,6 +14,7 @@ pub(crate) enum ActiveModal {
         write_failed: Vec<String>,
         recovery_dirty: Vec<String>,
         recovery_dirty_slugs: Vec<String>,
+        backup_errors: Vec<String>,
     },
     DiscardRecoveryUnload {
         target: crate::session_unload::PendingUnloadTarget,
@@ -54,6 +55,27 @@ pub(crate) fn active_overlay_dispatch_layer(
         OverlayDispatchLayer::Popover
     } else {
         OverlayDispatchLayer::GlobalShortcut
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnsavedQuitShortcut {
+    RetrySave,
+    BackupAndSave,
+    None,
+}
+
+pub(crate) fn decide_unsaved_quit_shortcut(
+    key: &str,
+    has_write_fail: bool,
+    has_recovery_dirty: bool,
+) -> UnsavedQuitShortcut {
+    if key.eq_ignore_ascii_case("r") && has_write_fail {
+        UnsavedQuitShortcut::RetrySave
+    } else if key.eq_ignore_ascii_case("b") && has_recovery_dirty {
+        UnsavedQuitShortcut::BackupAndSave
+    } else {
+        UnsavedQuitShortcut::None
     }
 }
 
@@ -153,16 +175,18 @@ impl CtTerminalApp {
             _ => (false, false, false),
         };
         cx.stop_propagation();
-        if is_unsaved_quit
-            && has_recovery_dirty
-            && (key.eq_ignore_ascii_case("b") || (!has_write_fail && key.eq_ignore_ascii_case("r")))
-        {
-            self.backup_and_save_recovery_and_quit(window, cx);
-            return true;
-        }
-        if is_unsaved_quit && has_write_fail && key.eq_ignore_ascii_case("r") {
-            self.try_save_and_quit(window, cx);
-            return true;
+        if is_unsaved_quit {
+            match decide_unsaved_quit_shortcut(key, has_write_fail, has_recovery_dirty) {
+                UnsavedQuitShortcut::RetrySave => {
+                    self.try_save_and_quit(window, cx);
+                    return true;
+                }
+                UnsavedQuitShortcut::BackupAndSave => {
+                    self.backup_and_save_recovery_and_quit(window, cx);
+                    return true;
+                }
+                UnsavedQuitShortcut::None => {}
+            }
         }
         match decide_modal_key(key, self.modal_confirm_focused) {
             ModalKeyOutcome::ToggleFocus => {
@@ -195,6 +219,26 @@ mod tests {
         assert_eq!(decide_modal_key("enter", true), ModalKeyOutcome::Confirm);
         assert_eq!(decide_modal_key("escape", true), ModalKeyOutcome::Cancel);
         assert_eq!(decide_modal_key("p", false), ModalKeyOutcome::Ignore);
+    }
+
+    #[test]
+    fn unsaved_quit_shortcuts_never_rebind_retry_key_to_backup_save() {
+        assert_eq!(
+            decide_unsaved_quit_shortcut("r", true, true),
+            UnsavedQuitShortcut::RetrySave
+        );
+        assert_eq!(
+            decide_unsaved_quit_shortcut("r", false, true),
+            UnsavedQuitShortcut::None
+        );
+        assert_eq!(
+            decide_unsaved_quit_shortcut("b", false, true),
+            UnsavedQuitShortcut::BackupAndSave
+        );
+        assert_eq!(
+            decide_unsaved_quit_shortcut("b", true, false),
+            UnsavedQuitShortcut::None
+        );
     }
 
     #[test]

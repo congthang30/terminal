@@ -110,7 +110,7 @@ impl CtTerminalApp {
                 Instant::now() + Duration::from_secs(8),
             ));
         }
-        self.try_save_and_quit(window, cx);
+        self.try_save_and_quit_with_backup_errors(backup_errors, window, cx);
     }
 
     pub(crate) fn apply_pending_unload_result(

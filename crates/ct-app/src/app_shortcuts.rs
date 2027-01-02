@@ -46,13 +46,23 @@ impl CtTerminalApp {
     }
 
     pub fn try_save_and_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.try_save_and_quit_with_backup_errors(Vec::new(), window, cx);
+    }
+
+    pub(crate) fn try_save_and_quit_with_backup_errors(
+        &mut self,
+        backup_errors: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let report = self.save_all_sessions_now(cx);
-        if !report.is_clean() {
+        if !report.is_clean() || !backup_errors.is_empty() {
             self.open_modal(
                 crate::modal_keys::ActiveModal::UnsavedQuit {
                     write_failed: report.write_failed,
                     recovery_dirty: report.recovery_dirty,
                     recovery_dirty_slugs: report.recovery_dirty_slugs,
+                    backup_errors,
                 },
                 Some(window),
                 cx,
