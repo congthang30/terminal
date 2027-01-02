@@ -195,13 +195,15 @@ fn corrupted_global_session_recovers_valid_workspace_session_and_backs_up() {
 
 #[test]
 fn unwritable_global_session_still_returns_valid_workspace_session() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = unique_temp_dir("blocked-global-tmp");
     let (cfg, _, saved) = demo_cfg_and_session("pane-keep", 21);
     save_session_in(&dir, &saved).unwrap();
     fs::remove_file(dir.join(SESSION_FILE_NAME)).unwrap();
 
-    fs::create_dir(dir.join("session.toml.tmp")).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
     let restored = load_or_create_session_in(&dir, &cfg).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(restored.font_size, Some(21));
     assert_eq!(restored.panes[0].id, "pane-keep");
     fs::remove_dir_all(&dir).unwrap();
@@ -260,19 +262,20 @@ fn per_workspace_recovery_protects_corrupt_workspace_while_saving_healthy_worksp
         "pane-b-valid"
     );
 
-    // Migration failure (sessions/B.toml missing & .tmp blocked) protects global session.toml
-    // until B's local file can be written, then controlled recovery lifts global protection.
+    // Migration failure (sessions/B.toml missing & sessions dir read-only) protects global
+    // session.toml until B's local file can be written, then controlled recovery lifts protection.
+    use std::os::unix::fs::PermissionsExt;
     fs::remove_file(&path_b).unwrap();
-    let blocked_tmp = path_b.with_extension("toml.tmp");
-    fs::create_dir(&blocked_tmp).unwrap();
+    let sessions_dir = path_b.parent().unwrap();
+    fs::set_permissions(sessions_dir, fs::Permissions::from_mode(0o555)).unwrap();
     let mig_fail = load_or_create_session_with_state_in(&dir, &cfg).unwrap();
+    fs::set_permissions(sessions_dir, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(mig_fail.global_session_protected);
     assert_eq!(mig_fail.session.panes[0].id, "pane-b-valid");
     let sess_c = SessionState::for_workspace(&cfg, &ws_cfg("Gamma", "/tmp/gamma"));
     save_session_with_policy_in(&dir, &sess_c, false, mig_fail.global_session_protected).unwrap();
     assert!(!try_recover_global_session_in(&dir, &sess_c).unwrap());
-    // Unblock B's local file, save B locally, then global recovery succeeds cleanly.
-    fs::remove_dir(&blocked_tmp).unwrap();
+    // Save B locally, then global recovery succeeds cleanly.
     save_workspace_session_guarded_in(&dir, &mig_fail.session, false).unwrap();
     assert!(try_recover_global_session_in(&dir, &sess_c).unwrap());
 

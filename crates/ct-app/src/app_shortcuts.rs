@@ -1,5 +1,4 @@
-pub(crate) use crate::app_lifecycle::build_session_state;
-use ct_core::config::{save_workspace_session_guarded, workspace_session_slug};
+use ct_core::config::workspace_session_slug;
 use ct_core::config_types::WorkspaceProfileConfig;
 use ct_core::layout::{FocusDirection, LayoutPreset};
 use ct_core::shortcuts::{KeyInput, ShortcutAction, match_global_shortcut};
@@ -75,18 +74,17 @@ impl CtTerminalApp {
         let in_recovery =
             self.is_workspace_in_session_recovery(&ws.profile_name, &ws.workspace_root);
         if !in_recovery {
-            let session = build_session_state(
-                &ws.profile_name,
-                &ws.workspace_root,
-                ws.font_size,
-                &ws.theme_id,
-                &ws.home_view,
-                &ws.terminal_view,
-                &ws.review_view,
-                ws.shared_context.clone(),
-                cx,
-            );
-            if let Err(err) = save_workspace_session_guarded(&session, in_recovery) {
+            let ws_gen = self.session_writer.stamp_workspace(&key);
+            let job = crate::session_writer::AutosaveJob {
+                slug: key,
+                workspace_name: ws.profile_name.clone(),
+                seq: ws.session_dirty.load(std::sync::atomic::Ordering::Relaxed),
+                ws_gen,
+                global_gen: 0,
+                session: crate::app_lifecycle::build_cached_session_state(&ws, cx),
+                kind: crate::session_writer::AutosaveJobKind::CachedWorkspace,
+            };
+            if let Some(err) = self.session_writer.execute_job(job).error {
                 tracing::warn!(error = %err, "failed to save unloaded workspace session");
             }
         }

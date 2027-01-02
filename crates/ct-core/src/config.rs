@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
@@ -167,6 +168,18 @@ pub(crate) fn load_or_create_config_in(dir: &Path) -> Result<AppConfig, AppError
     Ok(config)
 }
 
+static ATOMIC_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn unique_atomic_tmp_path(path: &Path) -> PathBuf {
+    let seq = ATOMIC_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file.toml".to_string());
+    path.with_file_name(format!(".{name}.{pid}.{seq}.tmp"))
+}
+
 pub(crate) fn write_toml_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), AppError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| {
@@ -175,17 +188,26 @@ pub(crate) fn write_toml_atomic<T: Serialize>(path: &Path, value: &T) -> Result<
     }
     let serialized = toml::to_string_pretty(value)
         .map_err(|err| AppError::Config(format!("failed to serialize TOML: {err}")))?;
-    let tmp_path = path.with_extension("toml.tmp");
-    let mut file = File::create(&tmp_path).map_err(|err| {
-        AppError::Config(format!("failed to create {}: {err}", tmp_path.display()))
-    })?;
-    file.write_all(serialized.as_bytes()).map_err(|err| {
-        AppError::Config(format!("failed to write {}: {err}", tmp_path.display()))
-    })?;
-    file.sync_all()
-        .map_err(|err| AppError::Config(format!("failed to sync {}: {err}", tmp_path.display())))?;
-    fs::rename(&tmp_path, path)
-        .map_err(|err| AppError::Config(format!("failed to rename {}: {err}", path.display())))
+    let tmp_path = unique_atomic_tmp_path(path);
+    let write_res = (|| -> Result<(), AppError> {
+        let mut file = File::create(&tmp_path).map_err(|err| {
+            AppError::Config(format!("failed to create {}: {err}", tmp_path.display()))
+        })?;
+        file.write_all(serialized.as_bytes()).map_err(|err| {
+            AppError::Config(format!("failed to write {}: {err}", tmp_path.display()))
+        })?;
+        file.sync_all().map_err(|err| {
+            AppError::Config(format!("failed to sync {}: {err}", tmp_path.display()))
+        })?;
+        fs::rename(&tmp_path, path)
+            .map_err(|err| AppError::Config(format!("failed to rename {}: {err}", path.display())))
+    })();
+    if write_res.is_err()
+        && let Err(rm_err) = fs::remove_file(&tmp_path)
+    {
+        tracing::debug!(error = %rm_err, path = %tmp_path.display(), "failed to clean temp file");
+    }
+    write_res
 }
 
 pub fn validate_config(config: &AppConfig) -> Result<(), AppError> {

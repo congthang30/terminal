@@ -60,6 +60,10 @@ pub(crate) fn cached_exhausted_notice(workspace_name: &str, err: &str) -> String
     )
 }
 
+pub(crate) fn aggregate_notices(notices: &[String]) -> Option<String> {
+    (!notices.is_empty()).then(|| notices.join(" | "))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CachedRecoveryDecision {
     KeepCachedHealthy,
@@ -169,7 +173,7 @@ mod tests {
 
     #[test]
     fn next_retry_backoff_is_bounded() {
-        let secs: Vec<Option<u64>> = (0..=6)
+        let secs: Vec<_> = (0..=6)
             .map(|n| next_retry_backoff(n).map(|d| d.as_secs()))
             .collect();
         assert_eq!(
@@ -269,6 +273,16 @@ mod tests {
         let cached_msg = cached_exhausted_notice("Alpha", "disk full");
         assert!(cached_msg.contains("Alpha"));
         assert!(cached_msg.contains("Retry Save Session"));
+        let global_exhausted = global_retry_notice(
+            "Beta",
+            None,
+            "previous workspace session is still protected",
+        );
+        assert!(global_exhausted.contains("Beta"));
+        assert!(global_exhausted.contains("paused after retries"));
+        let combined = aggregate_notices(&[cached_msg, global_exhausted]).unwrap();
+        assert!(combined.contains("Alpha"));
+        assert!(combined.contains("Beta"));
     }
 
     #[test]

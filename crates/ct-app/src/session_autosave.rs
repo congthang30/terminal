@@ -1,90 +1,58 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use ct_core::config::{
-    save_session_with_policy, save_workspace_session_guarded, try_recover_global_session,
-    workspace_session_slug,
-};
-use ct_core::config_types::SessionState;
+use ct_core::config::workspace_session_slug;
 use gpui::App;
 
 use crate::app::CtTerminalApp;
 use crate::app_lifecycle::{build_cached_session_state, build_session_state};
-use crate::session_retry::{SaveSessionOutcome, manual_retry_notice};
-
-pub(crate) enum AutosaveJobKind {
-    CachedWorkspace,
-    ActiveWorkspace { global_protected: bool },
-    GlobalOnly,
-}
-
-pub(crate) struct AutosaveJob {
-    pub(crate) slug: String,
-    pub(crate) workspace_name: String,
-    pub(crate) seq: u64,
-    pub(crate) session: SessionState,
-    pub(crate) kind: AutosaveJobKind,
-}
-
-pub(crate) struct AutosaveJobResult {
-    pub(crate) slug: String,
-    pub(crate) workspace_name: String,
-    pub(crate) seq: u64,
-    pub(crate) kind: AutosaveJobKind,
-    pub(crate) outcome: SaveSessionOutcome,
-    pub(crate) error: Option<String>,
-    pub(crate) global_lifted: bool,
-}
-
-pub(crate) fn run_autosave_batch(jobs: Vec<AutosaveJob>) -> Vec<AutosaveJobResult> {
-    let mut results = Vec::with_capacity(jobs.len());
-    for job in jobs {
-        let (outcome, error, global_lifted) = match job.kind {
-            AutosaveJobKind::CachedWorkspace => {
-                match save_workspace_session_guarded(&job.session, false) {
-                    Ok(()) => (SaveSessionOutcome::Saved, None, false),
-                    Err(err) => (SaveSessionOutcome::Failed, Some(err.to_string()), false),
-                }
-            }
-            AutosaveJobKind::ActiveWorkspace { global_protected } => {
-                match save_session_with_policy(&job.session, false, global_protected) {
-                    Ok(()) if !global_protected => (SaveSessionOutcome::Saved, None, false),
-                    Ok(()) => match try_recover_global_session(&job.session) {
-                        Ok(true) => (SaveSessionOutcome::Saved, None, true),
-                        Ok(false) => (SaveSessionOutcome::SavedLocalGlobalPending, None, false),
-                        Err(err) => (
-                            SaveSessionOutcome::SavedLocalGlobalPending,
-                            Some(err.to_string()),
-                            false,
-                        ),
-                    },
-                    Err(err) => (SaveSessionOutcome::Failed, Some(err.to_string()), false),
-                }
-            }
-            AutosaveJobKind::GlobalOnly => match try_recover_global_session(&job.session) {
-                Ok(true) => (SaveSessionOutcome::Saved, None, true),
-                Ok(false) => (SaveSessionOutcome::SavedLocalGlobalPending, None, false),
-                Err(err) => (
-                    SaveSessionOutcome::SavedLocalGlobalPending,
-                    Some(err.to_string()),
-                    false,
-                ),
-            },
-        };
-        results.push(AutosaveJobResult {
-            slug: job.slug,
-            workspace_name: job.workspace_name,
-            seq: job.seq,
-            kind: job.kind,
-            outcome,
-            error,
-            global_lifted,
-        });
-    }
-    results
-}
+use crate::session_retry::{
+    SaveSessionOutcome, active_retry_notice, aggregate_notices, cached_exhausted_notice,
+    global_retry_notice, manual_retry_notice,
+};
+use crate::session_writer::{AutosaveJob, AutosaveJobKind, AutosaveJobResult};
 
 impl CtTerminalApp {
+    pub(crate) fn flush_cached_sessions_now(&mut self, now: Instant, cx: &App) -> bool {
+        let mut all_ok = true;
+        let mut notices: Vec<String> = Vec::new();
+        for w in self.cached_workspaces.values_mut() {
+            let slug = workspace_session_slug(&w.profile_name, &w.workspace_root);
+            if self.session_recovery_workspaces.contains(&slug) {
+                continue;
+            }
+            let seq = w.session_dirty.load(Ordering::Relaxed);
+            if !w.session_save_retry.should_attempt(seq, now) {
+                continue;
+            }
+            let job = AutosaveJob {
+                ws_gen: self.session_writer.stamp_workspace(&slug),
+                slug,
+                workspace_name: w.profile_name.clone(),
+                seq,
+                global_gen: 0,
+                session: build_cached_session_state(w, cx),
+                kind: AutosaveJobKind::CachedWorkspace,
+            };
+            let res = self.session_writer.execute_job(job);
+            if res.outcome == SaveSessionOutcome::Saved {
+                w.session_save_retry.record_success(seq);
+            } else {
+                self.global_session_protected = true;
+                let err = res.error.unwrap_or_else(|| "write failed".into());
+                if w.session_save_retry.record_failure(seq, now).is_none() {
+                    notices.push(cached_exhausted_notice(&w.profile_name, &err));
+                }
+                tracing::warn!(workspace = %w.profile_name, error = %err, "cached save failed");
+                all_ok = false;
+            }
+        }
+        if let Some(combined) = aggregate_notices(&notices) {
+            self.transient_notice = Some((combined, now + Duration::from_secs(8)));
+        }
+        all_ok
+    }
+
     pub(crate) fn retry_save_session_now(&mut self, cx: &App) {
         self.session_save_retry.reset_for_manual_retry();
         self.global_session_retry.reset_for_manual_retry();
@@ -124,12 +92,14 @@ impl CtTerminalApp {
                 continue;
             }
             w.session_save_retry.in_flight = true;
-            let session = build_cached_session_state(w, cx);
+            let ws_gen = self.session_writer.stamp_workspace(&slug);
             jobs.push(AutosaveJob {
                 slug,
                 workspace_name: w.profile_name.clone(),
                 seq,
-                session,
+                ws_gen,
+                global_gen: 0,
+                session: build_cached_session_state(w, cx),
                 kind: AutosaveJobKind::CachedWorkspace,
             });
         }
@@ -158,10 +128,14 @@ impl CtTerminalApp {
                     if self.global_session_protected {
                         self.global_session_retry.in_flight = true;
                     }
+                    let ws_gen = self.session_writer.stamp_workspace(&active_slug);
+                    let global_gen = self.session_writer.stamp_global();
                     jobs.push(AutosaveJob {
                         slug: active_slug,
                         workspace_name: self.profile_name.clone(),
                         seq,
+                        ws_gen,
+                        global_gen,
                         session,
                         kind: AutosaveJobKind::ActiveWorkspace {
                             global_protected: self.global_session_protected,
@@ -169,10 +143,13 @@ impl CtTerminalApp {
                     });
                 } else {
                     self.global_session_retry.in_flight = true;
+                    let global_gen = self.session_writer.stamp_global();
                     jobs.push(AutosaveJob {
                         slug: active_slug,
                         workspace_name: self.profile_name.clone(),
                         seq,
+                        ws_gen: 0,
+                        global_gen,
                         session,
                         kind: AutosaveJobKind::GlobalOnly,
                     });
@@ -185,26 +162,29 @@ impl CtTerminalApp {
     pub(crate) fn apply_autosave_results(&mut self, results: Vec<AutosaveJobResult>) -> bool {
         let now = Instant::now();
         let active_slug = workspace_session_slug(&self.profile_name, &self.workspace_root);
-        let mut notify = false;
+        let mut notices: Vec<String> = Vec::new();
 
         for res in results {
             match res.kind {
                 AutosaveJobKind::GlobalOnly => {
                     self.global_session_retry.in_flight = false;
+                    if res.stale {
+                        continue;
+                    }
                     if res.global_lifted {
                         self.global_session_protected = false;
                         self.global_session_retry.record_success(0);
-                    } else if let Some(err) = res.error {
-                        let wait = self.global_session_retry.record_failure(0, now);
-                        let msg = crate::session_retry::global_retry_notice(
-                            &res.workspace_name,
-                            wait,
-                            &err,
-                        );
-                        self.transient_notice = Some((msg, now + Duration::from_secs(6)));
-                        notify = true;
                     } else {
-                        self.global_session_retry.record_failure(0, now);
+                        let wait = self.global_session_retry.record_failure(0, now);
+                        if let Some(err) = res.error {
+                            notices.push(global_retry_notice(&res.workspace_name, wait, &err));
+                        } else if wait.is_none() {
+                            notices.push(global_retry_notice(
+                                &res.workspace_name,
+                                None,
+                                "previous workspace session is still protected",
+                            ));
+                        }
                     }
                 }
                 AutosaveJobKind::ActiveWorkspace { global_protected } => {
@@ -220,6 +200,9 @@ impl CtTerminalApp {
                     };
                     if let Some(t) = tracker {
                         t.in_flight = false;
+                        if res.stale {
+                            continue;
+                        }
                         match res.outcome {
                             SaveSessionOutcome::Saved => {
                                 t.record_success(res.seq);
@@ -232,23 +215,24 @@ impl CtTerminalApp {
                                 t.record_success(res.seq);
                                 let wait = self.global_session_retry.record_failure(0, now);
                                 if let Some(err) = res.error {
-                                    let msg = crate::session_retry::global_retry_notice(
+                                    notices.push(global_retry_notice(
                                         &res.workspace_name,
                                         wait,
                                         &err,
-                                    );
-                                    self.transient_notice =
-                                        Some((msg, now + Duration::from_secs(6)));
-                                    notify = true;
+                                    ));
+                                } else if wait.is_none() {
+                                    notices.push(global_retry_notice(
+                                        &res.workspace_name,
+                                        None,
+                                        "previous workspace session is still protected",
+                                    ));
                                 }
                             }
                             SaveSessionOutcome::Failed => {
                                 self.global_session_protected = true;
                                 let wait = t.record_failure(res.seq, now);
                                 let err = res.error.unwrap_or_else(|| "write failed".into());
-                                let msg = crate::session_retry::active_retry_notice(wait, &err);
-                                self.transient_notice = Some((msg, now + Duration::from_secs(6)));
-                                notify = true;
+                                notices.push(active_retry_notice(wait, &err));
                             }
                             SaveSessionOutcome::BlockedByRecovery => {}
                         }
@@ -264,6 +248,9 @@ impl CtTerminalApp {
                     };
                     if let Some(t) = tracker {
                         t.in_flight = false;
+                        if res.stale {
+                            continue;
+                        }
                         if res.outcome == SaveSessionOutcome::Saved {
                             t.record_success(res.seq);
                         } else {
@@ -271,18 +258,17 @@ impl CtTerminalApp {
                             let wait = t.record_failure(res.seq, now);
                             if wait.is_none() {
                                 let err = res.error.unwrap_or_else(|| "write failed".into());
-                                let msg = crate::session_retry::cached_exhausted_notice(
-                                    &res.workspace_name,
-                                    &err,
-                                );
-                                self.transient_notice = Some((msg, now + Duration::from_secs(8)));
-                                notify = true;
+                                notices.push(cached_exhausted_notice(&res.workspace_name, &err));
                             }
                         }
                     }
                 }
             }
         }
-        notify
+        if let Some(combined) = aggregate_notices(&notices) {
+            self.transient_notice = Some((combined, now + Duration::from_secs(8)));
+            return true;
+        }
+        false
     }
 }
