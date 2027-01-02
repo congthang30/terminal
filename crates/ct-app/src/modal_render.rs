@@ -70,7 +70,7 @@ pub fn render_active_modal(
 fn render_unsaved_quit_modal(
     write_failed: &[String],
     recovery_dirty: &[String],
-    backup_errors: &[String],
+    backup_errors: &[(String, String)],
     modal_focus: &FocusHandle,
     confirm_focused: bool,
     theme: &ThemeTokens,
@@ -91,7 +91,8 @@ fn render_unsaved_quit_modal(
         hints.push("Backup & Save (B)");
     }
     if !backup_errors.is_empty() {
-        parts.push(format!("Backup failed: {}.", backup_errors.join(" | ")));
+        let msgs: Vec<&str> = backup_errors.iter().map(|(_, m)| m.as_str()).collect();
+        parts.push(format!("Backup failed: {}.", msgs.join(" | ")));
     }
     let body = format!(
         "{} Use {}, Cancel to keep working, or Quit Without Saving.",

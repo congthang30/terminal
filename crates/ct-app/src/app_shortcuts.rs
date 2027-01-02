@@ -31,11 +31,8 @@ impl CtTerminalApp {
     pub fn request_close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let busy = self.total_busy_panes(cx);
         if busy > 0 {
-            self.open_modal(
-                crate::modal_keys::ActiveModal::CloseWindow { busy_count: busy },
-                Some(window),
-                cx,
-            );
+            let modal = crate::modal_keys::ActiveModal::CloseWindow { busy_count: busy };
+            self.open_modal(modal, Some(window), cx);
             return;
         }
         self.try_save_and_quit(window, cx);
@@ -46,16 +43,26 @@ impl CtTerminalApp {
     }
 
     pub fn try_save_and_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.try_save_and_quit_with_backup_errors(Vec::new(), window, cx);
+        let existing = match self.active_modal.as_ref() {
+            Some(crate::modal_keys::ActiveModal::UnsavedQuit { backup_errors, .. }) => {
+                backup_errors.clone()
+            }
+            _ => Vec::new(),
+        };
+        self.try_save_and_quit_with_backup_errors(existing, window, cx);
     }
 
     pub(crate) fn try_save_and_quit_with_backup_errors(
         &mut self,
-        backup_errors: Vec<String>,
+        backup_errors: Vec<(String, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let report = self.save_all_sessions_now(cx);
+        let backup_errors = crate::modal_keys::retain_unresolved_backup_errors(
+            backup_errors,
+            &report.recovery_dirty_slugs,
+        );
         if !report.is_clean() || !backup_errors.is_empty() {
             self.open_modal(
                 crate::modal_keys::ActiveModal::UnsavedQuit {
@@ -211,7 +218,8 @@ impl CtTerminalApp {
             self.active_popover != ActivePopover::None,
         ) {
             crate::modal_keys::OverlayDispatchLayer::Modal => {
-                self.handle_modal_key(ks.key.as_str(), window, cx);
+                let has_cmd_mod = ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform;
+                self.handle_modal_key(ks.key.as_str(), has_cmd_mod, window, cx);
                 return;
             }
             crate::modal_keys::OverlayDispatchLayer::CommandPalette => {

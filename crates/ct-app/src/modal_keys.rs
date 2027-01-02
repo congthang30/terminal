@@ -14,7 +14,7 @@ pub(crate) enum ActiveModal {
         write_failed: Vec<String>,
         recovery_dirty: Vec<String>,
         recovery_dirty_slugs: Vec<String>,
-        backup_errors: Vec<String>,
+        backup_errors: Vec<(String, String)>,
     },
     DiscardRecoveryUnload {
         target: crate::session_unload::PendingUnloadTarget,
@@ -65,11 +65,25 @@ pub(crate) enum UnsavedQuitShortcut {
     None,
 }
 
+pub(crate) fn retain_unresolved_backup_errors(
+    existing: Vec<(String, String)>,
+    recovery_dirty_slugs: &[String],
+) -> Vec<(String, String)> {
+    existing
+        .into_iter()
+        .filter(|(slug, _)| recovery_dirty_slugs.iter().any(|s| s == slug))
+        .collect()
+}
+
 pub(crate) fn decide_unsaved_quit_shortcut(
     key: &str,
+    has_cmd_modifier: bool,
     has_write_fail: bool,
     has_recovery_dirty: bool,
 ) -> UnsavedQuitShortcut {
+    if has_cmd_modifier {
+        return UnsavedQuitShortcut::None;
+    }
     if key.eq_ignore_ascii_case("r") && has_write_fail {
         UnsavedQuitShortcut::RetrySave
     } else if key.eq_ignore_ascii_case("b") && has_recovery_dirty {
@@ -158,6 +172,7 @@ impl CtTerminalApp {
     pub(crate) fn handle_modal_key(
         &mut self,
         key: &str,
+        has_cmd_modifier: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -176,7 +191,12 @@ impl CtTerminalApp {
         };
         cx.stop_propagation();
         if is_unsaved_quit {
-            match decide_unsaved_quit_shortcut(key, has_write_fail, has_recovery_dirty) {
+            match decide_unsaved_quit_shortcut(
+                key,
+                has_cmd_modifier,
+                has_write_fail,
+                has_recovery_dirty,
+            ) {
                 UnsavedQuitShortcut::RetrySave => {
                     self.try_save_and_quit(window, cx);
                     return true;
@@ -223,21 +243,38 @@ mod tests {
 
     #[test]
     fn unsaved_quit_shortcuts_never_rebind_retry_key_to_backup_save() {
+        use UnsavedQuitShortcut as S;
         assert_eq!(
-            decide_unsaved_quit_shortcut("r", true, true),
-            UnsavedQuitShortcut::RetrySave
+            decide_unsaved_quit_shortcut("r", false, true, true),
+            S::RetrySave
         );
         assert_eq!(
-            decide_unsaved_quit_shortcut("r", false, true),
-            UnsavedQuitShortcut::None
+            decide_unsaved_quit_shortcut("r", false, false, true),
+            S::None
         );
         assert_eq!(
-            decide_unsaved_quit_shortcut("b", false, true),
-            UnsavedQuitShortcut::BackupAndSave
+            decide_unsaved_quit_shortcut("b", false, false, true),
+            S::BackupAndSave
         );
         assert_eq!(
-            decide_unsaved_quit_shortcut("b", true, false),
-            UnsavedQuitShortcut::None
+            decide_unsaved_quit_shortcut("b", false, true, false),
+            S::None
+        );
+        // Ctrl+B / Alt+B / Ctrl+R must NEVER fire modal single-key shortcuts.
+        assert_eq!(decide_unsaved_quit_shortcut("b", true, true, true), S::None);
+        assert_eq!(decide_unsaved_quit_shortcut("r", true, true, true), S::None);
+    }
+
+    #[test]
+    fn retry_save_retains_unresolved_backup_errors_by_slug() {
+        let existing = vec![
+            ("beta-slug".into(), "Beta: permission denied".into()),
+            ("gamma-slug".into(), "Gamma: disk full".into()),
+        ];
+        let retained = retain_unresolved_backup_errors(existing, &["beta-slug".into()]);
+        assert_eq!(
+            retained,
+            vec![("beta-slug".into(), "Beta: permission denied".into())]
         );
     }
 

@@ -32,7 +32,7 @@ impl CtTerminalApp {
             }) => recovery_dirty_slugs.clone(),
             _ => Vec::new(),
         };
-        let mut backup_errors: Vec<String> = Vec::new();
+        let mut backup_errors: Vec<(String, String)> = Vec::new();
         let active_slug = workspace_session_slug(&self.profile_name, &self.workspace_root);
         let active_seq = self
             .session_dirty
@@ -66,7 +66,7 @@ impl CtTerminalApp {
                         error = %err,
                         "backup & save recovery failed"
                     );
-                    backup_errors.push(format!("{}: {err}", self.profile_name));
+                    backup_errors.push((active_slug, format!("{}: {err}", self.profile_name)));
                 }
             }
         }
@@ -100,13 +100,14 @@ impl CtTerminalApp {
                         error = %err,
                         "backup & save cached recovery failed"
                     );
-                    backup_errors.push(format!("{ws_name}: {err}"));
+                    backup_errors.push((key, format!("{ws_name}: {err}")));
                 }
             }
         }
         if !backup_errors.is_empty() {
+            let summary: Vec<&str> = backup_errors.iter().map(|(_, m)| m.as_str()).collect();
             self.transient_notice = Some((
-                format!("Backup & Save failed — {}", backup_errors.join(" | ")),
+                format!("Backup & Save failed — {}", summary.join(" | ")),
                 Instant::now() + Duration::from_secs(8),
             ));
         }
