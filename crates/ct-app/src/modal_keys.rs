@@ -1,11 +1,8 @@
 use ct_core::config_types::AppConfig;
-use gpui::{Context, FocusHandle, Focusable, MouseButton, Window, div, prelude::*};
+use gpui::{Context, FocusHandle, Focusable, Window};
 
 use crate::app::CtTerminalApp;
 use crate::nav::ActivePopover;
-use crate::theme::{
-    FONT_SIZE_STATUS, RADIUS_CONTROL, SPACE_LG, SPACE_SM, ThemeTokens, ui_px as px,
-};
 use crate::workspace_picker::PendingConfigAction;
 
 #[derive(Debug, Clone)]
@@ -14,7 +11,12 @@ pub(crate) enum ActiveModal {
         busy_count: usize,
     },
     UnsavedQuit {
-        failed_workspaces: Vec<String>,
+        write_failed: Vec<String>,
+        recovery_dirty: Vec<String>,
+    },
+    DiscardRecoveryUnload {
+        target: crate::session_unload::PendingUnloadTarget,
+        workspaces: Vec<String>,
     },
     ConfigOverwrite {
         config: Box<AppConfig>,
@@ -140,9 +142,23 @@ impl CtTerminalApp {
             return false;
         };
         let is_overwrite = matches!(modal, ActiveModal::ConfigOverwrite { .. });
-        let is_unsaved_quit = matches!(modal, ActiveModal::UnsavedQuit { .. });
+        let is_discard_unload = matches!(modal, ActiveModal::DiscardRecoveryUnload { .. });
+        let (is_unsaved_quit, has_write_fail, has_recovery_dirty) = match modal {
+            ActiveModal::UnsavedQuit {
+                write_failed,
+                recovery_dirty,
+            } => (true, !write_failed.is_empty(), !recovery_dirty.is_empty()),
+            _ => (false, false, false),
+        };
         cx.stop_propagation();
-        if is_unsaved_quit && key.eq_ignore_ascii_case("r") {
+        if is_unsaved_quit
+            && has_recovery_dirty
+            && (key.eq_ignore_ascii_case("b") || (!has_write_fail && key.eq_ignore_ascii_case("r")))
+        {
+            self.backup_and_save_recovery_and_quit(window, cx);
+            return true;
+        }
+        if is_unsaved_quit && has_write_fail && key.eq_ignore_ascii_case("r") {
             self.try_save_and_quit(window, cx);
             return true;
         }
@@ -154,101 +170,15 @@ impl CtTerminalApp {
             ModalKeyOutcome::Cancel if is_overwrite => self.cancel_config_overwrite(window, cx),
             ModalKeyOutcome::Confirm if is_overwrite => self.confirm_config_overwrite(window, cx),
             ModalKeyOutcome::Cancel => self.close_modal_and_restore_focus(window, cx),
+            ModalKeyOutcome::Confirm if is_discard_unload => {
+                self.confirm_discard_recovery_unload(window, cx);
+            }
             ModalKeyOutcome::Confirm if is_unsaved_quit => self.quit_without_saving(window, cx),
             ModalKeyOutcome::Confirm => self.force_quit(window, cx),
             ModalKeyOutcome::Ignore => {}
         }
         true
     }
-}
-
-pub fn render_active_modal(
-    app: &CtTerminalApp,
-    cx: &mut Context<CtTerminalApp>,
-) -> Option<gpui::AnyElement> {
-    match app.active_modal.as_ref()? {
-        ActiveModal::CloseWindow { busy_count } => Some(
-            crate::chrome::render_app_close_modal(
-                *busy_count,
-                &app.modal_focus,
-                app.modal_confirm_focused,
-                &app.theme,
-                cx,
-            )
-            .into_any_element(),
-        ),
-        ActiveModal::UnsavedQuit { failed_workspaces } => Some(
-            render_unsaved_quit_modal(
-                failed_workspaces,
-                &app.modal_focus,
-                app.modal_confirm_focused,
-                &app.theme,
-                cx,
-            )
-            .into_any_element(),
-        ),
-        ActiveModal::ConfigOverwrite { .. } => {
-            let err = app
-                .config_recovery_error
-                .as_deref()
-                .unwrap_or("invalid config");
-            Some(
-                crate::chrome::render_config_overwrite_modal(
-                    err,
-                    &app.modal_focus,
-                    app.modal_confirm_focused,
-                    &app.theme,
-                    cx,
-                )
-                .into_any_element(),
-            )
-        }
-    }
-}
-
-fn render_unsaved_quit_modal(
-    failed_workspaces: &[String],
-    modal_focus: &FocusHandle,
-    confirm_focused: bool,
-    theme: &ThemeTokens,
-    cx: &mut Context<CtTerminalApp>,
-) -> impl IntoElement {
-    let names = failed_workspaces.join(", ");
-    let body = format!(
-        "Could not save session for: {names}. Press R or click Retry Save to try again, Cancel to keep working, or Quit Without Saving."
-    );
-    let (cancel_ref, retry_ref, confirm_ref) = (cx.entity(), cx.entity(), cx.entity());
-    let retry_btn = div()
-        .id("unsaved-quit-retry")
-        .px(px(SPACE_LG))
-        .py(px(SPACE_SM))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border_focus_ring)
-        .text_color(theme.text_primary)
-        .text_size(px(FONT_SIZE_STATUS))
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            retry_ref.update(cx, |app, cx| app.try_save_and_quit(window, cx));
-        })
-        .child("Retry Save");
-    crate::chrome::render_confirm_dialog(
-        "unsaved-quit",
-        "Session save failed before quitting",
-        body,
-        "Quit Without Saving",
-        Some(retry_btn.into_any_element()),
-        modal_focus,
-        confirm_focused,
-        theme,
-        move |window, cx| {
-            cancel_ref.update(cx, |app, cx| app.close_modal_and_restore_focus(window, cx));
-        },
-        move |window, cx| {
-            confirm_ref.update(cx, |app, cx| app.quit_without_saving(window, cx));
-        },
-    )
 }
 
 #[cfg(test)]

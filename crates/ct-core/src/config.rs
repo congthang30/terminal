@@ -21,7 +21,8 @@ pub(crate) use session::{load_or_create_session_in, save_session_in, workspace_s
 pub(crate) use session::{
     load_or_create_session_with_state_in, load_workspace_session_in,
     read_existing_workspace_session_in, save_session_with_policy_in,
-    save_workspace_session_guarded_in, try_recover_global_session_in,
+    save_workspace_session_guarded_in, save_workspace_session_with_backup_in,
+    try_recover_global_session_in,
 };
 
 const CONFIG_DIR_NAME: &str = "ct-terminal";
@@ -68,11 +69,7 @@ pub(crate) fn save_config_guarded_in(
     let backup_path = if in_recovery && path.exists() {
         let bak = unique_backup_path(dir, CONFIG_FILE_NAME);
         fs::copy(&path, &bak).map_err(|err| {
-            AppError::Config(format!(
-                "failed to back up {} to {}: {err}",
-                path.display(),
-                bak.display()
-            ))
+            AppError::Config(format!("failed to back up {}: {err}", path.display()))
         })?;
         Some(bak)
     } else {
@@ -83,30 +80,26 @@ pub(crate) fn save_config_guarded_in(
 }
 
 pub fn load_or_create_session(config: &AppConfig) -> Result<SessionState, AppError> {
-    let dir = resolve_config_dir()?;
-    load_or_create_session_with_state_in(&dir, config).map(|o| o.session)
+    load_or_create_session_with_state(config).map(|o| o.session)
 }
 
 pub fn load_or_create_session_with_state(
     config: &AppConfig,
 ) -> Result<SessionLoadOutcome, AppError> {
-    let dir = resolve_config_dir()?;
-    load_or_create_session_with_state_in(&dir, config)
+    load_or_create_session_with_state_in(&resolve_config_dir()?, config)
 }
 
 pub fn read_existing_workspace_session(
     workspace: &WorkspaceProfileConfig,
 ) -> Result<Option<SessionState>, AppError> {
-    let dir = resolve_config_dir()?;
-    read_existing_workspace_session_in(&dir, workspace)
+    read_existing_workspace_session_in(&resolve_config_dir()?, workspace)
 }
 
 pub fn load_workspace_session(
     config: &AppConfig,
     workspace: &WorkspaceProfileConfig,
 ) -> Result<SessionState, AppError> {
-    let dir = resolve_config_dir()?;
-    load_workspace_session_in(&dir, config, workspace)
+    load_workspace_session_in(&resolve_config_dir()?, config, workspace)
 }
 
 pub fn save_session(session: &SessionState) -> Result<(), AppError> {
@@ -118,25 +111,33 @@ pub fn save_session_with_policy(
     ws_in_recovery: bool,
     global_protected: bool,
 ) -> Result<(), AppError> {
-    let dir = resolve_config_dir()?;
-    save_session_with_policy_in(&dir, session, ws_in_recovery, global_protected)
+    save_session_with_policy_in(
+        &resolve_config_dir()?,
+        session,
+        ws_in_recovery,
+        global_protected,
+    )
 }
 
 pub fn try_recover_global_session(session: &SessionState) -> Result<bool, AppError> {
-    let dir = resolve_config_dir()?;
-    try_recover_global_session_in(&dir, session)
+    try_recover_global_session_in(&resolve_config_dir()?, session)
 }
 
 pub fn save_workspace_session_only(session: &SessionState) -> Result<(), AppError> {
     save_workspace_session_guarded(session, false)
 }
 
+pub fn save_workspace_session_with_backup(
+    session: &SessionState,
+) -> Result<Option<PathBuf>, AppError> {
+    save_workspace_session_with_backup_in(&resolve_config_dir()?, session)
+}
+
 pub fn save_workspace_session_guarded(
     session: &SessionState,
     in_recovery: bool,
 ) -> Result<(), AppError> {
-    let dir = resolve_config_dir()?;
-    save_workspace_session_guarded_in(&dir, session, in_recovery)
+    save_workspace_session_guarded_in(&resolve_config_dir()?, session, in_recovery)
 }
 
 pub fn resolve_avatar_path(raw: Option<&str>) -> Option<PathBuf> {

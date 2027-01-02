@@ -161,3 +161,32 @@ fn missing_workspace_file_is_not_created_by_readonly_recovery_probe() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn save_workspace_session_with_backup_preserves_original_and_writes_live_session() {
+    let dir = unique_temp_dir("backup-and-save-recovery");
+    let ws_b = ws_cfg("Beta", "/tmp/beta");
+    let cfg = AppConfig {
+        profile_name: ws_b.name.clone(),
+        workspace_root: ws_b.root_path.clone(),
+        workspaces: vec![ws_b.clone()],
+        ..AppConfig::default()
+    };
+    let path_b = workspace_session_path(&dir, &ws_b.name, &ws_b.root_path);
+    fs::create_dir_all(path_b.parent().unwrap()).unwrap();
+    let corrupt = "broken beta = [";
+    fs::write(&path_b, corrupt).unwrap();
+
+    let mut live = SessionState::for_workspace(&cfg, &ws_b);
+    live.font_size = Some(23);
+    live.panes.push(make_pane("pane-live", &ws_b.root_path));
+    let bak = save_workspace_session_with_backup_in(&dir, &live)
+        .unwrap()
+        .expect("expected timestamped backup of corrupt workspace session");
+    assert_eq!(fs::read_to_string(&bak).unwrap(), corrupt);
+
+    let reloaded = load_workspace_session_in(&dir, &cfg, &ws_b).unwrap();
+    assert_eq!(reloaded.font_size, Some(23));
+    assert_eq!(reloaded.panes[0].id, "pane-live");
+    fs::remove_dir_all(&dir).unwrap();
+}

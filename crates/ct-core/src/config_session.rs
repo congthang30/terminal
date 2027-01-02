@@ -54,16 +54,13 @@ fn recover_from_valid_global(
     let ws_path = workspace_session_path(dir, &legacy.active_workspace, &legacy.workspace_root);
     if !ws_path.exists() {
         if let Err(err) = write_toml_atomic(&ws_path, &legacy) {
-            tracing::warn!(
-                error = %err,
-                "failed to migrate legacy session to per-workspace file; protecting session.toml"
-            );
+            tracing::warn!(error = %err, "failed to migrate legacy session; protecting global");
             return Ok(SessionLoadOutcome {
                 session: legacy,
                 global_session_protected: true,
                 recovery_workspaces: Vec::new(),
                 warning: Some(format!(
-                    "Could not create workspace session file ({err}); session.toml write-protected."
+                    "Workspace session create failed ({err}); session.toml protected."
                 )),
             });
         }
@@ -71,31 +68,22 @@ fn recover_from_valid_global(
     }
     match read_workspace_session_file(&ws_path, &legacy.active_workspace, &legacy.workspace_root) {
         Ok(ws) => Ok(healthy_outcome(ws)),
-        Err(ws_err) => {
-            let ws_name = ws_path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| format!("{slug}.toml"));
-            let bak = unique_backup_path(ws_path.parent().unwrap_or(dir), &ws_name);
-            match fs::copy(&ws_path, &bak) {
-                Ok(_) if write_toml_atomic(&ws_path, &legacy).is_ok() => Ok(SessionLoadOutcome {
-                    session: legacy,
-                    global_session_protected: false,
-                    recovery_workspaces: Vec::new(),
-                    warning: Some(format!(
-                        "Recovered corrupted workspace session from session.toml ({ws_err})."
-                    )),
-                }),
-                _ => Ok(SessionLoadOutcome {
-                    session: legacy,
-                    global_session_protected: true,
-                    recovery_workspaces: vec![slug],
-                    warning: Some(format!(
-                        "Workspace session corrupted ({ws_err}); using session.toml in RAM with writes protected."
-                    )),
-                }),
-            }
-        }
+        Err(ws_err) => match backup_file_if_exists(&ws_path, dir) {
+            Ok(_) if write_toml_atomic(&ws_path, &legacy).is_ok() => Ok(SessionLoadOutcome {
+                session: legacy,
+                global_session_protected: false,
+                recovery_workspaces: Vec::new(),
+                warning: Some(format!("Recovered corrupted workspace session ({ws_err}).")),
+            }),
+            _ => Ok(SessionLoadOutcome {
+                session: legacy,
+                global_session_protected: true,
+                recovery_workspaces: vec![slug],
+                warning: Some(format!(
+                    "Workspace session corrupted ({ws_err}); writes protected."
+                )),
+            }),
+        },
     }
 }
 
@@ -118,33 +106,22 @@ fn recover_from_corrupt_global(
     match fs::copy(legacy_path, &bak) {
         Ok(_) => {
             if let Err(err) = write_toml_atomic(legacy_path, &existing) {
-                tracing::warn!(
-                    error = %err,
-                    "recovered workspace session but failed to refresh session.toml"
-                );
+                tracing::warn!(error = %err, "recovered workspace but failed to refresh session.toml");
             }
             Ok(SessionLoadOutcome {
                 session: existing,
                 global_session_protected: false,
                 recovery_workspaces: Vec::new(),
-                warning: Some(
-                    "Recovered workspace session after backing up corrupt session.toml.".into(),
-                ),
+                warning: Some("Recovered workspace after backing up corrupt session.toml.".into()),
             })
         }
         Err(err) => {
-            tracing::warn!(
-                error = %err,
-                "failed to back up corrupt session.toml; protecting global session from overwrite"
-            );
+            tracing::warn!(error = %err, "failed to back up corrupt session.toml; protecting global");
             Ok(SessionLoadOutcome {
                 session: existing,
                 global_session_protected: true,
                 recovery_workspaces: Vec::new(),
-                warning: Some(
-                    "Corrupt session.toml could not be backed up; global session writes paused."
-                        .into(),
-                ),
+                warning: Some("Corrupt session.toml backup failed; global writes paused.".into()),
             })
         }
     }
@@ -244,14 +221,38 @@ pub(crate) fn try_recover_global_session_in(
             Ok(true)
         }
         Err(_) => {
-            let bak = unique_backup_path(dir, SESSION_FILE_NAME);
-            if fs::copy(&legacy_path, &bak).is_err() {
+            if backup_file_if_exists(&legacy_path, dir).is_err() {
                 return Ok(false);
             }
             write_toml_atomic(&legacy_path, session)?;
             Ok(true)
         }
     }
+}
+
+fn backup_file_if_exists(path: &Path, fallback_dir: &Path) -> Result<Option<PathBuf>, AppError> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| SESSION_FILE_NAME.to_string());
+    let bak = unique_backup_path(path.parent().unwrap_or(fallback_dir), &name);
+    fs::copy(path, &bak)
+        .map_err(|err| AppError::Config(format!("failed to back up {}: {err}", path.display())))?;
+    Ok(Some(bak))
+}
+
+pub(crate) fn save_workspace_session_with_backup_in(
+    dir: &Path,
+    session: &SessionState,
+) -> Result<Option<PathBuf>, AppError> {
+    validate_session(session)?;
+    let ws_path = workspace_session_path(dir, &session.active_workspace, &session.workspace_root);
+    let backup = backup_file_if_exists(&ws_path, dir)?;
+    write_toml_atomic(&ws_path, session)?;
+    Ok(backup)
 }
 
 pub(crate) fn save_workspace_session_guarded_in(
@@ -271,23 +272,22 @@ fn read_workspace_session_file(
     expected_name: &str,
     expected_root: &str,
 ) -> Result<SessionState, AppError> {
-    let session = read_session_file(path)?;
-    let expected_slug = workspace_session_slug(expected_name, expected_root);
-    let actual_slug = workspace_session_slug(&session.active_workspace, &session.workspace_root);
-    if session.active_workspace != expected_name
-        || session.workspace_root != expected_root
-        || actual_slug != expected_slug
+    let s = read_session_file(path)?;
+    if s.active_workspace != expected_name
+        || s.workspace_root != expected_root
+        || workspace_session_slug(&s.active_workspace, &s.workspace_root)
+            != workspace_session_slug(expected_name, expected_root)
     {
         return Err(AppError::Validation(format!(
-            "session file {} belongs to '{}' ({}), expected '{}' ({})",
+            "session {} belongs to '{}' ({}), expected '{}' ({})",
             path.display(),
-            session.active_workspace,
-            session.workspace_root,
+            s.active_workspace,
+            s.workspace_root,
             expected_name,
-            expected_root,
+            expected_root
         )));
     }
-    Ok(session)
+    Ok(s)
 }
 
 fn read_session_file(path: &Path) -> Result<SessionState, AppError> {

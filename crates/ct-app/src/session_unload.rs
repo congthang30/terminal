@@ -1,17 +1,32 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use ct_core::config::workspace_session_slug;
 use ct_core::config_types::WorkspaceProfileConfig;
-use gpui::Context;
+use gpui::{Context, Window};
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct QuitSaveReport {
+    pub(crate) write_failed: Vec<String>,
+    pub(crate) recovery_dirty: Vec<String>,
+}
+
+impl QuitSaveReport {
+    pub(crate) fn is_clean(&self) -> bool {
+        self.write_failed.is_empty() && self.recovery_dirty.is_empty()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum PendingUnloadTarget {
+    Single(WorkspaceProfileConfig),
+    AllCached,
+}
 
 use crate::app::CtTerminalApp;
 use crate::app_context::managed_pane_key;
 use crate::app_workspaces::WorkspaceRuntime;
-use crate::session_retry::{
-    SaveSessionOutcome, cached_exhausted_notice, global_retry_notice, manual_retry_notice,
-};
+use crate::session_retry::SaveSessionOutcome;
 use crate::session_writer::{
     AutosaveJob, AutosaveJobKind, AutosaveJobResult, PendingUnloadSession,
 };
@@ -76,7 +91,40 @@ where
 }
 
 impl CtTerminalApp {
+    pub(crate) fn is_cached_dirty_recovery(&self, key: &str, ws: &WorkspaceRuntime) -> bool {
+        self.session_recovery_workspaces.contains(key)
+            && dirty_recovery_workspace_label(
+                &ws.profile_name,
+                ws.session_dirty.load(Ordering::Relaxed),
+                ws.session_save_retry.saved_seq,
+            )
+            .is_some()
+    }
+
     pub fn unload_workspace(&mut self, workspace: &WorkspaceProfileConfig, cx: &mut Context<Self>) {
+        let key = workspace_session_slug(&workspace.name, &workspace.root_path);
+        if let Some(ws) = self.cached_workspaces.get(&key)
+            && self.is_cached_dirty_recovery(&key, ws)
+        {
+            let name = ws.profile_name.clone();
+            self.open_modal(
+                crate::modal_keys::ActiveModal::DiscardRecoveryUnload {
+                    target: PendingUnloadTarget::Single(workspace.clone()),
+                    workspaces: vec![name],
+                },
+                None,
+                cx,
+            );
+            return;
+        }
+        self.unload_workspace_confirmed(workspace, cx);
+    }
+
+    pub(crate) fn unload_workspace_confirmed(
+        &mut self,
+        workspace: &WorkspaceProfileConfig,
+        cx: &mut Context<Self>,
+    ) {
         let key = workspace_session_slug(&workspace.name, &workspace.root_path);
         let Some(ws) = self.cached_workspaces.remove(&key) else {
             return;
@@ -103,6 +151,27 @@ impl CtTerminalApp {
         if self.cached_workspaces.is_empty() {
             return;
         }
+        let dirty_recovery: Vec<String> = self
+            .cached_workspaces
+            .iter()
+            .filter(|(k, ws)| self.is_cached_dirty_recovery(k, ws))
+            .map(|(_, ws)| ws.profile_name.clone())
+            .collect();
+        if !dirty_recovery.is_empty() {
+            self.open_modal(
+                crate::modal_keys::ActiveModal::DiscardRecoveryUnload {
+                    target: PendingUnloadTarget::AllCached,
+                    workspaces: dirty_recovery,
+                },
+                None,
+                cx,
+            );
+            return;
+        }
+        self.unload_all_cached_confirmed(cx);
+    }
+
+    pub(crate) fn unload_all_cached_confirmed(&mut self, cx: &mut Context<Self>) {
         let drained: Vec<(String, WorkspaceRuntime)> = self.cached_workspaces.drain().collect();
         let mut jobs = Vec::new();
         for (key, ws) in drained {
@@ -122,6 +191,27 @@ impl CtTerminalApp {
             ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
         }
         self.dispatch_session_jobs(jobs, None, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn confirm_discard_recovery_unload(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = match self.active_modal.take() {
+            Some(crate::modal_keys::ActiveModal::DiscardRecoveryUnload { target, .. }) => target,
+            other => {
+                self.active_modal = other;
+                return;
+            }
+        };
+        self.modal_confirm_focused = false;
+        match target {
+            PendingUnloadTarget::Single(ws) => self.unload_workspace_confirmed(&ws, cx),
+            PendingUnloadTarget::AllCached => self.unload_all_cached_confirmed(cx),
+        }
+        self.restore_focus_after_modal(window, cx);
         cx.notify();
     }
 
@@ -193,102 +283,6 @@ impl CtTerminalApp {
             session,
             kind: AutosaveJobKind::CachedWorkspace,
         })
-    }
-
-    pub(crate) fn apply_pending_unload_result(
-        &mut self,
-        res: &AutosaveJobResult,
-        ws_stale: bool,
-        now: Instant,
-        notices: &mut Vec<String>,
-    ) -> bool {
-        let Some(p) = self.pending_unloads.get_mut(&res.slug) else {
-            return false;
-        };
-        p.retry.clear_in_flight(res.ws_gen);
-        if !ws_stale {
-            if res.outcome == SaveSessionOutcome::Saved {
-                self.pending_unloads.remove(&res.slug);
-            } else {
-                self.global_session_protected = true;
-                let wait = p.retry.record_failure(res.seq, now);
-                let err = res.error.as_deref().unwrap_or("write failed");
-                notices.push(match wait {
-                    Some(d) => format!(
-                        "Unload save failed for '{}' (retrying in {}s): {err}",
-                        res.workspace_name,
-                        d.as_secs()
-                    ),
-                    None => cached_exhausted_notice(&res.workspace_name, err),
-                });
-            }
-        }
-        true
-    }
-
-    pub(crate) fn apply_global_result(
-        &mut self,
-        res: &AutosaveJobResult,
-        now: Instant,
-        notices: &mut Vec<String>,
-    ) {
-        if res.outcome == SaveSessionOutcome::Saved {
-            self.global_session_retry.record_success(0);
-            if res.global_lifted {
-                self.global_session_protected = false;
-            }
-        } else {
-            let wait = self.global_session_retry.record_failure(0, now);
-            if let Some(err) = res.error.as_deref() {
-                notices.push(global_retry_notice(&res.workspace_name, wait, err));
-            } else if wait.is_none() {
-                notices.push(global_retry_notice(
-                    &res.workspace_name,
-                    None,
-                    "previous workspace session is still protected",
-                ));
-            }
-        }
-    }
-
-    pub(crate) fn apply_manual_retry_feedback(
-        &mut self,
-        ws_name: &str,
-        results: &[AutosaveJobResult],
-    ) -> bool {
-        let Some(active) = results
-            .iter()
-            .find(|r| matches!(r.kind, AutosaveJobKind::ActiveWorkspace { .. }))
-        else {
-            return false;
-        };
-        if self.session_writer.is_manual_result_stale(active) {
-            return false;
-        }
-        let cached_failed = results.iter().any(|r| {
-            r.kind == AutosaveJobKind::CachedWorkspace
-                && !self.session_writer.is_manual_result_stale(r)
-                && r.outcome == SaveSessionOutcome::Failed
-        });
-        let effective = if active.outcome == SaveSessionOutcome::Saved && cached_failed {
-            SaveSessionOutcome::Failed
-        } else {
-            active.outcome
-        };
-        let now = Instant::now();
-        if let Some(msg) = manual_retry_notice(effective, ws_name) {
-            self.transient_notice = Some((msg, now + Duration::from_secs(5)));
-            true
-        } else if active.outcome == SaveSessionOutcome::Saved && cached_failed {
-            self.transient_notice = Some((
-                "Saved active workspace, but a cached workspace still failed to save (retrying)."
-                    .to_string(),
-                now + Duration::from_secs(6),
-            ));
-            true
-        } else {
-            false
-        }
     }
 }
 

@@ -269,7 +269,7 @@ impl Render for CtTerminalApp {
                 el.child(render_command_palette(self, can_toggle_rail, cx))
             })
             .when_some(
-                crate::modal_keys::render_active_modal(self, cx),
+                crate::modal_render::render_active_modal(self, cx),
                 |el, modal| el.child(modal),
             )
     }

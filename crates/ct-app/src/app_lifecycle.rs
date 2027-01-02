@@ -51,14 +51,20 @@ impl CtTerminalApp {
             .sum()
     }
 
-    pub(crate) fn save_all_sessions_now(&mut self, cx: &App) -> Vec<String> {
+    pub(crate) fn save_all_sessions_now(
+        &mut self,
+        cx: &App,
+    ) -> crate::session_unload::QuitSaveReport {
         let writer = std::sync::Arc::clone(&self.session_writer);
-        let mut failed = crate::session_unload::flush_pending_unloads_with(
-            &mut self.pending_unloads,
-            &self.session_recovery_workspaces,
-            &writer,
-            |job| writer.execute_job(job),
-        );
+        let mut report = crate::session_unload::QuitSaveReport {
+            write_failed: crate::session_unload::flush_pending_unloads_with(
+                &mut self.pending_unloads,
+                &self.session_recovery_workspaces,
+                &writer,
+                |job| writer.execute_job(job),
+            ),
+            recovery_dirty: Vec::new(),
+        };
         for w in self.cached_workspaces.values() {
             let slug = ct_core::config::workspace_session_slug(&w.profile_name, &w.workspace_root);
             let seq = w.session_dirty.load(std::sync::atomic::Ordering::Relaxed);
@@ -68,7 +74,7 @@ impl CtTerminalApp {
                     seq,
                     w.session_save_retry.saved_seq,
                 ) {
-                    failed.push(label);
+                    report.recovery_dirty.push(label);
                 }
                 continue;
             }
@@ -83,15 +89,13 @@ impl CtTerminalApp {
             };
             let res = self.session_writer.execute_job(job);
             if res.outcome != SaveSessionOutcome::Saved {
-                let err = res.error.as_deref().unwrap_or("write failed");
-                tracing::warn!(workspace = %w.profile_name, error = %err, "save cached failed");
-                failed.push(w.profile_name.clone());
+                tracing::warn!(ws = %w.profile_name, err = ?res.error, "save cached failed");
+                report.write_failed.push(w.profile_name.clone());
             }
         }
-        let active_outcome = self.save_session_now(cx);
-        match active_outcome {
+        match self.save_session_now(cx) {
             SaveSessionOutcome::Failed | SaveSessionOutcome::SavedLocalGlobalPending => {
-                failed.push(self.profile_name.clone());
+                report.write_failed.push(self.profile_name.clone());
             }
             SaveSessionOutcome::BlockedByRecovery => {
                 let seq = self
@@ -102,12 +106,12 @@ impl CtTerminalApp {
                     seq,
                     self.session_save_retry.saved_seq,
                 ) {
-                    failed.push(label);
+                    report.recovery_dirty.push(label);
                 }
             }
             SaveSessionOutcome::Saved => {}
         }
-        failed
+        report
     }
 
     pub(crate) fn save_session_now(&mut self, cx: &App) -> SaveSessionOutcome {
@@ -174,10 +178,8 @@ impl CtTerminalApp {
                 let next_wait = self.session_save_retry.record_failure(current_seq, now);
                 self.global_session_retry.record_failure(0, now);
                 let err = res.error.unwrap_or_else(|| "write failed".into());
-                self.transient_notice = Some((
-                    active_retry_notice(next_wait, &err),
-                    now + std::time::Duration::from_secs(6),
-                ));
+                let msg = active_retry_notice(next_wait, &err);
+                self.transient_notice = Some((msg, now + std::time::Duration::from_secs(6)));
                 tracing::warn!(error = %err, "failed to save session; protecting global session");
                 SaveSessionOutcome::Failed
             }

@@ -151,3 +151,17 @@ fn dirty_recovery_workspace_is_flagged_on_quit_while_clean_recovery_allows_quit(
     assert!(label.contains("Beta"));
     assert!(label.contains("recovery mode"));
 }
+
+#[test]
+fn quit_save_report_distinguishes_disk_failures_and_recovery_dirty() {
+    let clean = super::QuitSaveReport::default();
+    assert!(clean.is_clean());
+
+    let recovery_only = super::QuitSaveReport {
+        write_failed: Vec::new(),
+        recovery_dirty: vec!["Alpha (recovery mode — unsaved in-RAM changes)".into()],
+    };
+    assert!(!recovery_only.is_clean());
+    assert!(recovery_only.write_failed.is_empty());
+    assert_eq!(recovery_only.recovery_dirty.len(), 1);
+}

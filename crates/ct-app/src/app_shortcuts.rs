@@ -46,11 +46,12 @@ impl CtTerminalApp {
     }
 
     pub fn try_save_and_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let failed = self.save_all_sessions_now(cx);
-        if !failed.is_empty() {
+        let report = self.save_all_sessions_now(cx);
+        if !report.is_clean() {
             self.open_modal(
                 crate::modal_keys::ActiveModal::UnsavedQuit {
-                    failed_workspaces: failed,
+                    write_failed: report.write_failed,
+                    recovery_dirty: report.recovery_dirty,
                 },
                 Some(window),
                 cx,
