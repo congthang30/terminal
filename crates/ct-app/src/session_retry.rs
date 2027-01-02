@@ -5,6 +5,7 @@ pub(crate) const MAX_AUTO_SAVE_RETRIES: u8 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SaveSessionOutcome {
     Saved,
+    SavedLocalGlobalPending,
     BlockedByRecovery,
     Failed,
 }
@@ -15,11 +16,48 @@ pub(crate) fn manual_retry_notice(
 ) -> Option<String> {
     match outcome {
         SaveSessionOutcome::Saved => Some("Session saved.".to_string()),
+        SaveSessionOutcome::SavedLocalGlobalPending => Some(format!(
+            "Saved workspace '{workspace_name}', but global session.toml is still pending retry."
+        )),
         SaveSessionOutcome::BlockedByRecovery => Some(format!(
             "Session autosave is paused in recovery mode for '{workspace_name}'; disk file was not overwritten."
         )),
         SaveSessionOutcome::Failed => None,
     }
+}
+
+pub(crate) fn active_retry_notice(next_wait: Option<Duration>, err: &str) -> String {
+    match next_wait {
+        Some(wait) => format!(
+            "Session save failed (retrying in {}s): {err}",
+            wait.as_secs()
+        ),
+        None => format!(
+            "Session save paused after retries (Command Palette → Retry Save Session): {err}"
+        ),
+    }
+}
+
+pub(crate) fn global_retry_notice(
+    workspace_name: &str,
+    next_wait: Option<Duration>,
+    err: &str,
+) -> String {
+    match next_wait {
+        Some(wait) => format!(
+            "Saved '{workspace_name}', but global session.toml failed (retrying in {}s): {err}",
+            wait.as_secs()
+        ),
+        None => format!(
+            "Saved '{workspace_name}', but global session.toml paused after retries (Command Palette → Retry Save Session): {err}"
+        ),
+    }
+}
+
+pub(crate) fn cached_exhausted_notice(workspace_name: &str, err: &str) -> String {
+    format!(
+        "Background autosave paused for '{workspace_name}' after retries (Command Palette → Retry Save Session): {err}"
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,12 +95,13 @@ pub(crate) struct AutosaveRetryTracker {
     pub(crate) failures: u8,
     pub(crate) failed_seq: u64,
     pub(crate) pending_retry: bool,
+    pub(crate) in_flight: bool,
     pub(crate) retry_after: Option<Instant>,
 }
 
 impl AutosaveRetryTracker {
     pub(crate) fn should_attempt(&mut self, current_seq: u64, now: Instant) -> bool {
-        if current_seq == self.saved_seq && !self.pending_retry {
+        if self.in_flight || (current_seq == self.saved_seq && !self.pending_retry) {
             return false;
         }
         if self.failures > 0 && current_seq != self.failed_seq {
@@ -222,6 +261,25 @@ mod tests {
             manual_retry_notice(SaveSessionOutcome::BlockedByRecovery, "Beta").unwrap();
         assert!(recovery_msg.contains("recovery mode"));
         assert!(!recovery_msg.contains("Session saved."));
+        let global_pending =
+            manual_retry_notice(SaveSessionOutcome::SavedLocalGlobalPending, "Beta").unwrap();
+        assert!(global_pending.contains("session.toml"));
+        assert!(!global_pending.contains("Session saved."));
         assert!(manual_retry_notice(SaveSessionOutcome::Failed, "Beta").is_none());
+        let cached_msg = cached_exhausted_notice("Alpha", "disk full");
+        assert!(cached_msg.contains("Alpha"));
+        assert!(cached_msg.contains("Retry Save Session"));
+    }
+
+    #[test]
+    fn in_flight_prevents_overlapping_writes_for_same_workspace() {
+        let mut tracker = AutosaveRetryTracker::default();
+        let now = Instant::now();
+        assert!(tracker.should_attempt(1, now));
+        tracker.in_flight = true;
+        assert!(!tracker.should_attempt(1, now));
+        assert!(!tracker.should_attempt(2, now));
+        tracker.in_flight = false;
+        assert!(tracker.should_attempt(2, now));
     }
 }

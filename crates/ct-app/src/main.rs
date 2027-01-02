@@ -18,6 +18,7 @@ mod modal_keys;
 mod nav;
 mod pane_tile;
 mod popovers;
+mod session_autosave;
 mod session_retry;
 mod sidebar_rail;
 mod statusbar;

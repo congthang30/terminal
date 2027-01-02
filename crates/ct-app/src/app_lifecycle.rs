@@ -3,7 +3,9 @@ use gpui::{App, Context, Entity};
 
 use crate::app::CtTerminalApp;
 use crate::home_view::HomeView;
-use crate::session_retry::{SaveSessionOutcome, manual_retry_notice};
+use crate::session_retry::{
+    SaveSessionOutcome, active_retry_notice, cached_exhausted_notice, global_retry_notice,
+};
 use crate::views::{review_view::ReviewView, terminal_view::TerminalView};
 
 impl CtTerminalApp {
@@ -57,17 +59,7 @@ impl CtTerminalApp {
             if in_recovery {
                 continue;
             }
-            let s = build_session_state(
-                &w.profile_name,
-                &w.workspace_root,
-                w.font_size,
-                &w.theme_id,
-                &w.home_view,
-                &w.terminal_view,
-                &w.review_view,
-                w.shared_context.clone(),
-                cx,
-            );
+            let s = build_cached_session_state(w, cx);
             if let Err(e) = ct_core::config::save_workspace_session_guarded(&s, in_recovery) {
                 tracing::warn!(error = %e, "save cached failed");
             }
@@ -75,24 +67,7 @@ impl CtTerminalApp {
         self.save_session_now(cx);
     }
 
-    pub(crate) fn flush_session_if_dirty(&mut self, cx: &App) -> bool {
-        let now = std::time::Instant::now();
-        let mut all_ok = true;
-        let current_seq = self
-            .session_dirty
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if self.session_save_retry.should_attempt(current_seq, now)
-            && self.save_session_now(cx) == SaveSessionOutcome::Failed
-        {
-            all_ok = false;
-        }
-        if !self.flush_cached_sessions_if_dirty(now, cx) {
-            all_ok = false;
-        }
-        all_ok
-    }
-
-    fn flush_cached_sessions_if_dirty(&mut self, now: std::time::Instant, cx: &App) -> bool {
+    pub(crate) fn flush_cached_sessions_now(&mut self, now: std::time::Instant, cx: &App) -> bool {
         let mut all_ok = true;
         for w in self.cached_workspaces.values_mut() {
             let slug = ct_core::config::workspace_session_slug(&w.profile_name, &w.workspace_root);
@@ -103,22 +78,18 @@ impl CtTerminalApp {
             if !w.session_save_retry.should_attempt(seq, now) {
                 continue;
             }
-            let s = build_session_state(
-                &w.profile_name,
-                &w.workspace_root,
-                w.font_size,
-                &w.theme_id,
-                &w.home_view,
-                &w.terminal_view,
-                &w.review_view,
-                w.shared_context.clone(),
-                cx,
-            );
+            let s = build_cached_session_state(w, cx);
             match ct_core::config::save_workspace_session_guarded(&s, false) {
                 Ok(()) => w.session_save_retry.record_success(seq),
                 Err(err) => {
                     self.global_session_protected = true;
-                    w.session_save_retry.record_failure(seq, now);
+                    let wait = w.session_save_retry.record_failure(seq, now);
+                    if wait.is_none() {
+                        self.transient_notice = Some((
+                            cached_exhausted_notice(&w.profile_name, &err.to_string()),
+                            now + std::time::Duration::from_secs(8),
+                        ));
+                    }
                     tracing::warn!(
                         workspace = %w.profile_name,
                         error = %err,
@@ -129,32 +100,6 @@ impl CtTerminalApp {
             }
         }
         all_ok
-    }
-
-    pub(crate) fn retry_save_session_now(&mut self, cx: &App) {
-        self.session_save_retry.reset_for_manual_retry();
-        for w in self.cached_workspaces.values_mut() {
-            w.session_save_retry.reset_for_manual_retry();
-        }
-        let outcome = self.save_session_now(cx);
-        let cached_ok = self.flush_cached_sessions_if_dirty(std::time::Instant::now(), cx);
-        let effective = if outcome == SaveSessionOutcome::Saved && !cached_ok {
-            SaveSessionOutcome::Failed
-        } else {
-            outcome
-        };
-        if let Some(msg) = manual_retry_notice(effective, &self.profile_name) {
-            self.transient_notice = Some((
-                msg,
-                std::time::Instant::now() + std::time::Duration::from_secs(5),
-            ));
-        } else if outcome == SaveSessionOutcome::Saved && !cached_ok {
-            self.transient_notice = Some((
-                "Saved active workspace, but a cached workspace still failed to save (retrying)."
-                    .to_string(),
-                std::time::Instant::now() + std::time::Duration::from_secs(6),
-            ));
-        }
     }
 
     pub(crate) fn save_session_now(&mut self, cx: &App) -> SaveSessionOutcome {
@@ -184,27 +129,40 @@ impl CtTerminalApp {
         ) {
             Ok(()) => {
                 self.session_save_retry.record_success(current_seq);
-                if self.global_session_protected
-                    && let Ok(true) = ct_core::config::try_recover_global_session(&session)
-                {
-                    self.global_session_protected = false;
+                if !self.global_session_protected {
+                    self.global_session_retry.record_success(0);
+                    return SaveSessionOutcome::Saved;
                 }
-                SaveSessionOutcome::Saved
+                let now = std::time::Instant::now();
+                match ct_core::config::try_recover_global_session(&session) {
+                    Ok(true) => {
+                        self.global_session_protected = false;
+                        self.global_session_retry.record_success(0);
+                        SaveSessionOutcome::Saved
+                    }
+                    Ok(false) => {
+                        self.global_session_retry.record_failure(0, now);
+                        SaveSessionOutcome::SavedLocalGlobalPending
+                    }
+                    Err(err) => {
+                        let wait = self.global_session_retry.record_failure(0, now);
+                        let msg = global_retry_notice(&self.profile_name, wait, &err.to_string());
+                        self.transient_notice =
+                            Some((msg, now + std::time::Duration::from_secs(6)));
+                        tracing::warn!(error = %err, "failed to update global session.toml");
+                        SaveSessionOutcome::SavedLocalGlobalPending
+                    }
+                }
             }
             Err(err) => {
                 self.global_session_protected = true;
                 let now = std::time::Instant::now();
                 let next_wait = self.session_save_retry.record_failure(current_seq, now);
-                let msg = match next_wait {
-                    Some(wait) => format!(
-                        "Session save failed (retrying in {}s): {err}",
-                        wait.as_secs()
-                    ),
-                    None => format!(
-                        "Session save paused after retries (Command Palette → Retry Save Session): {err}"
-                    ),
-                };
-                self.transient_notice = Some((msg, now + std::time::Duration::from_secs(6)));
+                self.global_session_retry.record_failure(0, now);
+                self.transient_notice = Some((
+                    active_retry_notice(next_wait, &err.to_string()),
+                    now + std::time::Duration::from_secs(6),
+                ));
                 tracing::warn!(error = %err, "failed to save session; protecting global session");
                 SaveSessionOutcome::Failed
             }
@@ -247,19 +205,49 @@ impl CtTerminalApp {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(350))
                     .await;
-                let keep_going = this.update(cx, |app, cx| {
+                let jobs = this.update(cx, |app, cx| {
                     app.drain_pending_font_delta(cx);
-                    if !app.flush_session_if_dirty(cx) {
+                    app.collect_due_autosave_jobs(cx)
+                });
+                let Ok(jobs) = jobs else {
+                    break;
+                };
+                if jobs.is_empty() {
+                    continue;
+                }
+                let results = cx
+                    .background_executor()
+                    .spawn(async move { crate::session_autosave::run_autosave_batch(jobs) })
+                    .await;
+                let applied = this.update(cx, |app, cx| {
+                    if app.apply_autosave_results(results) {
                         cx.notify();
                     }
                 });
-                if keep_going.is_err() {
+                if applied.is_err() {
                     break;
                 }
             }
         })
         .detach();
     }
+}
+
+pub(crate) fn build_cached_session_state(
+    w: &crate::app_workspaces::WorkspaceRuntime,
+    cx: &App,
+) -> SessionState {
+    build_session_state(
+        &w.profile_name,
+        &w.workspace_root,
+        w.font_size,
+        &w.theme_id,
+        &w.home_view,
+        &w.terminal_view,
+        &w.review_view,
+        w.shared_context.clone(),
+        cx,
+    )
 }
 
 #[allow(
