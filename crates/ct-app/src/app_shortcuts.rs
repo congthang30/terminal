@@ -134,6 +134,11 @@ impl CtTerminalApp {
                 &mut self.shared_context_state,
                 incoming.shared_context,
             ),
+            session_dirty: std::mem::replace(&mut self.session_dirty, incoming.session_dirty),
+            session_save_retry: std::mem::replace(
+                &mut self.session_save_retry,
+                incoming.session_save_retry,
+            ),
         }
     }
 

@@ -13,8 +13,8 @@ use crate::app_agents::{build_review_view, build_tasks_view, dirty_callback, fon
 use crate::app_context::pane_closed_callback;
 use crate::app_context_restore::prepare_restored_panes_for_runtime;
 use crate::home_view::HomeView;
-use crate::nav::{ActivePopover, NavTabId};
-use crate::session_retry::{CachedRecoveryDecision, decide_cached_recovery};
+use crate::nav::ActivePopover;
+use crate::session_retry::{AutosaveRetryTracker, CachedRecoveryDecision, decide_cached_recovery};
 use crate::theme::{MAX_TERM_FONT_SIZE, MIN_TERM_FONT_SIZE, ThemeTokens};
 use crate::theme_presets::find_theme_preset;
 use crate::views::{
@@ -34,6 +34,8 @@ pub struct WorkspaceRuntime {
     pub tasks_view: Entity<TasksView>,
     pub review_view: Entity<ReviewView>,
     pub shared_context: Option<SavedContextState>,
+    pub session_dirty: Arc<AtomicU64>,
+    pub session_save_retry: AutosaveRetryTracker,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,11 +66,11 @@ pub(crate) fn plan_workspace_switch(
 pub(crate) fn build_workspace_runtime(
     config: &AppConfig,
     mut session: SessionState,
-    session_dirty: &Arc<AtomicU64>,
     pending_font_delta: &Arc<Mutex<i8>>,
     shared_runtime: &Arc<SharedStateRuntime>,
     cx: &mut Context<CtTerminalApp>,
 ) -> (WorkspaceRuntime, ThemeTokens) {
+    let session_dirty = Arc::new(AtomicU64::new(0));
     let spec = find_theme_preset(session.theme.as_deref().unwrap_or(&config.theme));
     let (theme_id, theme) = (spec.id.to_string(), ThemeTokens::from_preset(spec));
     let font_size = session
@@ -90,7 +92,7 @@ pub(crate) fn build_workspace_runtime(
             workspace_root.clone(),
             config.shortcuts.clone(),
             theme.clone(),
-            dirty_callback(session_dirty),
+            dirty_callback(&session_dirty),
             font_delta_callback(pending_font_delta),
             cx,
         );
@@ -104,7 +106,7 @@ pub(crate) fn build_workspace_runtime(
             workspace_root.clone(),
             config.shortcuts.clone(),
             theme.clone(),
-            dirty_callback(session_dirty),
+            dirty_callback(&session_dirty),
             font_delta_callback(pending_font_delta),
             cx,
         )
@@ -120,7 +122,7 @@ pub(crate) fn build_workspace_runtime(
         config.workspaces.clone(),
         session.review,
         theme.clone(),
-        Arc::clone(session_dirty),
+        Arc::clone(&session_dirty),
         cx,
     );
     (
@@ -136,6 +138,8 @@ pub(crate) fn build_workspace_runtime(
             tasks_view,
             review_view,
             shared_context: shared_ctx,
+            session_dirty,
+            session_save_retry: AutosaveRetryTracker::default(),
         },
         theme,
     )
@@ -187,7 +191,6 @@ impl CtTerminalApp {
                         build_workspace_runtime(
                             &self.config,
                             repaired_session,
-                            &self.session_dirty,
                             &self.pending_font_delta,
                             &self.shared_runtime,
                             cx,
@@ -242,7 +245,6 @@ impl CtTerminalApp {
                 let (fresh, _) = build_workspace_runtime(
                     &self.config,
                     target,
-                    &self.session_dirty,
                     &self.pending_font_delta,
                     &self.shared_runtime,
                     cx,
@@ -263,14 +265,7 @@ impl CtTerminalApp {
                 cx,
             );
         });
-        let focus = match self.active_tab {
-            NavTabId::Home => self.home_view.read(cx).active_focus_handle(cx),
-            NavTabId::Terminal => self.terminal_view.read(cx).active_focus_handle(cx),
-            _ => None,
-        };
-        if let Some(h) = focus {
-            h.focus(window, cx);
-        }
+        self.restore_active_tab_focus(window, cx);
         self.save_session_now(cx);
         cx.notify();
     }

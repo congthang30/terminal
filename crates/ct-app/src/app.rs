@@ -94,7 +94,6 @@ impl CtTerminalApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let session_dirty = Arc::new(AtomicU64::new(0));
         let pending_font_delta = Arc::new(Mutex::new(0i8));
         let shared_runtime = crate::app_context::make_shared_runtime();
         let SessionLoadOutcome {
@@ -104,14 +103,8 @@ impl CtTerminalApp {
             warning: session_warning,
         } = session_outcome;
 
-        let (ws, theme) = build_workspace_runtime(
-            &config,
-            session,
-            &session_dirty,
-            &pending_font_delta,
-            &shared_runtime,
-            cx,
-        );
+        let (ws, theme) =
+            build_workspace_runtime(&config, session, &pending_font_delta, &shared_runtime, cx);
         let docker_view = cx.new(|cx| DockerView::new(theme.clone(), cx));
         let ports_view = cx.new(|cx| PortsView::new(theme.clone(), cx));
         let agents_view = build_agents_view(
@@ -183,8 +176,8 @@ impl CtTerminalApp {
             session_recovery_workspaces: recovery_workspaces.into_iter().collect(),
             transient_notice: startup_notice,
             pending_font_delta,
-            session_dirty,
-            session_save_retry: crate::session_retry::AutosaveRetryTracker::default(),
+            session_dirty: ws.session_dirty,
+            session_save_retry: ws.session_save_retry,
             shared_context_state: ws.shared_context,
             shared_runtime,
             cached_workspaces: HashMap::new(),

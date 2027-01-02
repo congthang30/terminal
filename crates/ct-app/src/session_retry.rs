@@ -3,6 +3,26 @@ use std::time::{Duration, Instant};
 pub(crate) const MAX_AUTO_SAVE_RETRIES: u8 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveSessionOutcome {
+    Saved,
+    BlockedByRecovery,
+    Failed,
+}
+
+pub(crate) fn manual_retry_notice(
+    outcome: SaveSessionOutcome,
+    workspace_name: &str,
+) -> Option<String> {
+    match outcome {
+        SaveSessionOutcome::Saved => Some("Session saved.".to_string()),
+        SaveSessionOutcome::BlockedByRecovery => Some(format!(
+            "Session autosave is paused in recovery mode for '{workspace_name}'; disk file was not overwritten."
+        )),
+        SaveSessionOutcome::Failed => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CachedRecoveryDecision {
     KeepCachedHealthy,
     ReloadRepairedFromDisk,
@@ -36,12 +56,13 @@ pub(crate) struct AutosaveRetryTracker {
     pub(crate) saved_seq: u64,
     pub(crate) failures: u8,
     pub(crate) failed_seq: u64,
+    pub(crate) pending_retry: bool,
     pub(crate) retry_after: Option<Instant>,
 }
 
 impl AutosaveRetryTracker {
     pub(crate) fn should_attempt(&mut self, current_seq: u64, now: Instant) -> bool {
-        if current_seq == self.saved_seq {
+        if current_seq == self.saved_seq && !self.pending_retry {
             return false;
         }
         if self.failures > 0 && current_seq != self.failed_seq {
@@ -59,6 +80,7 @@ impl AutosaveRetryTracker {
         self.saved_seq = saved_seq;
         self.failures = 0;
         self.failed_seq = 0;
+        self.pending_retry = false;
         self.retry_after = None;
     }
 
@@ -67,6 +89,7 @@ impl AutosaveRetryTracker {
             self.failures = 0;
             self.failed_seq = attempted_seq;
         }
+        self.pending_retry = true;
         self.failures = self.failures.saturating_add(1);
         let backoff = next_retry_backoff(self.failures);
         self.retry_after = backoff.map(|d| now + d);
@@ -155,5 +178,50 @@ mod tests {
         assert!(tracker.should_attempt(3, now));
         tracker.record_success(3);
         assert_eq!(tracker.saved_seq, 3);
+    }
+
+    #[test]
+    fn explicit_failure_at_same_seq_still_retries_until_success() {
+        let mut tracker = AutosaveRetryTracker::default();
+        let t0 = Instant::now();
+        tracker.record_success(1);
+        assert!(!tracker.should_attempt(1, t0));
+
+        // Explicit save (e.g. switch/manual) fails at same seq=1 -> must schedule retry.
+        let wait = tracker.record_failure(1, t0).expect("first retry backoff");
+        assert!(!tracker.should_attempt(1, t0));
+        assert!(tracker.should_attempt(1, t0 + wait));
+
+        // Succeeding clears pending_retry so no further redundant saves occur.
+        tracker.record_success(1);
+        assert!(!tracker.should_attempt(1, t0 + wait + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn per_workspace_trackers_isolate_retry_state_across_workspace_switch() {
+        let mut tracker_a = AutosaveRetryTracker::default();
+        let mut tracker_b = AutosaveRetryTracker::default();
+        let t0 = Instant::now();
+
+        let wait_a = tracker_a
+            .record_failure(1, t0)
+            .expect("workspace A retry backoff");
+        // Switching to B and saving B cleanly must NOT cancel A's pending retry.
+        tracker_b.record_success(1);
+        assert!(!tracker_b.should_attempt(1, t0 + wait_a));
+        assert!(tracker_a.should_attempt(1, t0 + wait_a));
+    }
+
+    #[test]
+    fn manual_retry_notice_never_claims_saved_when_blocked_by_recovery() {
+        assert_eq!(
+            manual_retry_notice(SaveSessionOutcome::Saved, "Beta").as_deref(),
+            Some("Session saved.")
+        );
+        let recovery_msg =
+            manual_retry_notice(SaveSessionOutcome::BlockedByRecovery, "Beta").unwrap();
+        assert!(recovery_msg.contains("recovery mode"));
+        assert!(!recovery_msg.contains("Session saved."));
+        assert!(manual_retry_notice(SaveSessionOutcome::Failed, "Beta").is_none());
     }
 }
