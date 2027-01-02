@@ -71,19 +71,7 @@ impl CtTerminalApp {
         let Some(ws) = self.cached_workspaces.remove(&key) else {
             return;
         };
-        let in_recovery =
-            self.is_workspace_in_session_recovery(&ws.profile_name, &ws.workspace_root);
-        if !in_recovery {
-            let ws_gen = self.session_writer.stamp_workspace(&key);
-            let job = crate::session_writer::AutosaveJob {
-                slug: key,
-                workspace_name: ws.profile_name.clone(),
-                seq: ws.session_dirty.load(std::sync::atomic::Ordering::Relaxed),
-                ws_gen,
-                global_gen: 0,
-                session: crate::app_lifecycle::build_cached_session_state(&ws, cx),
-                kind: crate::session_writer::AutosaveJobKind::CachedWorkspace,
-            };
+        if let Some(job) = self.queue_pending_unload(key, &ws, cx) {
             self.dispatch_session_jobs(vec![job], None, cx);
         }
         let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
@@ -142,8 +130,18 @@ impl CtTerminalApp {
         if self.cached_workspaces.is_empty() {
             return;
         }
-        self.save_all_sessions_now(cx);
-        self.terminate_cached_workspaces(cx);
+        let drained: Vec<(String, WorkspaceRuntime)> = self.cached_workspaces.drain().collect();
+        let mut jobs = Vec::new();
+        for (key, ws) in drained {
+            if let Some(job) = self.queue_pending_unload(key, &ws, cx) {
+                jobs.push(job);
+            }
+            let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
+            self.shared_runtime.unregister_workspace_panes(&prefix);
+            ws.home_view.update(cx, |h, cx| h.terminate_all(cx));
+            ws.terminal_view.update(cx, |t, cx| t.terminate_all(cx));
+        }
+        self.dispatch_session_jobs(jobs, None, cx);
         cx.notify();
     }
 

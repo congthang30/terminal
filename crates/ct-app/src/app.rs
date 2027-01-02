@@ -86,6 +86,7 @@ pub struct CtTerminalApp {
     pub(crate) shared_context_state: Option<SavedContextState>,
     pub(crate) shared_runtime: Arc<SharedStateRuntime>,
     pub(crate) cached_workspaces: HashMap<String, WorkspaceRuntime>,
+    pub(crate) pending_unloads: HashMap<String, crate::session_writer::PendingUnloadSession>,
 }
 
 impl CtTerminalApp {
@@ -185,6 +186,7 @@ impl CtTerminalApp {
             shared_context_state: ws.shared_context,
             shared_runtime,
             cached_workspaces: HashMap::new(),
+            pending_unloads: HashMap::new(),
         }
     }
 }

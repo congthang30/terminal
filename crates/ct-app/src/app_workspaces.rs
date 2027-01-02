@@ -171,11 +171,9 @@ impl CtTerminalApp {
                     return;
                 };
                 let in_recovery = self.session_recovery_workspaces.contains(&incoming_key);
-                let repaired = if in_recovery {
-                    read_existing_workspace_session(&workspace).ok().flatten()
-                } else {
-                    None
-                };
+                let repaired = in_recovery
+                    .then(|| read_existing_workspace_session(&workspace).ok().flatten())
+                    .flatten();
                 let cached_live_panes = cached.home_view.read(cx).live_pane_count()
                     + cached.terminal_view.read(cx).live_pane_count();
                 let runtime = match (
@@ -199,13 +197,12 @@ impl CtTerminalApp {
                     }
                     (CachedRecoveryDecision::KeepCachedProtected, repaired_opt) => {
                         if repaired_opt.is_some() {
-                            self.transient_notice = Some((
-                                format!(
-                                    "Repaired session found for '{}'; keeping live terminals in recovery (autosave paused). Unload workspace to load it.",
-                                    workspace.name
-                                ),
-                                std::time::Instant::now() + std::time::Duration::from_secs(6),
-                            ));
+                            let msg = format!(
+                                "Repaired session found for '{}'; keeping live terminals in recovery (autosave paused). Unload workspace to load it.",
+                                workspace.name
+                            );
+                            let ttl = std::time::Instant::now() + std::time::Duration::from_secs(6);
+                            self.transient_notice = Some((msg, ttl));
                         }
                         self.refresh_cached_workspace_config(&cached, cx);
                         cached
@@ -220,35 +217,43 @@ impl CtTerminalApp {
             WorkspaceSwitchDecision::LoadFresh(outgoing_key) => {
                 self.save_active_session_async(cx);
                 let incoming_slug = workspace_session_slug(&workspace.name, &workspace.root_path);
-                let target = match load_workspace_session(&self.config, &workspace) {
-                    Ok(sess) => {
-                        self.session_recovery_workspaces.remove(&incoming_slug);
-                        sess
-                    }
-                    Err(err) => {
-                        tracing::error!(
-                            workspace = %workspace.name,
-                            error = %err,
-                            "failed to load workspace session; entering recovery mode"
-                        );
-                        self.session_recovery_workspaces.insert(incoming_slug);
-                        self.transient_notice = Some((
-                            format!(
+                let pending_unload = self.pending_unloads.remove(&incoming_slug);
+                let target = if let Some(pending) = &pending_unload {
+                    self.session_recovery_workspaces.remove(&incoming_slug);
+                    pending.session.clone()
+                } else {
+                    match load_workspace_session(&self.config, &workspace) {
+                        Ok(sess) => {
+                            self.session_recovery_workspaces.remove(&incoming_slug);
+                            sess
+                        }
+                        Err(err) => {
+                            tracing::error!(ws = %workspace.name, error = %err, "load session failed");
+                            self.session_recovery_workspaces.insert(incoming_slug);
+                            let msg = format!(
                                 "Session recovery for '{}' (autosave paused): {err}",
                                 workspace.name
-                            ),
-                            std::time::Instant::now() + std::time::Duration::from_secs(6),
-                        ));
-                        SessionState::for_workspace(&self.config, &workspace)
+                            );
+                            self.transient_notice = Some((
+                                msg,
+                                std::time::Instant::now() + std::time::Duration::from_secs(6),
+                            ));
+                            SessionState::for_workspace(&self.config, &workspace)
+                        }
                     }
                 };
-                let (fresh, _) = build_workspace_runtime(
+                let (mut fresh, _) = build_workspace_runtime(
                     &self.config,
                     target,
                     &self.pending_font_delta,
                     &self.shared_runtime,
                     cx,
                 );
+                if let Some(pending) = pending_unload {
+                    fresh.session_save_retry = pending.retry;
+                    fresh.session_save_retry.in_flight_gen = None;
+                    fresh.session_save_retry.pending_retry = true;
+                }
                 (outgoing_key, fresh)
             }
         };
@@ -258,12 +263,12 @@ impl CtTerminalApp {
         self.cached_workspaces.insert(outgoing_key, outgoing);
         self.sync_shared_views_theme(cx);
         self.agents_view.update(cx, |v, cx| {
-            v.sync_workspace(
+            let (name, root, ctx) = (
                 self.profile_name.clone(),
                 self.workspace_root.clone(),
                 self.shared_context_state.clone(),
-                cx,
             );
+            v.sync_workspace(name, root, ctx, cx);
         });
         self.restore_active_tab_focus(window, cx);
         self.save_active_session_async(cx);

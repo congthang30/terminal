@@ -7,7 +7,15 @@ use ct_core::config::{
 };
 use ct_core::config_types::SessionState;
 
-use crate::session_retry::SaveSessionOutcome;
+use crate::session_retry::{AutosaveRetryTracker, SaveSessionOutcome};
+
+#[derive(Debug, Clone)]
+pub(crate) struct PendingUnloadSession {
+    pub(crate) workspace_name: String,
+    pub(crate) session: SessionState,
+    pub(crate) seq: u64,
+    pub(crate) retry: AutosaveRetryTracker,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AutosaveJobKind {
@@ -70,6 +78,12 @@ impl SessionWriteCoordinator {
 
     pub(crate) fn is_global_stale(&self, global_gen: u64) -> bool {
         global_gen < self.global_gen.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn is_manual_result_stale(&self, res: &AutosaveJobResult) -> bool {
+        res.stale
+            || self.is_workspace_stale(&res.slug, res.ws_gen)
+            || (res.global_gen > 0 && self.is_global_stale(res.global_gen))
     }
 
     pub(crate) fn execute_batch(&self, jobs: Vec<AutosaveJob>) -> Vec<AutosaveJobResult> {
