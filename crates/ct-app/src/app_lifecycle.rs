@@ -3,8 +3,10 @@ use gpui::{App, Context, Entity};
 
 use crate::app::CtTerminalApp;
 use crate::home_view::HomeView;
-use crate::session_retry::{SaveSessionOutcome, active_retry_notice, global_retry_notice};
-use crate::session_writer::{AutosaveJob, AutosaveJobKind};
+use crate::session_retry::{
+    SaveSessionOutcome, active_retry_notice, global_retry_notice, manual_retry_notice,
+};
+use crate::session_writer::{AutosaveJob, AutosaveJobKind, AutosaveJobResult};
 use crate::views::{review_view::ReviewView, terminal_view::TerminalView};
 
 impl CtTerminalApp {
@@ -156,6 +158,35 @@ impl CtTerminalApp {
         self.cached_workspaces.clear();
     }
 
+    pub(crate) fn apply_manual_retry_feedback(
+        &mut self,
+        ws_name: &str,
+        results: &[AutosaveJobResult],
+    ) {
+        let cached_failed = results.iter().any(|r| {
+            r.kind == AutosaveJobKind::CachedWorkspace && r.outcome == SaveSessionOutcome::Failed
+        });
+        let active_outcome = results
+            .iter()
+            .find(|r| matches!(r.kind, AutosaveJobKind::ActiveWorkspace { .. }))
+            .map_or(SaveSessionOutcome::Saved, |r| r.outcome);
+        let effective = if active_outcome == SaveSessionOutcome::Saved && cached_failed {
+            SaveSessionOutcome::Failed
+        } else {
+            active_outcome
+        };
+        let now = std::time::Instant::now();
+        if let Some(msg) = manual_retry_notice(effective, ws_name) {
+            self.transient_notice = Some((msg, now + std::time::Duration::from_secs(5)));
+        } else if active_outcome == SaveSessionOutcome::Saved && cached_failed {
+            self.transient_notice = Some((
+                "Saved active workspace, but a cached workspace still failed to save (retrying)."
+                    .to_string(),
+                now + std::time::Duration::from_secs(6),
+            ));
+        }
+    }
+
     pub(crate) fn start_background_timers(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let mut tick_count: u64 = 0;
@@ -202,7 +233,7 @@ impl CtTerminalApp {
                     .spawn(async move { writer.execute_batch(jobs) })
                     .await;
                 let applied = this.update(cx, |app, cx| {
-                    if app.apply_autosave_results(results) {
+                    if app.apply_autosave_results(&results) {
                         cx.notify();
                     }
                 });

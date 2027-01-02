@@ -30,6 +30,8 @@ pub(crate) struct AutosaveJobResult {
     pub(crate) slug: String,
     pub(crate) workspace_name: String,
     pub(crate) seq: u64,
+    pub(crate) ws_gen: u64,
+    pub(crate) global_gen: u64,
     pub(crate) kind: AutosaveJobKind,
     pub(crate) outcome: SaveSessionOutcome,
     pub(crate) error: Option<String>,
@@ -58,7 +60,7 @@ impl SessionWriteCoordinator {
         self.global_gen.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    fn is_workspace_stale(&self, slug: &str, ws_gen: u64) -> bool {
+    pub(crate) fn is_workspace_stale(&self, slug: &str, ws_gen: u64) -> bool {
         self.workspace_gen
             .lock()
             .ok()
@@ -66,7 +68,7 @@ impl SessionWriteCoordinator {
             .is_some_and(|latest| ws_gen < latest)
     }
 
-    fn is_global_stale(&self, global_gen: u64) -> bool {
+    pub(crate) fn is_global_stale(&self, global_gen: u64) -> bool {
         global_gen < self.global_gen.load(Ordering::Acquire)
     }
 
@@ -168,6 +170,8 @@ impl SessionWriteCoordinator {
             slug: job.slug,
             workspace_name: job.workspace_name,
             seq: job.seq,
+            ws_gen: job.ws_gen,
+            global_gen: job.global_gen,
             kind: job.kind,
             outcome,
             error,
@@ -178,98 +182,5 @@ impl SessionWriteCoordinator {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ct_core::config::workspace_session_slug;
-    use ct_core::config_types::{AppConfig, WorkspaceProfileConfig};
-
-    fn make_session(name: &str, root: &str, font: u16) -> SessionState {
-        let ws = WorkspaceProfileConfig {
-            name: name.into(),
-            root_path: root.into(),
-        };
-        let mut s = SessionState::for_workspace(&AppConfig::default(), &ws);
-        s.font_size = Some(font);
-        s
-    }
-
-    #[test]
-    fn stale_delayed_autosave_cannot_overwrite_newer_workspace_or_global_session() {
-        let coord = SessionWriteCoordinator::default();
-        let slug_a = workspace_session_slug("Alpha", "/tmp/alpha");
-        let slug_b = workspace_session_slug("Beta", "/tmp/beta");
-
-        let disk_local = std::cell::RefCell::new(HashMap::<String, SessionState>::new());
-        let disk_global = std::cell::RefCell::new(Option::<SessionState>::None);
-
-        // 1. Alpha (font 14) schedules background autosave.
-        let delayed_alpha = AutosaveJob {
-            slug: slug_a.clone(),
-            workspace_name: "Alpha".into(),
-            seq: 1,
-            ws_gen: coord.stamp_workspace(&slug_a),
-            global_gen: coord.stamp_global(),
-            session: make_session("Alpha", "/tmp/alpha", 14),
-            kind: AutosaveJobKind::ActiveWorkspace {
-                global_protected: false,
-            },
-        };
-
-        // 2. User changes Alpha font -> 22 and switches to Beta (sync writes finish first).
-        let fresh_alpha = AutosaveJob {
-            slug: slug_a.clone(),
-            workspace_name: "Alpha".into(),
-            seq: 2,
-            ws_gen: coord.stamp_workspace(&slug_a),
-            global_gen: coord.stamp_global(),
-            session: make_session("Alpha", "/tmp/alpha", 22),
-            kind: AutosaveJobKind::ActiveWorkspace {
-                global_protected: false,
-            },
-        };
-        let fresh_beta = AutosaveJob {
-            slug: slug_b.clone(),
-            workspace_name: "Beta".into(),
-            seq: 1,
-            ws_gen: coord.stamp_workspace(&slug_b),
-            global_gen: coord.stamp_global(),
-            session: make_session("Beta", "/tmp/beta", 16),
-            kind: AutosaveJobKind::ActiveWorkspace {
-                global_protected: false,
-            },
-        };
-
-        for job in [fresh_alpha, fresh_beta, delayed_alpha] {
-            let slug = job.slug.clone();
-            let res = coord.execute_job_with(
-                job,
-                |s| {
-                    disk_local.borrow_mut().insert(slug.clone(), s.clone());
-                    Ok(())
-                },
-                |s, global_protected| {
-                    disk_local.borrow_mut().insert(slug.clone(), s.clone());
-                    if !global_protected {
-                        *disk_global.borrow_mut() = Some(s.clone());
-                    }
-                    Ok(())
-                },
-                |s| {
-                    *disk_global.borrow_mut() = Some(s.clone());
-                    Ok(true)
-                },
-            );
-            assert_eq!(res.outcome, SaveSessionOutcome::Saved);
-        }
-
-        // Delayed Alpha(14) MUST NOT overwrite Alpha(22) or Beta's global session.toml!
-        assert_eq!(
-            disk_local.borrow().get(&slug_a).unwrap().font_size,
-            Some(22)
-        );
-        assert_eq!(
-            disk_global.borrow().as_ref().unwrap().active_workspace,
-            "Beta"
-        );
-    }
-}
+#[path = "session_writer_tests.rs"]
+mod tests;

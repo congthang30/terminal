@@ -84,9 +84,7 @@ impl CtTerminalApp {
                 session: crate::app_lifecycle::build_cached_session_state(&ws, cx),
                 kind: crate::session_writer::AutosaveJobKind::CachedWorkspace,
             };
-            if let Some(err) = self.session_writer.execute_job(job).error {
-                tracing::warn!(error = %err, "failed to save unloaded workspace session");
-            }
+            self.dispatch_session_jobs(vec![job], None, cx);
         }
         let prefix = format!("{}:", workspace_session_slug("ws", &ws.workspace_root));
         self.shared_runtime.unregister_workspace_panes(&prefix);

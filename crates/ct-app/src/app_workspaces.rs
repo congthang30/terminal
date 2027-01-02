@@ -165,7 +165,7 @@ impl CtTerminalApp {
                 return;
             }
             WorkspaceSwitchDecision::RestoreCached(outgoing_key, incoming_key) => {
-                self.save_session_now(cx);
+                self.save_active_session_async(cx);
                 let Some(cached) = self.cached_workspaces.remove(&incoming_key) else {
                     cx.notify();
                     return;
@@ -218,7 +218,7 @@ impl CtTerminalApp {
                 (outgoing_key, runtime)
             }
             WorkspaceSwitchDecision::LoadFresh(outgoing_key) => {
-                self.save_session_now(cx);
+                self.save_active_session_async(cx);
                 let incoming_slug = workspace_session_slug(&workspace.name, &workspace.root_path);
                 let target = match load_workspace_session(&self.config, &workspace) {
                     Ok(sess) => {
@@ -266,7 +266,7 @@ impl CtTerminalApp {
             );
         });
         self.restore_active_tab_focus(window, cx);
-        self.save_session_now(cx);
+        self.save_active_session_async(cx);
         cx.notify();
     }
 }

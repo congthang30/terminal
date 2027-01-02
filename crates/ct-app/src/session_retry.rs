@@ -99,13 +99,13 @@ pub(crate) struct AutosaveRetryTracker {
     pub(crate) failures: u8,
     pub(crate) failed_seq: u64,
     pub(crate) pending_retry: bool,
-    pub(crate) in_flight: bool,
+    pub(crate) in_flight_gen: Option<u64>,
     pub(crate) retry_after: Option<Instant>,
 }
 
 impl AutosaveRetryTracker {
     pub(crate) fn should_attempt(&mut self, current_seq: u64, now: Instant) -> bool {
-        if self.in_flight || (current_seq == self.saved_seq && !self.pending_retry) {
+        if self.in_flight_gen.is_some() || (current_seq == self.saved_seq && !self.pending_retry) {
             return false;
         }
         if self.failures > 0 && current_seq != self.failed_seq {
@@ -139,6 +139,12 @@ impl AutosaveRetryTracker {
         backoff
     }
 
+    pub(crate) fn clear_in_flight(&mut self, completed_gen: u64) {
+        if self.in_flight_gen == Some(completed_gen) {
+            self.in_flight_gen = None;
+        }
+    }
+
     pub(crate) fn reset_for_manual_retry(&mut self) {
         self.failures = 0;
         self.retry_after = None;
@@ -155,12 +161,10 @@ mod tests {
             decide_cached_recovery(false, true, 2),
             CachedRecoveryDecision::KeepCachedHealthy
         );
-        // Only truly empty fallback (0 live panes) may auto-reload from repaired disk file.
         assert_eq!(
             decide_cached_recovery(true, true, 0),
             CachedRecoveryDecision::ReloadRepairedFromDisk
         );
-        // Even an idle shell (1 live pane, 0 busy jobs) must never be auto-terminated.
         assert_eq!(
             decide_cached_recovery(true, true, 1),
             CachedRecoveryDecision::KeepCachedProtected
@@ -229,27 +233,21 @@ mod tests {
         let t0 = Instant::now();
         tracker.record_success(1);
         assert!(!tracker.should_attempt(1, t0));
-
-        // Explicit save (e.g. switch/manual) fails at same seq=1 -> must schedule retry.
         let wait = tracker.record_failure(1, t0).expect("first retry backoff");
         assert!(!tracker.should_attempt(1, t0));
         assert!(tracker.should_attempt(1, t0 + wait));
-
-        // Succeeding clears pending_retry so no further redundant saves occur.
         tracker.record_success(1);
         assert!(!tracker.should_attempt(1, t0 + wait + Duration::from_secs(1)));
     }
 
     #[test]
     fn per_workspace_trackers_isolate_retry_state_across_workspace_switch() {
-        let mut tracker_a = AutosaveRetryTracker::default();
-        let mut tracker_b = AutosaveRetryTracker::default();
+        let (mut tracker_a, mut tracker_b) = (
+            AutosaveRetryTracker::default(),
+            AutosaveRetryTracker::default(),
+        );
         let t0 = Instant::now();
-
-        let wait_a = tracker_a
-            .record_failure(1, t0)
-            .expect("workspace A retry backoff");
-        // Switching to B and saving B cleanly must NOT cancel A's pending retry.
+        let wait_a = tracker_a.record_failure(1, t0).expect("A retry backoff");
         tracker_b.record_success(1);
         assert!(!tracker_b.should_attempt(1, t0 + wait_a));
         assert!(tracker_a.should_attempt(1, t0 + wait_a));
@@ -290,10 +288,13 @@ mod tests {
         let mut tracker = AutosaveRetryTracker::default();
         let now = Instant::now();
         assert!(tracker.should_attempt(1, now));
-        tracker.in_flight = true;
+        tracker.in_flight_gen = Some(2);
         assert!(!tracker.should_attempt(1, now));
         assert!(!tracker.should_attempt(2, now));
-        tracker.in_flight = false;
+        // Stale gen=1 completion must not clear newer gen=2 in-flight marker.
+        tracker.clear_in_flight(1);
+        assert!(!tracker.should_attempt(2, now));
+        tracker.clear_in_flight(2);
         assert!(tracker.should_attempt(2, now));
     }
 }
