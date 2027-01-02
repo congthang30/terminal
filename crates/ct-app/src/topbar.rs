@@ -4,11 +4,11 @@ use gpui::{Context, FontWeight, MouseButton, MouseDownEvent, div, img, prelude::
 
 use crate::app::CtTerminalApp;
 use crate::assets::AVATAR_PLACEHOLDER_PATH;
-use crate::nav::{NavTabId, render_nav_strip};
+use crate::nav::{NavTabId, format_spaced_title, render_nav_strip};
 use crate::theme::{
-    AVATAR_SIZE, COMPACT_NAV_BREAKPOINT, FONT_SIZE_PROFILE, FONT_SIZE_TAB, GAP_TOPBAR_ACTIONS,
-    ICON_LG, ICON_MD, RADIUS_AVATAR, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XS,
-    TOPBAR_DIVIDER_HEIGHT, TOPBAR_HEIGHT, ThemeTokens,
+    AVATAR_SIZE, FONT_SIZE_PROFILE, FONT_SIZE_TITLE, GAP_TOPBAR_ACTIONS, ICON_LG, ICON_MD,
+    RADIUS_AVATAR, RADIUS_CONTROL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TOPBAR_DIVIDER_HEIGHT,
+    TOPBAR_HEIGHT, ThemeTokens,
 };
 
 pub fn render_topbar(
@@ -23,8 +23,28 @@ pub fn render_topbar(
         .h(px(TOPBAR_DIVIDER_HEIGHT))
         .bg(theme.border_subtle)
         .flex_shrink_0();
+    let title = format_spaced_title(&app.config.app_title);
     let nav_strip = render_nav_strip(app, viewport_width, theme, cx);
-    let actions = render_topbar_actions(app, viewport_width, theme, cx);
+    let center = div()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .gap(px(SPACE_SM))
+        .flex_1()
+        .min_w_0()
+        .when(!title.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_size(px(FONT_SIZE_TITLE))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.text_primary)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .child(title),
+            )
+        })
+        .child(nav_strip);
+    let actions = render_topbar_actions(theme, cx);
 
     div()
         .id("topbar-drag-region")
@@ -32,8 +52,8 @@ pub fn render_topbar(
         .items_center()
         .h(px(TOPBAR_HEIGHT))
         .min_h(px(TOPBAR_HEIGHT))
-        .px(px(SPACE_SM))
-        .gap(px(SPACE_MD))
+        .px(px(SPACE_MD))
+        .gap(px(SPACE_XL))
         .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, _| {
             if event.click_count == 2 {
                 window.zoom_window();
@@ -43,7 +63,7 @@ pub fn render_topbar(
         })
         .child(profile_btn)
         .child(divider)
-        .child(nav_strip)
+        .child(center)
         .child(actions)
 }
 
@@ -57,8 +77,8 @@ fn render_profile_trigger(
         .id("profile-trigger")
         .flex()
         .items_center()
-        .gap(px(SPACE_SM))
-        .max_w(px(200.0))
+        .gap(px(SPACE_MD))
+        .max_w(px(220.0))
         .px(px(SPACE_SM))
         .py(px(SPACE_XS))
         .rounded(px(RADIUS_CONTROL))
@@ -94,97 +114,15 @@ fn render_profile_trigger(
 }
 
 fn render_topbar_actions(
-    app: &CtTerminalApp,
-    viewport_width: f32,
     theme: &ThemeTokens,
     cx: &mut Context<CtTerminalApp>,
 ) -> impl IntoElement + use<> {
-    let rail_active = app.sidebar_open;
-    let show_rail_btn = viewport_width >= COMPACT_NAV_BREAKPOINT;
     div()
         .flex()
         .items_center()
         .gap(px(GAP_TOPBAR_ACTIONS))
         .ml_auto()
         .flex_shrink_0()
-        .when(show_rail_btn, |el| {
-            el.child(
-                div()
-                    .id("topbar-rail")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(32.0))
-                    .px(px(10.0))
-                    .rounded(px(RADIUS_CONTROL))
-                    .border_1()
-                    .border_color(if rail_active {
-                        theme.border_focused
-                    } else {
-                        theme.border_subtle
-                    })
-                    .bg(if rail_active {
-                        theme.bg_active_surface
-                    } else {
-                        gpui::transparent_black()
-                    })
-                    .cursor_pointer()
-                    .text_size(px(FONT_SIZE_TAB))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if rail_active {
-                        theme.text_primary
-                    } else {
-                        theme.text_muted
-                    })
-                    .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.toggle_sidebar_rail(cx);
-                        }),
-                    )
-                    .child("Rail"),
-            )
-        })
-        .child(
-            div()
-                .id("topbar-cmd")
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(32.0))
-                .px(px(10.0))
-                .rounded(px(RADIUS_CONTROL))
-                .border_1()
-                .border_color(if app.palette_open {
-                    theme.border_focused
-                } else {
-                    theme.border_subtle
-                })
-                .bg(if app.palette_open {
-                    theme.bg_active_surface
-                } else {
-                    gpui::transparent_black()
-                })
-                .cursor_pointer()
-                .text_size(px(FONT_SIZE_TAB))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if app.palette_open {
-                    theme.text_primary
-                } else {
-                    theme.text_muted
-                })
-                .hover(|s| s.bg(theme.bg_hover).text_color(theme.text_primary))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_command_palette(window, cx);
-                    }),
-                )
-                .child("Cmd"),
-        )
         .child(action_icon_button(
             "topbar-add",
             "icons/plus.svg",

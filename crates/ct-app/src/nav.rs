@@ -93,6 +93,23 @@ pub enum ActivePopover {
     NavOverflow,
 }
 
+pub fn format_spaced_title(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    trimmed
+        .split_whitespace()
+        .map(|word| {
+            word.chars()
+                .map(|c| c.to_uppercase().to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("   ")
+}
+
 pub fn render_nav_strip(
     app: &CtTerminalApp,
     viewport_width: f32,
@@ -126,27 +143,16 @@ pub fn render_nav_strip(
         row = row.child(
             div()
                 .id(SharedString::from(format!("nav-tab-{}", tab.digit)))
-                .px(px(8.0))
-                .py(px(5.0))
+                .px(px(SPACE_XS))
+                .py(px(3.0))
                 .rounded(px(RADIUS_CONTROL))
-                .border_1()
-                .border_color(if is_active {
-                    theme.border_focused
-                } else {
-                    gpui::transparent_black()
-                })
-                .bg(if is_active {
-                    theme.bg_active_surface
-                } else {
-                    gpui::transparent_black()
-                })
                 .cursor_pointer()
                 .whitespace_nowrap()
                 .text_size(px(FONT_SIZE_TAB))
                 .font_weight(if is_active {
                     FontWeight::SEMIBOLD
                 } else {
-                    FontWeight::MEDIUM
+                    FontWeight::NORMAL
                 })
                 .text_color(if is_active {
                     theme.text_primary
@@ -161,7 +167,7 @@ pub fn render_nav_strip(
                         this.select_tab(tab_id, window, cx);
                     }),
                 )
-                .child(format!("{}·{}", tab.digit, tab.label)),
+                .child(format!("{} · {}", tab.digit, tab.label)),
         );
     }
 
