@@ -157,7 +157,7 @@ fn default_shell_display_path() -> Option<String> {
 fn default_shell_display_path() -> Option<String> {
     env::var("COMSPEC")
         .ok()
-        .or_else(|| Some("powershell.exe".to_string()))
+        .or_else(|| Some("cmd.exe".to_string()))
 }
 
 fn find_executable(binary_name: &str, search_dirs: &[PathBuf]) -> Option<PathBuf> {

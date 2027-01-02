@@ -7,7 +7,7 @@ use crate::pty::PtySpawnParams;
 #[cfg(unix)]
 const FALLBACK_SHELL: &str = "/bin/bash";
 #[cfg(windows)]
-const FALLBACK_SHELL: &str = "powershell.exe";
+const FALLBACK_SHELL: &str = "cmd.exe";
 
 pub(crate) fn build_shell_command(params: &PtySpawnParams) -> CommandBuilder {
     let shell_path = resolve_shell_path(params.shell.as_deref());
@@ -36,21 +36,10 @@ fn resolve_shell_path(requested: Option<&str>) -> String {
     if let Some(path) = requested.filter(|value| !value.trim().is_empty()) {
         return path.to_string();
     }
-    for candidate in ["pwsh.exe", "powershell.exe"] {
-        if find_on_path(candidate) {
-            return candidate.to_string();
-        }
-    }
     std::env::var("COMSPEC")
         .ok()
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| FALLBACK_SHELL.to_string())
-}
-
-#[cfg(windows)]
-fn find_on_path(name: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|raw| std::env::split_paths(&raw).any(|dir| dir.join(name).is_file()))
 }
 
 #[cfg(not(windows))]
@@ -90,13 +79,11 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn windows_default_shell_uses_powershell_or_comspec() {
+    fn windows_default_shell_uses_cmd_or_comspec() {
         let resolved = resolve_shell_path(None).to_ascii_lowercase();
         assert!(
-            resolved.ends_with("pwsh.exe")
-                || resolved.ends_with("powershell.exe")
-                || resolved.ends_with("cmd.exe"),
-            "unexpected Windows shell: {resolved}"
+            resolved.ends_with("cmd.exe"),
+            "expected cmd.exe as Windows default shell, got: {resolved}"
         );
     }
 }
