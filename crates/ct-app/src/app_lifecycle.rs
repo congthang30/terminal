@@ -41,16 +41,6 @@ impl CtTerminalApp {
             .contains(&ct_core::config::workspace_session_slug(name, root))
     }
 
-    pub(crate) fn cached_busy_panes(&self, cx: &App) -> usize {
-        self.cached_workspaces
-            .values()
-            .map(|w| {
-                w.home_view.read(cx).busy_pane_count(cx)
-                    + w.terminal_view.read(cx).busy_pane_count(cx)
-            })
-            .sum()
-    }
-
     pub(crate) fn save_all_sessions_now(
         &mut self,
         cx: &App,
@@ -64,6 +54,7 @@ impl CtTerminalApp {
                 |job| writer.execute_job(job),
             ),
             recovery_dirty: Vec::new(),
+            recovery_dirty_slugs: Vec::new(),
         };
         for w in self.cached_workspaces.values() {
             let slug = ct_core::config::workspace_session_slug(&w.profile_name, &w.workspace_root);
@@ -75,6 +66,7 @@ impl CtTerminalApp {
                     w.session_save_retry.saved_seq,
                 ) {
                     report.recovery_dirty.push(label);
+                    report.recovery_dirty_slugs.push(slug);
                 }
                 continue;
             }
@@ -106,7 +98,12 @@ impl CtTerminalApp {
                     seq,
                     self.session_save_retry.saved_seq,
                 ) {
+                    let slug = ct_core::config::workspace_session_slug(
+                        &self.profile_name,
+                        &self.workspace_root,
+                    );
                     report.recovery_dirty.push(label);
+                    report.recovery_dirty_slugs.push(slug);
                 }
             }
             SaveSessionOutcome::Saved => {}

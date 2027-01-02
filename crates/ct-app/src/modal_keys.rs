@@ -13,6 +13,7 @@ pub(crate) enum ActiveModal {
     UnsavedQuit {
         write_failed: Vec<String>,
         recovery_dirty: Vec<String>,
+        recovery_dirty_slugs: Vec<String>,
     },
     DiscardRecoveryUnload {
         target: crate::session_unload::PendingUnloadTarget,
@@ -147,6 +148,7 @@ impl CtTerminalApp {
             ActiveModal::UnsavedQuit {
                 write_failed,
                 recovery_dirty,
+                ..
             } => (true, !write_failed.is_empty(), !recovery_dirty.is_empty()),
             _ => (false, false, false),
         };

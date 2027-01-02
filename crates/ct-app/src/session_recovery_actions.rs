@@ -9,14 +9,41 @@ use crate::session_retry::{
 };
 use crate::session_writer::{AutosaveJobKind, AutosaveJobResult};
 
+pub(crate) fn should_backup_save_recovery_workspace(
+    slug: &str,
+    confirmed_slugs: &[String],
+    in_recovery: bool,
+    current_seq: u64,
+    saved_seq: u64,
+) -> bool {
+    in_recovery && current_seq != saved_seq && confirmed_slugs.iter().any(|s| s == slug)
+}
+
 impl CtTerminalApp {
     pub(crate) fn backup_and_save_recovery_and_quit(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let confirmed_slugs = match self.active_modal.as_ref() {
+            Some(crate::modal_keys::ActiveModal::UnsavedQuit {
+                recovery_dirty_slugs,
+                ..
+            }) => recovery_dirty_slugs.clone(),
+            _ => Vec::new(),
+        };
+        let mut backup_errors: Vec<String> = Vec::new();
         let active_slug = workspace_session_slug(&self.profile_name, &self.workspace_root);
-        if self.session_recovery_workspaces.contains(&active_slug) {
+        let active_seq = self
+            .session_dirty
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if should_backup_save_recovery_workspace(
+            &active_slug,
+            &confirmed_slugs,
+            self.session_recovery_workspaces.contains(&active_slug),
+            active_seq,
+            self.session_save_retry.saved_seq,
+        ) {
             let s = crate::app_lifecycle::build_session_state(
                 &self.profile_name,
                 &self.workspace_root,
@@ -28,21 +55,60 @@ impl CtTerminalApp {
                 Some(self.agents_view.read(cx).export_context_state(cx)),
                 cx,
             );
-            if save_workspace_session_with_backup(&s).is_ok() {
-                self.session_recovery_workspaces.remove(&active_slug);
+            match save_workspace_session_with_backup(&s) {
+                Ok(_) => {
+                    self.session_recovery_workspaces.remove(&active_slug);
+                    self.session_save_retry.record_success(active_seq);
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        workspace = %self.profile_name,
+                        error = %err,
+                        "backup & save recovery failed"
+                    );
+                    backup_errors.push(format!("{}: {err}", self.profile_name));
+                }
             }
         }
         let cached_keys: Vec<String> = self.cached_workspaces.keys().cloned().collect();
         for key in cached_keys {
-            if !self.session_recovery_workspaces.contains(&key) {
+            let Some(w) = self.cached_workspaces.get(&key) else {
+                continue;
+            };
+            let seq = w.session_dirty.load(std::sync::atomic::Ordering::Relaxed);
+            if !should_backup_save_recovery_workspace(
+                &key,
+                &confirmed_slugs,
+                self.session_recovery_workspaces.contains(&key),
+                seq,
+                w.session_save_retry.saved_seq,
+            ) {
                 continue;
             }
-            if let Some(w) = self.cached_workspaces.get(&key) {
-                let s = crate::app_lifecycle::build_cached_session_state(w, cx);
-                if save_workspace_session_with_backup(&s).is_ok() {
+            let ws_name = w.profile_name.clone();
+            let s = crate::app_lifecycle::build_cached_session_state(w, cx);
+            match save_workspace_session_with_backup(&s) {
+                Ok(_) => {
                     self.session_recovery_workspaces.remove(&key);
+                    if let Some(w_mut) = self.cached_workspaces.get_mut(&key) {
+                        w_mut.session_save_retry.record_success(seq);
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        workspace = %ws_name,
+                        error = %err,
+                        "backup & save cached recovery failed"
+                    );
+                    backup_errors.push(format!("{ws_name}: {err}"));
                 }
             }
+        }
+        if !backup_errors.is_empty() {
+            self.transient_notice = Some((
+                format!("Backup & Save failed — {}", backup_errors.join(" | ")),
+                Instant::now() + Duration::from_secs(8),
+            ));
         }
         self.try_save_and_quit(window, cx);
     }

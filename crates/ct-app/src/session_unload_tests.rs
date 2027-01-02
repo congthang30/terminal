@@ -160,8 +160,38 @@ fn quit_save_report_distinguishes_disk_failures_and_recovery_dirty() {
     let recovery_only = super::QuitSaveReport {
         write_failed: Vec::new(),
         recovery_dirty: vec!["Alpha (recovery mode — unsaved in-RAM changes)".into()],
+        recovery_dirty_slugs: vec![workspace_session_slug("Alpha", "/tmp/alpha")],
     };
     assert!(!recovery_only.is_clean());
     assert!(recovery_only.write_failed.is_empty());
     assert_eq!(recovery_only.recovery_dirty.len(), 1);
+}
+
+#[test]
+fn backup_save_recovery_only_targets_confirmed_dirty_slugs() {
+    use crate::session_recovery_actions::should_backup_save_recovery_workspace;
+    let slug_a = workspace_session_slug("Alpha", "/tmp/alpha");
+    let slug_b = workspace_session_slug("Beta", "/tmp/beta");
+    let slug_c = workspace_session_slug("Gamma", "/tmp/gamma");
+    let confirmed = vec![slug_a.clone()];
+
+    // Alpha is dirty recovery and confirmed -> allowed.
+    assert!(should_backup_save_recovery_workspace(
+        &slug_a, &confirmed, true, 2, 0
+    ));
+    // Beta is clean recovery (e.g. externally repaired, no in-RAM edits) -> MUST NOT overwrite.
+    assert!(!should_backup_save_recovery_workspace(
+        &slug_b, &confirmed, true, 0, 0
+    ));
+    assert!(!should_backup_save_recovery_workspace(
+        &slug_b,
+        std::slice::from_ref(&slug_b),
+        true,
+        0,
+        0
+    ));
+    // Gamma is dirty recovery but not in confirmed list -> MUST NOT overwrite.
+    assert!(!should_backup_save_recovery_workspace(
+        &slug_c, &confirmed, true, 3, 0
+    ));
 }

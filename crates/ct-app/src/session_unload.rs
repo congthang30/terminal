@@ -9,6 +9,7 @@ use gpui::{Context, Window};
 pub(crate) struct QuitSaveReport {
     pub(crate) write_failed: Vec<String>,
     pub(crate) recovery_dirty: Vec<String>,
+    pub(crate) recovery_dirty_slugs: Vec<String>,
 }
 
 impl QuitSaveReport {

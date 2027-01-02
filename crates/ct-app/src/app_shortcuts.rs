@@ -52,6 +52,7 @@ impl CtTerminalApp {
                 crate::modal_keys::ActiveModal::UnsavedQuit {
                     write_failed: report.write_failed,
                     recovery_dirty: report.recovery_dirty,
+                    recovery_dirty_slugs: report.recovery_dirty_slugs,
                 },
                 Some(window),
                 cx,
@@ -78,6 +79,16 @@ impl CtTerminalApp {
         self.home_view.read(cx).busy_pane_count(cx)
             + self.terminal_view.read(cx).busy_pane_count(cx)
             + self.cached_busy_panes(cx)
+    }
+
+    pub(crate) fn cached_busy_panes(&self, cx: &gpui::App) -> usize {
+        self.cached_workspaces
+            .values()
+            .map(|w| {
+                w.home_view.read(cx).busy_pane_count(cx)
+                    + w.terminal_view.read(cx).busy_pane_count(cx)
+            })
+            .sum()
     }
 
     pub fn is_workspace_cached(&self, workspace: &WorkspaceProfileConfig) -> bool {

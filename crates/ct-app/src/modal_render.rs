@@ -24,6 +24,7 @@ pub fn render_active_modal(
         ActiveModal::UnsavedQuit {
             write_failed,
             recovery_dirty,
+            ..
         } => Some(
             render_unsaved_quit_modal(
                 write_failed,
@@ -74,50 +75,49 @@ fn render_unsaved_quit_modal(
 ) -> impl IntoElement {
     let only_recovery = write_failed.is_empty() && !recovery_dirty.is_empty();
     let mut parts = Vec::new();
+    let mut hints = Vec::new();
     if !write_failed.is_empty() {
         parts.push(format!("Disk save failed: {}.", write_failed.join(", ")));
+        hints.push("Retry Save (R)");
     }
     if !recovery_dirty.is_empty() {
         parts.push(format!(
             "Protected recovery changes: {}.",
             recovery_dirty.join(", ")
         ));
+        hints.push("Backup & Save (B)");
     }
     let body = format!(
-        "{} Use {} to save safely, Cancel to keep working, or Quit Without Saving.",
+        "{} Use {}, Cancel to keep working, or Quit Without Saving.",
         parts.join(" "),
-        if only_recovery {
-            "Backup & Save (B)"
-        } else {
-            "Retry Save (R)"
-        }
+        hints.join(" / ")
     );
-    let (cancel_ref, action_ref, confirm_ref) = (cx.entity(), cx.entity(), cx.entity());
-    let action_btn = div()
-        .id("unsaved-quit-action")
-        .px(px(SPACE_LG))
-        .py(px(SPACE_SM))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border_focus_ring)
-        .text_color(theme.text_primary)
-        .text_size(px(FONT_SIZE_STATUS))
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            action_ref.update(cx, |app, cx| {
-                if only_recovery {
-                    app.backup_and_save_recovery_and_quit(window, cx);
-                } else {
-                    app.try_save_and_quit(window, cx);
-                }
-            });
-        })
-        .child(if only_recovery {
-            "Backup & Save"
-        } else {
-            "Retry Save"
-        });
+    let (cancel_ref, confirm_ref) = (cx.entity(), cx.entity());
+    let mut extra_actions = Vec::new();
+    if !write_failed.is_empty() {
+        let retry_ref = cx.entity();
+        extra_actions.push(modal_action_btn(
+            "unsaved-quit-retry",
+            "Retry Save",
+            theme,
+            move |window, cx| {
+                retry_ref.update(cx, |app, cx| app.try_save_and_quit(window, cx));
+            },
+        ));
+    }
+    if !recovery_dirty.is_empty() {
+        let backup_ref = cx.entity();
+        extra_actions.push(modal_action_btn(
+            "unsaved-quit-backup",
+            "Backup & Save",
+            theme,
+            move |window, cx| {
+                backup_ref.update(cx, |app, cx| {
+                    app.backup_and_save_recovery_and_quit(window, cx)
+                });
+            },
+        ));
+    }
     crate::chrome::render_confirm_dialog(
         "unsaved-quit",
         if only_recovery {
@@ -127,7 +127,7 @@ fn render_unsaved_quit_modal(
         },
         body,
         "Quit Without Saving",
-        Some(action_btn.into_any_element()),
+        extra_actions,
         modal_focus,
         confirm_focused,
         theme,
@@ -138,6 +138,30 @@ fn render_unsaved_quit_modal(
             confirm_ref.update(cx, |app, cx| app.quit_without_saving(window, cx));
         },
     )
+}
+
+fn modal_action_btn(
+    id: &'static str,
+    label: &'static str,
+    theme: &ThemeTokens,
+    on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> gpui::AnyElement {
+    div()
+        .id(id)
+        .px(px(SPACE_LG))
+        .py(px(SPACE_SM))
+        .rounded(px(RADIUS_CONTROL))
+        .border_1()
+        .border_color(theme.border_focus_ring)
+        .text_color(theme.text_primary)
+        .text_size(px(FONT_SIZE_STATUS))
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            on_click(window, cx);
+        })
+        .child(label)
+        .into_any_element()
 }
 
 fn render_discard_unload_modal(
@@ -157,7 +181,7 @@ fn render_discard_unload_modal(
         "Discard unsaved recovery changes?",
         body,
         "Discard & Unload",
-        None,
+        Vec::new(),
         modal_focus,
         confirm_focused,
         theme,
